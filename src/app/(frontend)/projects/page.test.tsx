@@ -10,7 +10,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  */
 
 const getCmsProjects = vi.fn()
-const getCmsPageByPath = vi.fn(async (_path?: string) => null)
+const getCmsPageByPath = vi.fn(
+  async (_path?: string): Promise<Record<string, unknown> | null> => null,
+)
 
 vi.mock('@/lib/cms/projectsRepo', () => ({
   getCmsProjects: () => getCmsProjects(),
@@ -24,13 +26,15 @@ vi.mock('@/lib/cms/siteSettingsRepo', () => ({
     siteTitle: 'Brandon Perfetti',
     siteDescription: 'Product and software.',
     canonicalUrl: 'https://example.com',
+    shareTargets: ['x', 'copylink'],
   })),
 }))
 vi.mock('@/lib/site', () => ({
   getSiteUrl: () => 'https://example.com',
 }))
 
-// Probes for the grid, page-builder blocks, and layout.
+// Probes for the grid, page-builder blocks, layout, and share control. The
+// layout probe surfaces the `actions` slot so share assertions can see it.
 vi.mock('@/components/cms/EntityGrid', () => ({
   EntityGrid: ({ items }: { items: unknown[] }) => (
     <div data-testid="entity-grid" data-count={items.length} />
@@ -39,9 +43,27 @@ vi.mock('@/components/cms/EntityGrid', () => ({
 vi.mock('@/components/cms/CmsPageBlocks', () => ({
   CmsPageBlocks: () => <div data-testid="cms-page-blocks" />,
 }))
+vi.mock('@/components/cms/ShareButton', () => ({
+  ShareButton: ({ url, targetIds }: { url: string; targetIds: string[] }) => (
+    <div
+      data-testid="share-button"
+      data-url={url}
+      data-count={targetIds.length}
+    />
+  ),
+}))
 vi.mock('@/components/SimpleLayout', () => ({
-  SimpleLayout: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
+  SimpleLayout: ({
+    actions,
+    children,
+  }: {
+    actions?: React.ReactNode
+    children: React.ReactNode
+  }) => (
+    <div>
+      {actions}
+      {children}
+    </div>
   ),
 }))
 
@@ -88,5 +110,24 @@ describe('projects route — collection-honest rendering (#27)', () => {
     expect(combined).toContain('CollectionPage')
     expect(combined).toContain('BreadcrumbList')
     expect(combined).not.toContain('ItemList')
+  })
+})
+
+describe('projects route — reader Share control', () => {
+  it('renders the Share control by default (global targets, no page override)', async () => {
+    getCmsProjects.mockResolvedValue(null)
+    render(await Projects())
+
+    const share = screen.getByTestId('share-button')
+    expect(share).toHaveAttribute('data-url', 'https://example.com/projects')
+    expect(share).toHaveAttribute('data-count', '2')
+  })
+
+  it('hides the Share control when the page sets disableSharing', async () => {
+    getCmsProjects.mockResolvedValue(null)
+    getCmsPageByPath.mockResolvedValue({ disableSharing: true })
+    render(await Projects())
+
+    expect(screen.queryByTestId('share-button')).toBeNull()
   })
 })
