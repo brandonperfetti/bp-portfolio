@@ -24,8 +24,9 @@ gets ` - Brandon Perfetti` appended.
   The same rule applies to **CMS-composed pages served by the `[...segments]`
   catch-all** (`/work/<slug>` and any future section page): since #491 that
   route calls `buildPageMetadata` too, so its pages also carry their own
-  `og:*`/`twitter:*` title, description, URL (equal to the canonical) and image,
-  instead of inheriting the layout's and previewing as the homepage.
+  Open Graph and Twitter title, description and image, and an `og:url` equal to
+  the canonical, instead of inheriting the layout's and previewing as the
+  homepage.
 - **No SEO title ⇒ the route's own title, plus the suffix.** The fallback
   (`Home`, `About`, …) is a bare route name, so the template applies and the
   tab reads `About - Brandon Perfetti`.
