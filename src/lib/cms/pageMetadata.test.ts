@@ -225,3 +225,62 @@ describe('buildPageMetadata — title vs the layout template (#176)', () => {
     expect(meta.twitter?.title).toBe('Tech')
   })
 })
+
+/**
+ * The dedicated routes' whole metadata, pinned (#491). The `[...segments]`
+ * catch-all joined this builder, and these routes must not move because of it.
+ */
+describe('buildPageMetadata — dedicated routes are unchanged (#491)', () => {
+  const settings = {
+    canonicalUrl: SITE,
+    siteName: 'Brandon Perfetti',
+    openGraphImage: BLOB,
+    twitterCard: 'summary_large_image',
+    generatedOgEnabled: false,
+  } as unknown as Parameters<typeof buildPageMetadata>[0]['settings']
+
+  it.each([
+    ['/', SITE],
+    ['/about', `${SITE}/about`],
+    ['/articles', `${SITE}/articles`],
+    ['/tech', `${SITE}/tech`],
+    ['/projects', `${SITE}/projects`],
+    ['/corvus', `${SITE}/corvus`],
+    ['/uses', `${SITE}/uses`],
+  ])('%s', (path, url) => {
+    expect(
+      buildPageMetadata({
+        page: {
+          pageId: '1',
+          routeKey: path,
+          slug: 'x',
+          title: 'Document title',
+          seoTitle: 'Authored',
+          subtitle: 'Document subtitle, which these routes do not use',
+        },
+        settings,
+        fallbackTitle: 'Route title',
+        fallbackDescription: 'Route description.',
+        path,
+      }),
+    ).toEqual({
+      title: { absolute: 'Authored' },
+      description: 'Route description.',
+      alternates: { canonical: url },
+      openGraph: {
+        type: 'website',
+        url,
+        siteName: 'Brandon Perfetti',
+        title: 'Authored',
+        description: 'Route description.',
+        images: [{ url: BLOB }],
+      },
+      twitter: {
+        card: 'summary_large_image',
+        title: 'Authored',
+        description: 'Route description.',
+        images: [BLOB],
+      },
+    })
+  })
+})

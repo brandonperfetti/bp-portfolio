@@ -4,18 +4,9 @@ import { getPayload } from 'payload'
 import configPromise from '@payload-config'
 import { ROOT_PAGE_SLUG } from '@/fields/slug/slugPaths'
 import { CMS_TAGS } from '@/lib/cms/cache'
-import { heroSocialImageUrl } from '@/lib/cms/heroSocialImage'
-import { mediaUrl } from '@/lib/cms/mediaUrl'
+import { normalizePath, toCmsPageContent } from '@/lib/cms/pageContent'
 import type { CmsPageContent } from '@/lib/cms/types'
 import type { Page } from '@/payload-types'
-
-function normalizePath(path: string) {
-  if (!path || path === '/') {
-    return '/'
-  }
-  const withLeadingSlash = path.startsWith('/') ? path : `/${path}`
-  return withLeadingSlash.replace(/\/+$/, '')
-}
 
 /**
  * Route path → the value stored in a page's `path` column.
@@ -72,30 +63,7 @@ export const getCmsPageByPath = async (
   const page = docs[0]
   if (!page) return null
 
-  const content: CmsPageContent = {
-    pageId: String(page.id),
-    routeKey: normalizePath(path),
-    slug: page.slug || pagePath,
-    // Carried so URL builders (the generated-OG card) can address a placed page
-    // at its real path rather than guessing from the slug (#148).
-    path: page.path || undefined,
-    title: page.title,
-    subtitle: page.subtitle || page.meta?.description || undefined,
-    seoTitle: page.meta?.title || undefined,
-    seoDescription: page.meta?.description || undefined,
-    // Only a `standard` hero renders an image, so only it seeds the OG
-    // fallback — shader/blank/none pages fall through to the site default
-    // rather than surfacing a hidden/stale hero image (see heroSocialImageUrl).
-    heroImage: heroSocialImageUrl(page.hero),
-    ogImage: mediaUrl(page.meta?.image),
-    ogImageMode: page.ogImageMode ?? undefined,
-    updatedAt: page.updatedAt,
-    disableSharing: page.disableSharing ?? undefined,
-    shareTargetsAdd: page.shareTargetsAdd ?? undefined,
-    shareTargetsRemove: page.shareTargetsRemove ?? undefined,
-  }
-
-  return content
+  return toCmsPageContent(page, path)
 }
 
 /**
