@@ -26,7 +26,8 @@ gets ` - Brandon Perfetti` appended.
   route calls `buildPageMetadata` too, so its pages also carry their own
   Open Graph and Twitter title, description and image, and an `og:url` equal to
   the canonical, instead of inheriting the layout's and previewing as the
-  homepage.
+  homepage. The description is the SEO description, else the subtitle; a page
+  with neither emits none.
 - **No SEO title ⇒ the route's own title, plus the suffix.** The fallback
   (`Home`, `About`, …) is a bare route name, so the template applies and the
   tab reads `About - Brandon Perfetti`.
