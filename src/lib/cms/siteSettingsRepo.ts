@@ -9,8 +9,7 @@ import { getSiteUrl, SITE_DESCRIPTION } from '@/lib/site'
 
 const DEFAULT_SITE_SETTINGS: CmsSiteSettings = {
   siteName: 'Brandon Perfetti',
-  siteTitle:
-    'Brandon Perfetti - Product & Project Manager and Software Engineer',
+  siteTitle: 'Brandon Perfetti - Senior Frontend Software Engineer',
   siteDescription: SITE_DESCRIPTION,
   canonicalUrl: getSiteUrl(),
   twitterCard: 'summary_large_image',
