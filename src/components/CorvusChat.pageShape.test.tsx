@@ -55,9 +55,9 @@ const PAGE_SOURCE = readFileSync(
   'utf8',
 )
 
-/** The `/corvus` frame, character for character (`corvus/page.tsx:64`). */
+/** The `/corvus` frame, character for character; #492 added the consent inset. */
 const CORVUS_PAGE_WRAPPER_CLASS =
-  'corvus-surface flex h-[calc(100dvh-5.75rem)] min-h-0 flex-col overflow-hidden rounded-3xl pt-8 pb-2 sm:h-[calc(100dvh-6.25rem)] sm:pt-10 sm:pb-3'
+  'corvus-surface flex h-[max(min(16rem,100dvh-5.75rem),100dvh-5.75rem-var(--bp-consent-banner-inset,0px))] min-h-0 flex-col overflow-x-hidden overflow-y-auto rounded-3xl pt-8 pb-2 sm:h-[max(min(16rem,100dvh-6.25rem),100dvh-6.25rem-var(--bp-consent-banner-inset,0px))] sm:pt-10 sm:pb-3'
 
 beforeEach(() => {
   Element.prototype.scrollTo = vi.fn()
