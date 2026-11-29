@@ -1,7 +1,11 @@
 import type { Access, PayloadRequest, SanitizedConfig } from 'payload'
 import { describe, expect, it, vi } from 'vitest'
 
-import { enforceRoleAccess, gateAccess } from './enforceRoleAccess'
+import {
+  AGENT_GRANTS,
+  enforceRoleAccess,
+  gateAccess,
+} from './enforceRoleAccess'
 import { guardsInstalled } from './guards'
 
 vi.mock('./guards', () => ({ guardsInstalled: vi.fn(() => true) }))
@@ -61,6 +65,31 @@ describe('enforceRoleAccess (#489)', () => {
       'readVersions',
       'update',
     ])
+  })
+
+  it('no row of the agent list counts on an instance without the guards', () => {
+    const { collections } = enforceRoleAccess({
+      collections: Object.keys(AGENT_GRANTS).map((slug) => ({
+        slug,
+        access: Object.fromEntries(
+          OPERATIONS.map((operation) => [operation, anySignedInUser]),
+        ),
+      })),
+      globals: [],
+    } as unknown as SanitizedConfig)
+    for (const { access, slug } of collections) {
+      for (const operation of AGENT_GRANTS[slug]) {
+        const ask = () =>
+          run((access as Record<string, Access>)[operation], agent)
+        expect(ask(), `${operation} ${slug}`).toBe(true)
+        vi.mocked(guardsInstalled).mockReturnValue(false)
+        try {
+          expect(ask(), `${operation} ${slug}`).toBe(false)
+        } finally {
+          vi.mocked(guardsInstalled).mockReturnValue(true)
+        }
+      }
+    }
   })
 
   it('adds no admin access, whose absence Payload reads as "not this collection"', () => {
