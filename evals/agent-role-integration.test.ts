@@ -550,7 +550,9 @@ describe.skipIf(!connectionString)(
     describe('the whole config, enumerated', () => {
       const run = async (access: Access | undefined, user: unknown) =>
         access
-          ? access({ req: { user, query: {} } as unknown as PayloadRequest })
+          ? access({
+              req: { payload, user, query: {} } as unknown as PayloadRequest,
+            })
           : Boolean(user)
 
       const principals = () => ({

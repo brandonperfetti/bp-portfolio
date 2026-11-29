@@ -1,5 +1,6 @@
 import type { Access, PayloadRequest, SanitizedConfig } from 'payload'
 
+import { guardsInstalled } from './guards'
 import { isAgent, isOwner, ownerOnly } from './roles'
 
 /** A collection operation that the gate covers. */
@@ -49,10 +50,10 @@ const asAnonymous = (req: PayloadRequest): PayloadRequest =>
  *   signed-in user", which becomes owner only.
  * @param rule - Whether this is a read, and whether agents are granted it.
  * @returns An access function that answers as follows. An owner gets the
- *   configured answer. An agent gets it when granted. Everyone else (an agent
- *   without the grant, an account with no role, a row of another auth
- *   collection, a visitor) is treated as anonymous for a read and refused for
- *   anything else.
+ *   configured answer. An agent gets it when granted, on an instance with the
+ *   guards (`guardsInstalled`). Everyone else (an agent without the grant, an
+ *   account with no role, a row of another auth collection, a visitor) is
+ *   treated as anonymous for a read and refused for anything else.
  */
 export const gateAccess = (
   access: Access | undefined,
@@ -60,8 +61,11 @@ export const gateAccess = (
 ): Access => {
   const configured = access ?? ownerOnly
   return (args) => {
-    const { user } = args.req
-    if (isOwner(user) || (rule.grantedToAgents && isAgent(user))) {
+    const { payload, user } = args.req
+    if (
+      isOwner(user) ||
+      (rule.grantedToAgents && isAgent(user) && guardsInstalled(payload))
+    ) {
       return configured(args)
     }
     return rule.read

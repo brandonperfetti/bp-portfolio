@@ -1,5 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
+import { guardsInstalled } from '@/access/guards'
 import { isOwner, ownerOnly, ownerOnlyField } from '@/access/roles'
 import { releaseRequestTransaction } from '@/hooks/releaseRequestTransaction'
 
@@ -7,6 +8,8 @@ import { changeOthersRole, manageAccounts } from './access'
 import {
   defaultRole,
   refuseNonOwnerPasswordReset,
+  refuseUnguardedLogin,
+  refuseUnguardedRead,
   rememberUpdatedAccount,
 } from './hooks/roles'
 
@@ -27,8 +30,10 @@ export const Users: CollectionConfig = {
   access: {
     // Owner only, and load-bearing beyond the screens: Payload's server
     // functions check it before they act with access overridden, scheduled
-    // publishing included (`@payloadcms/ui` `schedulePublishHandler`).
-    admin: ({ req: { user } }) => isOwner(user),
+    // publishing included (`@payloadcms/ui` `schedulePublishHandler`). A
+    // schedule made without the guards would not wait for an agent's save.
+    admin: ({ req: { payload, user } }) =>
+      isOwner(user) && guardsInstalled(payload),
     create: ownerOnly,
     delete: manageAccounts,
     // No account but an owner reads one, its own included: an agent gets 403
@@ -69,7 +74,9 @@ export const Users: CollectionConfig = {
   ],
   hooks: {
     beforeChange: [defaultRole, rememberUpdatedAccount],
+    beforeLogin: [refuseUnguardedLogin],
     beforeOperation: [refuseNonOwnerPasswordReset, releaseRequestTransaction],
+    beforeRead: [refuseUnguardedRead],
   },
   timestamps: true,
 }

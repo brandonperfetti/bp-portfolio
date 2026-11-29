@@ -204,8 +204,11 @@ a statement runs.
   exception. It is left out when the adapter connects with
   `PAYLOAD_MIGRATING=true`, as `payload migrate` does, so that a lost connection
   stops the migration.
-- `afterConnect` installs it, and anything else that wraps the adapter. Payload
-  skips `onInit` when it retries a failed first connection.
+- `afterConnect` installs it, and anything else that wraps the adapter: the
+  access guards too (`installGuards`, #489), in migrations as well. Never
+  `onInit`: whether Payload calls it after a failed first connection depends on
+  the version, and 3.93 does not. `evals/agent-role-guards-integration.test.ts`
+  counts the guards after a first connection, a retry and a reconnect.
 - `releaseRequestTransaction` covers one Users operation over REST and GraphQL,
   which then holds one connection at a time. Others can still hold one while
   waiting for another, and end with the timeout's error.

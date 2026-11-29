@@ -8,11 +8,7 @@ import { buildConfig } from 'payload'
 import sharp from 'sharp'
 
 import { enforceRoleAccess } from './access/enforceRoleAccess'
-import { guardAgentWrites } from './access/checkedWrites'
-import { guardAccounts } from './access/guardAccounts'
-import { guardPreferences } from './access/guardPreferences'
-import { guardPostDeletes } from './access/postWrites'
-import { guardScheduling } from './access/guardScheduling'
+import { installGuards } from './access/guards'
 import { isOwner } from './access/roles'
 import {
   Authors,
@@ -160,11 +156,7 @@ export default buildConfig({
       if (process.env.PAYLOAD_MIGRATING !== 'true') {
         releaseOnFailedBegin(payload.db.pool)
       }
-      guardAccounts(payload)
-      guardAgentWrites(payload)
-      guardPreferences(payload)
-      guardPostDeletes(payload)
-      guardScheduling(payload)
+      installGuards(payload)
     },
   ),
   sharp,

@@ -1,10 +1,13 @@
 import { APIError } from 'payload'
 import type {
   CollectionBeforeChangeHook,
+  CollectionBeforeLoginHook,
   CollectionBeforeOperationHook,
+  CollectionBeforeReadHook,
 } from 'payload'
 
 import { rememberAccount } from '@/access/guardAccounts'
+import { guardsInstalled, unguardedError } from '@/access/guards'
 import { isOwner } from '@/access/roles'
 
 /** The reset refusal text, exported so tests pin the exact wording. */
@@ -60,9 +63,16 @@ export const rememberUpdatedAccount: CollectionBeforeChangeHook = ({
  * This looks the account up exactly as the operation is about to
  * (`payload/dist/auth/operations/resetPassword.js`); a token that matches
  * nothing is left for Payload to refuse in its own words.
+ *
+ * Without the guards both operations are refused, for every account alike:
+ * their write could bring back an account deleted meanwhile, and an answer
+ * that depended on the account would tell a visitor which one it is.
  */
 export const refuseNonOwnerPasswordReset: CollectionBeforeOperationHook =
   async ({ args, collection, operation, req }) => {
+    const writesAccount =
+      operation === 'resetPassword' || operation === 'forgotPassword'
+    if (writesAccount && !guardsInstalled(req.payload)) throw unguardedError()
     if (operation !== 'resetPassword') return args
     const token = (args as { data?: { token?: unknown } }).data?.token
     const account = await req.payload.db.findOne<{
@@ -82,3 +92,39 @@ export const refuseNonOwnerPasswordReset: CollectionBeforeOperationHook =
     if (account) rememberAccount(req, account.id, account)
     return args
   }
+
+/**
+ * Refuse to read an account that is not an owner, without the guards (#489).
+ *
+ * @remarks Reading the account is how Payload authenticates one: a session
+ * token and an MCP key both load the row through an operation that runs this
+ * hook. Without the guards an agent, or an account with no role, must not sign
+ * in by either, because some writes they can reach meet only the guards. An
+ * owner still reads every account.
+ */
+export const refuseUnguardedRead: CollectionBeforeReadHook = ({ doc, req }) => {
+  const account = { ...doc, collection: 'users' }
+  if (
+    !isOwner(account) &&
+    !isOwner(req.user) &&
+    !guardsInstalled(req.payload)
+  ) {
+    throw unguardedError()
+  }
+  return doc
+}
+
+/**
+ * Refuse a login of an account that is not an owner, without the guards.
+ *
+ * @remarks Login reads the row through `payload.db`, which runs no read hook.
+ * The session it has stored by now is rolled back with its transaction.
+ */
+export const refuseUnguardedLogin: CollectionBeforeLoginHook = ({
+  req,
+  user,
+}) => {
+  const account = { ...user, collection: 'users' }
+  if (!isOwner(account) && !guardsInstalled(req.payload)) throw unguardedError()
+  return user
+}
