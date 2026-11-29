@@ -158,7 +158,7 @@ fields fall back to the `src/lib/identity.ts` constants and the static
 
 ## Local API gotchas
 
-Traps that have already cost a session. `AGENTS.md` names both in its
+Traps that have already cost a session. `AGENTS.md` names the first two in its
 **Before you…** route for Local-API work, so read this before writing a script,
 seed, test or MCP write.
 
@@ -187,6 +187,9 @@ seed, test or MCP write.
   in `src/hooks/draftSaveIntent.ts`, which the Pages unpublish guard reads to
   let a Local-API draft save through when it does not move the page (#197).
   `[source: payload 3.88.0; beforeOperation/afterOperation at 3.93.0]`
+- **`disableTransaction: true` is refused on a post update or delete**, whoever
+  writes: the post's checks hold only inside the write's own transaction
+  (`src/access/transactionDb.ts`, #489).
 
 ## Slugs and paths
 
