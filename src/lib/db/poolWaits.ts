@@ -14,8 +14,15 @@ type Pool = PostgresAdapter['pool']
 
 const bounded = new WeakSet<Pool>()
 
-/** Whoever needs the dead connection next gets the error, or a new one. */
-const ignoreLostConnection = () => {}
+/**
+ * A statement on the dead connection gets the error and the next checkout gets
+ * a new connection. A `commit` does not: the adapter reports it as done
+ * `[source: @payloadcms/drizzle 3.93.0 transactions/beginTransaction.js]`, so
+ * this line is the only sign of that write being lost.
+ */
+const logLostConnection = (error: Error) => {
+  console.error('[db] lost a database connection:', error.message)
+}
 
 /**
  * Gives a connection back to the pool when the statement that opens a
@@ -35,15 +42,15 @@ export function releaseOnFailedBegin(pool: Pool): void {
   bounded.add(pool)
   // The pool has already dropped an idle connection it reports here, and with
   // no listener that report ends the process.
-  pool.on('error', ignoreLostConnection)
+  pool.on('error', logLostConnection)
 
   const connect = pool.connect.bind(pool)
   const guarded = async () => {
     const client = await connect()
     // node-postgres listens for errors only while a connection is idle, so one
     // lost between two statements of a transaction was an uncaught exception.
-    if (!client.listeners('error').includes(ignoreLostConnection)) {
-      client.on('error', ignoreLostConnection)
+    if (!client.listeners('error').includes(logLostConnection)) {
+      client.on('error', logLostConnection)
     }
     const { query, release } = client
     // Back to one clean client before it is reused, whether or not it was

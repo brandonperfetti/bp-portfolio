@@ -19,7 +19,9 @@ import {
  * and the REST and GraphQL handlers never do
  * (Payload 3.93.0: `auth/operations/local/forgotPassword.js` beside
  * `auth/endpoints/forgotPassword.js` and the GraphQL resolver).
- * A transaction that has already written is left alone as well.
+ * A transaction that has already written is left alone as well. Code that
+ * calls `forgotPasswordOperation` itself, inside a transaction of its own, is
+ * not recognised; nothing does.
  */
 export const releaseRequestTransaction: CollectionBeforeOperationHook = async ({
   args,

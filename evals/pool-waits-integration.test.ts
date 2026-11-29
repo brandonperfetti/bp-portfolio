@@ -248,6 +248,70 @@ describe.skipIf(!connectionString)(
       )
     })
 
+    it('guards the pool of a retry after a first connection that failed', async () => {
+      const { createLocalReq, getPayload } = await import('payload')
+      const { default: config } = await import('../src/payload.config')
+      const { queueCorvusAfterCommit } =
+        await import('../src/hooks/corvusAfterCommit')
+      const real = await config
+      let attempts = 0
+      const onInit = vi.fn()
+      const options = {
+        key: MARKER,
+        config: {
+          ...real,
+          onInit,
+          db: {
+            ...real.db,
+            init: (args: Parameters<typeof real.db.init>[0]) => {
+              const adapter = real.db.init(args) as unknown as PostgresAdapter
+              attempts += 1
+              if (attempts === 1) {
+                // Payload rejects this one with nothing listening.
+                void Promise.resolve(adapter.initializing).catch(() => {})
+                adapter.poolOptions = {
+                  ...adapter.poolOptions,
+                  connectionString: 'postgres://nobody@127.0.0.1:1/none',
+                }
+              }
+              return adapter
+            },
+          },
+        },
+      }
+      await expect(getPayload(options as never)).rejects.toThrow(
+        /cannot connect/,
+      )
+      const retried = await getPayload(options as never)
+      const logged = vi
+        .spyOn(retried.logger, 'error')
+        .mockImplementation(() => {})
+      try {
+        const { pool } = retried.db as unknown as PostgresAdapter
+        const before = pool.totalCount - pool.idleCount
+        await expect(
+          retried.db.beginTransaction({ isolationLevel: 'no level' as never }),
+        ).rejects.toThrow(/cannot begin transaction/)
+        expect(pool.totalCount - pool.idleCount).toBe(before)
+
+        // The refresh hook is installed the same way.
+        const req = await createLocalReq({}, retried)
+        req.transactionID = (await retried.db.beginTransaction())!
+        try {
+          await expect(
+            queueCorvusAfterCommit(req, MARKER, async () => {}),
+          ).resolves.toBe(true)
+        } finally {
+          await retried.db.rollbackTransaction(req.transactionID)
+        }
+        // What makes this the case above: Payload did not call it.
+        expect(onInit).not.toHaveBeenCalled()
+      } finally {
+        logged.mockRestore()
+        await retried.destroy()
+      }
+    })
+
     it('guards the pool Payload uses', async () => {
       const before = held()
       vi.spyOn(payload.logger, 'error').mockImplementation(() => {})
@@ -276,8 +340,15 @@ describe.skipIf(!connectionString)(
         )
         expect(held()).toBe(before + 1)
         await db.pool.query('select pg_terminate_backend($1)', [rows[0].pid])
-        // Without the guard, losing it here is an uncaught exception.
+        // Without the guard, losing it here is an uncaught exception. The
+        // line matters for a commit, which the adapter then reports as done.
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
         await lost
+        expect(logged).toHaveBeenCalledWith(
+          expect.stringContaining('lost a database connection'),
+          expect.any(String),
+        )
+        logged.mockRestore()
         await db[end](id)
         expect(db.sessions[id]).toBeUndefined()
         await vi.waitFor(() => expect(held()).toBe(before))
