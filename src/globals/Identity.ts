@@ -1,7 +1,7 @@
 import type { GlobalConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { authenticated } from '@/access/authenticated'
+import { ownerOnly } from '@/access/roles'
 import { revalidateGlobal } from '@/hooks/revalidateGlobal'
 
 /**
@@ -21,7 +21,7 @@ export const Identity: GlobalConfig = {
   slug: 'identity',
   access: {
     read: anyone,
-    update: authenticated,
+    update: ownerOnly,
   },
   fields: [
     {

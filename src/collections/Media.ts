@@ -7,7 +7,12 @@ import type {
 import { APIError } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { authenticated } from '@/access/authenticated'
+import {
+  ownUploads,
+  refuseAgentFileWrites,
+  stampUploader,
+} from '@/access/agentMedia'
+import { isAgent, isOwner, ownerOnly } from '@/access/roles'
 import {
   revalidateCollectionTag,
   revalidateCollectionTagDelete,
@@ -521,22 +526,34 @@ export const refuseUploadEditsRefetch: CollectionBeforeOperationHook = async ({
  * (`src/lib/storage/readOnlyMedia.ts`, #328).
  *
  * @remarks SVG is allowed because legacy content uses it; SVGs can carry
- * scripts, so only trusted staff should hold editor accounts. PDF is
- * allowed for document uploads (the Identity global's CV file).
+ * scripts, so only trusted staff should hold owner accounts. PDF is
+ * allowed for document uploads (the Identity global's CV file). Agent accounts
+ * can upload neither (`refuseAgentFileWrites`, #489).
  */
 export const Media: CollectionConfig = {
   slug: 'media',
   access: {
-    create: authenticated,
-    delete: authenticated,
+    create: ({ req: { user } }) => isOwner(user) || isAgent(user),
+    delete: ownerOnly,
     read: anyone,
-    update: authenticated,
+    update: ownUploads,
   },
   fields: [
     {
       name: 'alt',
       type: 'text',
       required: true,
+    },
+    // #489: the id of the agent account that uploaded the file, stored by
+    // `stampUploader`. It decides which rows an agent may edit, so no caller
+    // sets it. A plain number, not a relationship: Media is publicly readable,
+    // and Payload lets any reader sort through a relationship by the related
+    // row's fields, hidden ones included. Account ids are never reused.
+    {
+      name: 'uploadedBy',
+      type: 'number',
+      access: { create: () => false, read: () => false, update: () => false },
+      hidden: true,
     },
   ],
   upload: {
@@ -555,6 +572,7 @@ export const Media: CollectionConfig = {
   hooks: {
     beforeOperation: [
       refuseUploadInReadOnlyMedia,
+      refuseAgentFileWrites,
       refuseCreateWithoutUpload,
       refuseUploadEditsRefetch,
       refuseStorageCoordinateUpload,
@@ -564,6 +582,7 @@ export const Media: CollectionConfig = {
       refuseFilelessFileRewrite,
       refuseStorageCoordinateWrite,
     ],
+    beforeChange: [stampUploader],
     afterRead: [pointMediaUrlAtReadOnlyOrigin],
     afterChange: [
       revalidateCollectionTag('posts', ['/articles']),

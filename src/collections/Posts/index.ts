@@ -1,4 +1,4 @@
-import type { CollectionConfig } from 'payload'
+import type { Access, CollectionConfig } from 'payload'
 
 import {
   BlockquoteFeature,
@@ -23,9 +23,9 @@ import {
   PreviewField,
 } from '@payloadcms/plugin-seo/fields'
 
-import { authenticated } from '@/access/authenticated'
+import { isAgent, isOwner, ownerOnly } from '@/access/roles'
 import { slugField } from '@/fields/slug'
-import { authenticatedOrPublished } from '@/access/authenticatedOrPublished'
+import { editorsOrPublished } from '@/access/editorsOrPublished'
 import { accessGroup } from '@/fields/accessGroup'
 import { pageBuilderBlocks } from '@/blocks/library'
 import { SHARE_TARGET_OPTIONS } from '@/globals/SiteSettings'
@@ -41,8 +41,31 @@ import {
   refreshCorvusEmbeddings,
 } from '@/hooks/corvusEmbeddings'
 import { revalidateDelete, revalidatePost } from './hooks/revalidatePost'
+import {
+  enforceNeverPublished,
+  refuseAgentPostOperations,
+} from './hooks/neverPublished'
 import { computePostPath, validatePostPlacement } from './hooks/postPlacement'
 import { ROOT_PAGE_SLUG } from '@/fields/slug/slugPaths'
+import type { Post } from '@/payload-types'
+
+/**
+ * Posts create access: an owner anything, an agent a draft (#489).
+ *
+ * @remarks With {@link updateDrafts}, a first answer, for the clean `403` and
+ * for what `/api/access` reports. Neither can be the enforcement: on an update
+ * the `Where` is tested against the latest version, or the live row when that
+ * one fails it, and no access function sees the document that will be stored. `enforceNeverPublished` does.
+ */
+const createDrafts: Access<Post> = ({ data, req: { user } }) =>
+  isOwner(user) || (isAgent(user) && data?._status !== 'published')
+
+/** Posts update access: an owner anything, an agent the never-published. */
+const updateDrafts: Access<Post> = ({ data, req: { user } }) => {
+  if (isOwner(user)) return true
+  if (!isAgent(user) || data?._status === 'published') return false
+  return { everPublished: { not_equals: true } }
+}
 
 /**
  * Articles (v3 `/articles/[slug]` URL surface, slugs preserved on migration).
@@ -55,10 +78,11 @@ import { ROOT_PAGE_SLUG } from '@/fields/slug/slugPaths'
 export const Posts: CollectionConfig = {
   slug: 'posts',
   access: {
-    create: authenticated,
-    delete: authenticated,
-    read: authenticatedOrPublished,
-    update: authenticated,
+    create: createDrafts,
+    delete: ownerOnly,
+    read: editorsOrPublished,
+    readVersions: ownerOnly,
+    update: updateDrafts,
   },
   defaultPopulate: {
     title: true,
@@ -136,7 +160,8 @@ export const Posts: CollectionConfig = {
               // trusted refetch in the content layer (getGatedPostContent).
               access: {
                 read: ({ req: { user }, doc }) =>
-                  Boolean(user) ||
+                  isOwner(user) ||
+                  isAgent(user) ||
                   (doc?.access?.visibility ?? 'public') !== 'gated',
               },
               editor: lexicalEditor({
@@ -416,9 +441,22 @@ export const Posts: CollectionConfig = {
           'Computed from the parent page and this article’s slug. Empty for an unplaced article, which is served at /articles.',
       },
     },
+    // #489. Set by `enforceNeverPublished` when a write publishes the post,
+    // and never unset: after an unpublish, nothing else says it was public. It
+    // is what "an agent may edit only a post that was never published" reads.
+    // The field access is for the API's sake (a value sent by a caller is
+    // dropped); the hook stores its own value whoever writes.
+    {
+      name: 'everPublished',
+      type: 'checkbox',
+      access: { create: () => false, update: () => false },
+      defaultValue: false,
+      hidden: true,
+    },
     ...slugField(),
   ],
   hooks: {
+    beforeOperation: [refuseAgentPostOperations],
     // `validatePostPlacement` rejects an unservable placement before
     // `computePostPath` ever stores a path — the guard runs in
     // `beforeValidate`, the computation in `beforeChange`, so the stored `path`
@@ -429,8 +467,13 @@ export const Posts: CollectionConfig = {
     beforeValidate: [validatePostPlacement],
     // `capturePublishedSlug` must run before the write: it reads the main-table
     // row, which is the only place the currently-served slug survives an
-    // autosaved draft (see createPathRedirect).
-    beforeChange: [capturePublishedSlug, computePostPath],
+    // autosaved draft (see createPathRedirect). `enforceNeverPublished` runs
+    // first, so a refused write does none of it.
+    beforeChange: [
+      enforceNeverPublished,
+      capturePublishedSlug,
+      computePostPath,
+    ],
     afterChange: [
       revalidatePost,
       createPathRedirect,

@@ -49,11 +49,9 @@ const request = (query: string, cookie?: string) =>
     headers: cookie ? { cookie } : {},
   }) as never
 
-const signedIn = () =>
-  authMock.mockResolvedValue({
-    user: { id: 1, collection: 'users' },
-    permissions: {},
-  })
+const signedIn = (
+  user: Record<string, unknown> = { id: 1, collection: 'users', role: 'owner' },
+) => authMock.mockResolvedValue({ user, permissions: {} })
 const anonymous = () =>
   authMock.mockResolvedValue({ user: null, permissions: {} })
 
@@ -88,6 +86,24 @@ describe('GET /next/preview', () => {
     expect(result).toEqual({ redirectedTo: '/work/brytecore' })
     expect(enableMock).toHaveBeenCalledOnce()
     expect(disableMock).not.toHaveBeenCalled()
+  })
+
+  it('accepts an agent account, which previews the drafts it writes (#489)', async () => {
+    signedIn({ id: 2, collection: 'users', role: 'agent' })
+    expect(await run(request('path=%2Fnow'))).toEqual({ redirectedTo: '/now' })
+  })
+
+  it.each([
+    ['an account with no role', { id: 3, collection: 'users', role: null }],
+    [
+      'a row of another auth collection',
+      { id: 1, collection: 'payload-mcp-api-keys' },
+    ],
+  ])('refuses %s (#489)', async (_name, user) => {
+    signedIn(user)
+    const result = await run(request('path=%2Fnow'))
+    expect(result.response?.status).toBe(403)
+    expect(enableMock).not.toHaveBeenCalled()
   })
 
   it('refuses a request with no Payload session', async () => {

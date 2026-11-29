@@ -7,6 +7,10 @@ import { vercelBlobStorage } from '@payloadcms/storage-vercel-blob'
 import { buildConfig } from 'payload'
 import sharp from 'sharp'
 
+import { enforceRoleAccess } from './access/enforceRoleAccess'
+import { guardPreferences } from './access/guardPreferences'
+import { guardScheduling } from './access/guardScheduling'
+import { isOwner } from './access/roles'
 import {
   Authors,
   Categories,
@@ -47,6 +51,8 @@ const dirname = path.dirname(filename)
  *   database.
  * - Admin auth is Payload's own (Users collection). Clerk (end users) is
  *   wired separately in later phases and never guards `/admin`.
+ * - `enforceRoleAccess` runs on the built config, so the role rule (#489) also
+ *   covers the collections plugins and Payload itself add.
  */
 export default buildConfig({
   admin: {
@@ -109,7 +115,20 @@ export default buildConfig({
   // Neon's proprietary serverless driver and cannot speak to any other
   // Postgres. Both adapters are Drizzle-Postgres underneath — schema and
   // committed migrations are interchangeable by design.
-  onInit: installCorvusAfterCommit,
+  onInit: (payload) => {
+    installCorvusAfterCommit(payload)
+    guardPreferences(payload)
+    guardScheduling(payload)
+  },
+  // The jobs endpoints run with access overridden, and Payload's default lets
+  // any signed-in account use them: one could run a due scheduled publish.
+  jobs: {
+    access: {
+      cancel: ({ req }) => isOwner(req.user),
+      queue: ({ req }) => isOwner(req.user),
+      run: ({ req }) => isOwner(req.user),
+    },
+  },
   db: postgresAdapter({
     pool: {
       // DATABASE_URI is our canonical name (POSTGRES_URL / DATABASE_URL
@@ -159,4 +178,4 @@ export default buildConfig({
       token: process.env.BLOB_READ_WRITE_TOKEN || '',
     }),
   ],
-})
+}).then(enforceRoleAccess)
