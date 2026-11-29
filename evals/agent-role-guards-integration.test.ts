@@ -515,6 +515,7 @@ describe.skipIf(!connectionString)(
         expect((await call('bare', 'GET', '/posts')).status).toBe(200)
         // The refusals below depend on the process: the same requests pass in
         // the other one.
+        const before = await posts()
         const rest = await createPost('guarded', signedIn('agent'))
         expect(rest.status, rest.text).toBe(201)
         const tool = await createPostOverMcp('guarded', 'agent')
@@ -523,7 +524,7 @@ describe.skipIf(!connectionString)(
         // refused for want of something else.
         const owners = await createPost('bare', signedIn('owner'))
         expect(owners.status, owners.text).toBe(201)
-        expect(await posts()).toHaveLength(3)
+        expect(await posts()).toHaveLength(before.length + 3)
       })
 
       it.each(['agent', 'none'] as const)(
