@@ -194,7 +194,9 @@ a statement runs.
 
 - `releaseOnFailedBegin` returns the connection of a transaction that could not
   begin, and logs a lost connection instead of leaving it an uncaught
-  exception. Migrations run without it, so that a lost connection stops them.
+  exception. It is left out when the adapter connects with
+  `PAYLOAD_MIGRATING=true`, as `payload migrate` does, so that a lost connection
+  stops the migration.
 - `afterConnect` installs it, and anything else that wraps the adapter. Payload
   skips `onInit` when it retries a failed first connection.
 - `releaseRequestTransaction` covers one Users operation over REST and GraphQL,
