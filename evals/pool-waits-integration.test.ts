@@ -255,9 +255,7 @@ describe.skipIf(!connectionString)(
         await import('../src/hooks/corvusAfterCommit')
       const real = await config
       let attempts = 0
-      const onInit = vi.fn((instance: typeof payload) =>
-        releaseOnFailedBegin((instance.db as unknown as PostgresAdapter).pool),
-      )
+      const onInit = vi.fn()
       const options = {
         key: MARKER,
         config: {
@@ -307,8 +305,7 @@ describe.skipIf(!connectionString)(
           await retried.db.rollbackTransaction(req.transactionID)
         }
         expect(attempts).toBe(2)
-        // Payload runs `onInit` on this retry as well. One listener: whichever
-        // of the two installs, it happens once.
+        // Payload runs `onInit` on this retry as well; it installs nothing.
         expect(onInit).toHaveBeenCalledTimes(1)
         expect(pool.listenerCount('error')).toBe(1)
       } finally {
@@ -349,7 +346,11 @@ describe.skipIf(!connectionString)(
       let migrating: typeof payload | undefined
       try {
         migrating = await getPayload({ config, key: `${MARKER}-migrating` })
-        const { pool } = migrating.db as unknown as PostgresAdapter
+        const adapter = migrating.db as unknown as PostgresAdapter
+        const { pool } = adapter
+        await adapter.connect!()
+        expect(adapter.pool).toBe(pool)
+        expect(pool.listenerCount('acquire')).toBe(1)
         // With a listener, a lost connection would not stop the migration.
         expect(pool.listenerCount('error')).toBe(0)
         expect(db.pool.listenerCount('error')).toBe(1)

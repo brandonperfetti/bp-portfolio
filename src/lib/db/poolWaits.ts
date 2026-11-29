@@ -13,6 +13,7 @@ export const DB_CONNECTION_TIMEOUT_MS = 10_000
 type Pool = PostgresAdapter['pool']
 
 const bounded = new WeakSet<Pool>()
+const stopping = new WeakSet<Pool>()
 
 /**
  * A statement on the dead connection gets the error and the next checkout gets
@@ -33,12 +34,14 @@ const rethrow = (error: Error) => {
  * without it.
  *
  * @remarks The adapter's first connection carries an `error` listener of its
- * own, and since 3.94 it is released to the pool, so a migration runs on it
+ * own, and since 3.94.1 it is released to the pool, so a migration runs on it
  * `[source: @payloadcms/db-postgres 3.94.2 connect.js]`. A connection lost
  * while a migration commits was then handled by that listener, and the next
  * migration ran as if this one had been applied.
  */
 export function stopOnLostConnection(pool: Pool): void {
+  if (stopping.has(pool)) return
+  stopping.add(pool)
   pool.on('acquire', (client) => {
     if (!client.listeners('error').includes(rethrow)) {
       client.on('error', rethrow)
