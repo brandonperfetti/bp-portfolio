@@ -29,6 +29,10 @@ import {
   Navigation,
   SiteSettings,
 } from './globals'
+import {
+  DB_CONNECTION_TIMEOUT_MS,
+  releaseOnFailedBegin,
+} from './lib/db/poolWaits'
 import { buildMediaBlobUrl } from './lib/storage/mediaBlobUrl'
 import { plugins } from './plugins'
 
@@ -109,7 +113,10 @@ export default buildConfig({
   // Neon's proprietary serverless driver and cannot speak to any other
   // Postgres. Both adapters are Drizzle-Postgres underneath — schema and
   // committed migrations are interchangeable by design.
-  onInit: installCorvusAfterCommit,
+  onInit: (payload) => {
+    installCorvusAfterCommit(payload)
+    releaseOnFailedBegin(payload.db.pool)
+  },
   db: postgresAdapter({
     pool: {
       // DATABASE_URI is our canonical name (POSTGRES_URL / DATABASE_URL
@@ -124,6 +131,7 @@ export default buildConfig({
         process.env.POSTGRES_URL ||
         process.env.DATABASE_URL ||
         '',
+      connectionTimeoutMillis: DB_CONNECTION_TIMEOUT_MS,
     },
     // Disable dev schema push unless explicitly enabled — migrations are the
     // source of truth so staging/prod schema stays reproducible.

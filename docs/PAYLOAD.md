@@ -185,6 +185,17 @@ seed, test or MCP write.
   let a Local-API draft save through when it does not move the page (#197).
   `[source: payload 3.88.0; beforeOperation/afterOperation at 3.93.0]`
 
+## Database connections
+
+A wait for a pooled connection ends with an error after
+`DB_CONNECTION_TIMEOUT_MS` (`src/lib/db/poolWaits.ts`). The limit covers a busy
+pool and the opening of a connection, never how long a statement runs, so
+migrations and the build's prerender are unaffected. `releaseOnFailedBegin`,
+installed by the config's `onInit`, returns the connection of a transaction
+that could not begin and keeps a lost one from being an uncaught exception.
+`releaseRequestTransaction` keeps a request to one connection at a time.
+`evals/pool-waits-integration.test.ts` pins each one beside a control.
+
 ## Slugs and paths
 
 Pattern in `src/fields/slug/`: text field + `slugLock` checkbox + `formatSlug`
