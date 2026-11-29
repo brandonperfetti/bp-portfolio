@@ -36,6 +36,7 @@ import { afterConnect } from './lib/db/afterConnect'
 import {
   DB_CONNECTION_TIMEOUT_MS,
   releaseOnFailedBegin,
+  stopOnLostConnection,
 } from './lib/db/poolWaits'
 import { buildMediaBlobUrl } from './lib/storage/mediaBlobUrl'
 import { plugins } from './plugins'
@@ -153,7 +154,9 @@ export default buildConfig({
       installCorvusAfterCommit(payload)
       // A migration has to stop when its connection is lost: the adapter
       // reports a failed commit as done, and the guard would keep it running.
-      if (process.env.PAYLOAD_MIGRATING !== 'true') {
+      if (process.env.PAYLOAD_MIGRATING === 'true') {
+        stopOnLostConnection(payload.db.pool)
+      } else {
         releaseOnFailedBegin(payload.db.pool)
       }
       installGuards(payload)

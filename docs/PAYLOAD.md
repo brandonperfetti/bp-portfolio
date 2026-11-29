@@ -186,7 +186,7 @@ seed, test or MCP write.
   `src/collections/Pages/hooks/pageHierarchy.ts`, and `recordDraftSaveIntent`
   in `src/hooks/draftSaveIntent.ts`, which the Pages unpublish guard reads to
   let a Local-API draft save through when it does not move the page (#197).
-  `[source: payload 3.88.0; beforeOperation/afterOperation at 3.93.0]`
+  `[source: payload 3.88.0; beforeOperation/afterOperation at 3.94.2]`
 - **Post updates and deletes require an active request transaction, whoever
   writes; `disableTransaction: true` without one is refused.** The post's
   checks hold only inside the write's own transaction
@@ -201,14 +201,14 @@ a statement runs.
 
 - `releaseOnFailedBegin` returns the connection of a transaction that could not
   begin, and logs a lost connection instead of leaving it an uncaught
-  exception. It is left out when the adapter connects with
-  `PAYLOAD_MIGRATING=true`, as `payload migrate` does, so that a lost connection
-  stops the migration.
+  exception. When the adapter connects with `PAYLOAD_MIGRATING=true`, as
+  `payload migrate` does, `stopOnLostConnection` takes its place, so that a lost
+  connection stops the migration.
 - `afterConnect` installs it, and anything else that wraps the adapter: the
-  access guards too (`installGuards`, #489), in migrations as well. Never
-  `onInit`: whether Payload calls it after a failed first connection depends on
-  the version, and 3.93 does not. `evals/agent-role-guards-integration.test.ts`
-  counts the guards after a first connection, a retry and a reconnect.
+  access guards too (`installGuards`, #489), in migrations as well.
+  `payload migrate` never calls `onInit`.
+  `evals/agent-role-guards-integration.test.ts` counts the guards after a first
+  connection, a retry and a reconnect.
 - `releaseRequestTransaction` covers one Users operation over REST and GraphQL,
   which then holds one connection at a time. Others can still hold one while
   waiting for another, and end with the timeout's error.
@@ -709,7 +709,7 @@ A client that cached the schemas must refresh them after a Payload bump:
 since 3.91 (#342 took 3.93.0) `select` is an object (`{"title": true}`), not a
 JSON string, on find, create and update; find also takes `populate`, `joins`,
 `trash` and `pagination`; and the auth tool's `headers` is an object
-[source: plugin-mcp 3.93.0 `dist/mcp/tools/`].
+[source: plugin-mcp 3.94.2 `dist/mcp/tools/`].
 
 **A key acts as its linked account** (#489): an owner's key can do everything
 its tool checkboxes allow. An agent account's key writes only drafts of posts
@@ -779,7 +779,7 @@ omission. The limits are named constants, each with its reasoning:
 **What it leaves open** (also `docs/SECURITY.md` § Dependency advisories):
 
 - **Method-override pre-parse.** Payload's `handleEndpoints` (payload 3.88.0,
-  `utilities/handleEndpoints.js`; re-read 2026-11-14 at 3.90.2 and 2026-11-15 at 3.93.0, unchanged,
+  `utilities/handleEndpoints.js`; re-read 2026-11-14 at 3.90.2 and 2026-11-15 at 3.93.0 and 2026-11-29 at 3.94.2, unchanged,
   #257) turns a `POST` carrying
   `X-HTTP-Method-Override: GET` or `X-Payload-HTTP-Method-Override: GET` into
   a `GET`, and first reads the body with `request.json()` (for
