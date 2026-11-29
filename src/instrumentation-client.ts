@@ -13,6 +13,7 @@ import {
   sentryRedactBreadcrumb,
   sentryRedactBrowserEvent,
   sentryRedactLog,
+  sentryRedactSamplingContext,
   sentryRedactSpan,
   sentryTracesSampler,
   warnIfDevDsnIgnored,
@@ -72,7 +73,7 @@ installHistoryWriteGuard(window.history, reportHistoryWriteRefusal)
 warnIfDevDsnIgnored(decision)
 
 if (decision.init) {
-  Sentry.init({
+  const client = Sentry.init({
     // Spread rather than `dsn: decision.dsn` — see the same note in
     // `sentry.server.config.ts`: a Spotlight-only init carries no `dsn`
     // key at all.
@@ -116,6 +117,7 @@ if (decision.init) {
       }),
     ],
   })
+  client?.on('createDsc', sentryRedactSamplingContext)
 
   // #213: give every issue a distinct-SESSION count in place of the
   // structurally-zero "Users impacted" (#168). The id is a bare

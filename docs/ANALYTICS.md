@@ -273,8 +273,9 @@ reasoning and `src/lib/observability/sessionId.test.ts` for the assertions
 that pin it.
 
 The browser Sentry hooks replace email addresses with `[email]` in request
-data, event messages and exception values, transaction names, breadcrumbs,
-span descriptions and data, and log bodies and attributes (#480).
+data, event messages, exceptions (type, value, mechanism and stack frames),
+`extra` data, debug-image file names, transaction names, breadcrumbs, span
+descriptions and data, trace headers, and log bodies and attributes (#480).
 
 ## Verifying it (browser / preview, not sandbox)
 
