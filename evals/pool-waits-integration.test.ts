@@ -537,12 +537,13 @@ describe.skipIf(!connectionString)(
             expect(db.sessions[id]).toBeTruthy()
           } finally {
             await db.rollbackTransaction(id)
+            // Counts what outlived the rollback, and leaves none behind.
+            const { rowCount } = await db.pool.query(
+              'delete from tags where slug = $1',
+              [name],
+            )
+            expect(rowCount).toBe(0)
           }
-          const { rows } = await db.pool.query(
-            'select count(*)::int as n from tags where slug = $1',
-            [name],
-          )
-          expect(rows).toEqual([{ n: 0 }])
         },
       )
 
