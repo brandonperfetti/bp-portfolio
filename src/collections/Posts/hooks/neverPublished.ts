@@ -6,6 +6,7 @@ import type {
   PayloadRequest,
 } from 'payload'
 
+import { markChecked } from '@/access/checkedWrites'
 import { queuePostWrite } from '@/access/postWrites'
 import { isAgent } from '@/access/roles'
 import { transactionDb } from '@/access/transactionDb'
@@ -73,6 +74,7 @@ const readPublicationState = async (
            published_at IS NOT NULL AS has_publish_date
       FROM posts WHERE id = ${Number(id)}
       ${lock ? sql`FOR NO KEY UPDATE` : sql``}`)
+  if (lock) markChecked(db, 'posts', id)
   const related = await db.execute(sql`
     SELECT EXISTS (
              SELECT 1 FROM _posts_v

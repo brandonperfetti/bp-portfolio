@@ -33,12 +33,14 @@ import { MCP_ENDPOINT_PATH } from './bufferMcpResponses'
 export const MAX_MCP_BODY_BYTES = 2 * 1024 * 1024
 
 /**
- * Largest JSON-RPC batch accepted: 100 messages, the upstream sample.
+ * Largest JSON-RPC batch accepted: one message (#489, was 100 for #312).
  *
- * @remarks MCP clients send one message per POST, and the 2025-06-18 protocol
- * dropped batching, so this only bounds a hostile array of cheap messages.
+ * @remarks Never raise it: `plugin-mcp` runs every call of a batch on one
+ * `req`, so they share one transaction, and the row locks that hold an agent's
+ * edit to what was checked no longer last until its write. MCP clients send
+ * one message per POST, and the 2025-06-18 protocol dropped batching.
  */
-export const MAX_MCP_BATCH_MESSAGES = 100
+export const MAX_MCP_BATCH_MESSAGES = 1
 
 /**
  * Most JSON values (array items plus object members, counted over the whole
@@ -96,7 +98,7 @@ type Describe = (limits: McpRequestLimits) => string
 
 /** What the refusal says: the limit, never the body. */
 const VIOLATION_MESSAGES: Record<McpLimitViolation, Describe> = {
-  batch: (l) => `MCP request batch exceeds ${l.maxBatchMessages} messages`,
+  batch: (l) => `MCP request batch exceeds ${l.maxBatchMessages} message(s)`,
   body: (l) => `MCP request body exceeds ${l.maxBodyBytes} bytes`,
   depth: (l) => `MCP request JSON nests deeper than ${l.maxJsonDepth} levels`,
   elements: (l) => `MCP request JSON exceeds ${l.maxJsonElements} values`,

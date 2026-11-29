@@ -739,8 +739,11 @@ omission. The limits are named constants, each with its reasoning:
 - **Body: 2 MiB.** No MCP tool takes file bytes. The sizes behind it come
   from a synthetic Lexical fixture in the test (about 450 bytes a paragraph),
   not from measured production rows.
-- **Batch: 100 messages.** The upstream sample; clients send one message per
-  POST.
+- **Batch: one message.** `plugin-mcp` runs a batch's calls on one request, so
+  they share a transaction, and the locks that hold an agent's edit to what was
+  checked would not last until its write (#489). Current MCP has no batching;
+  clients send one message per POST. Never raise it. An owner's key is held to
+  it too.
 - **JSON values: 200,000.** The upstream sample of 10,000 would refuse the
   synthetic fixture well under 2 MiB; at 200,000 the byte cap binds first for
   that fixture.

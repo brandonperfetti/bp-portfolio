@@ -245,7 +245,9 @@ stay where they are:
   the job exists or is refused. Every write that locks a post's row (a save, a
   schedule, a delete) first queues for an advisory lock
   (`src/access/postWrites.ts`), so a save that keeps coming back cannot hold
-  off the owner.
+  off the owner. `src/access/checkedWrites.ts` refuses an agent's post or media
+  write on any transaction but the one that checked it, and `POST /api/mcp`
+  takes one message at a time.
   `src/access/agentMedia.ts`: raster images only, no replacement, refused
   before Payload deletes the stored file, and only alt text
   editable on its own upload. **`media.uploadedBy` is a plain number, not a
