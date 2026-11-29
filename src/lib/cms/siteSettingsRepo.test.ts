@@ -60,3 +60,17 @@ describe('getCmsSiteSettings share targets', () => {
     expect(settings.shareTargets).toEqual([...SHARE_TARGET_IDS])
   })
 })
+
+describe('getCmsSiteSettings default SEO copy (#492)', () => {
+  it('gives the current role when no default SEO title or description is authored', async () => {
+    findGlobal.mockResolvedValue({ defaultSeo: { title: '', description: '' } })
+
+    const settings = await getCmsSiteSettings()
+    expect(settings.siteTitle).toBe(
+      'Brandon Perfetti - Senior Frontend Software Engineer',
+    )
+    expect(settings.siteDescription).toContain(
+      'Senior Frontend Software Engineer',
+    )
+  })
+})

@@ -31,7 +31,7 @@ export const DEFAULT_CORVUS_CHAT_VARIANT: CorvusChatBlockVariant = 'compact'
  *
  * @remarks `CorvusChat`'s root is `flex h-full min-h-0 flex-col`, so it fills
  * whatever height it is given and never states one. On `/corvus` the page
- * supplies `h-[calc(100dvh-5.75rem)]`; in a page-builder column nothing does,
+ * supplies a `100dvh-5.75rem` frame; in a page-builder column nothing does,
  * and `h-full` against an auto-height grid item resolves to `auto` — measured
  * on this tree, a column-hosted card grew to **1883px** with 1500px of
  * conversation content injected and `[data-slot='conversation']` reported

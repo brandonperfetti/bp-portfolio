@@ -12,6 +12,42 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.11.29
+
+Database pool waits are bounded, shared links to CMS pages preview as
+themselves, and browser telemetry redacts email addresses.
+Release PR [#503](https://github.com/brandonperfetti/bp-portfolio/pull/503) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.11.29).
+
+**Visitors**
+
+- A shared link to a CMS page previews as that page instead of the homepage
+  (#493).
+- `llms.txt` lists the newest articles by publish date. The RSS channel and
+  identity fallbacks give the current job title. The Corvus composer stays
+  clear of the consent notice on phones (#494).
+- A cold proxy answers its first request before Sentry loads (#501).
+- Browser Sentry events, logs and traces redact email addresses in the
+  covered fields before they are sent (#487).
+
+**CMS operators and MCP users**
+
+- A request that cannot get a database connection within 10 seconds fails
+  with an error instead of waiting (#502).
+
+**Developers**
+
+- The database pool has a wait limit, and the Corvus indexing hooks install
+  even when the first database connection attempt fails. See
+  `docs/PAYLOAD.md` (#502).
+- `docs/ANALYTICS.md` records why the desktop Speed Insights p75 is not a
+  reader target (#500).
+
+**Known limits.** Under heavy load, a CMS save can end with the timeout error.
+A Payload upgrade follows this release. The
+deadline around Corvus refresh work, freshness-probe refinements and private
+repo metadata remain tracked in #461, #485 and #470.
+
 ## v2026.11.28
 
 Automatic Analytics grants now stay in memory, and the site improves

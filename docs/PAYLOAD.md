@@ -192,6 +192,26 @@ seed, test or MCP write.
   checks hold only inside the write's own transaction
   (`src/access/transactionDb.ts`, #489).
 
+## Database connections
+
+A wait for a pooled connection ends with an error after
+`DB_CONNECTION_TIMEOUT_MS` (`src/lib/db/poolWaits.ts`), in requests, migrations
+and the build alike. It limits getting or opening a connection, never how long
+a statement runs.
+
+- `releaseOnFailedBegin` returns the connection of a transaction that could not
+  begin, and logs a lost connection instead of leaving it an uncaught
+  exception. It is left out when the adapter connects with
+  `PAYLOAD_MIGRATING=true`, as `payload migrate` does, so that a lost connection
+  stops the migration.
+- `afterConnect` installs it, and anything else that wraps the adapter. Payload
+  skips `onInit` when it retries a failed first connection.
+- `releaseRequestTransaction` covers one Users operation over REST and GraphQL,
+  which then holds one connection at a time. Others can still hold one while
+  waiting for another, and end with the timeout's error.
+
+`evals/pool-waits-integration.test.ts` pins these.
+
 ## Slugs and paths
 
 Pattern in `src/fields/slug/`: text field + `slugLock` checkbox + `formatSlug`
