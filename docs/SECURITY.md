@@ -196,7 +196,7 @@ stay where they are:
   - **A missing or unknown role is nobody.** `isOwner` and `isAgent`
     (`src/access/roles.ts`) test the collection and the role, so an account
     with no role is treated as a visitor, and so would be a row of any other
-    auth collection. Payload 3.93 registers no strategy for the MCP key
+    auth collection. Payload 3.94 registers no strategy for the MCP key
     collection [source: `payload/dist/index.js:426`], so a key acts only as
     its linked account, on `/api/mcp`; a test pins the registered strategies.
     Never test `Boolean(user)`.
@@ -217,7 +217,7 @@ stay where they are:
     `plugin-search/dist/Search/index.js:54-58`,
     `plugin-mcp/dist/collections/createApiKeysCollection.js:49-56`]. An
     operation a plugin leaves unset falls back to Payload's default, a
-    signed-in user [source: `payload/dist/auth/defaultAccess.js:1`,
+    signed-in user [source: `payload/dist/auth/defaultAccess.js:4`,
     `payload/dist/collections/config/defaults.js:6-9`], which the gate below
     replaces.
 - **A gate on the built config makes a new collection owner only** (#489).
@@ -251,8 +251,8 @@ stay where they are:
   `src/access/agentMedia.ts`: raster images only, no replacement, refused
   before Payload deletes the stored file, and only alt text
   editable on its own upload. **`media.uploadedBy` is a plain number, not a
-  relationship**, because Payload sorts and filters a public read by the
-  fields of a related row, hidden ones included: never relate a publicly
+  relationship**, because a public read can sort and filter through one, and
+  which fields that reaches is Payload's to decide: never relate a publicly
   readable collection to `users` or an auth collection (a test enumerates
   them). `src/collections/Users/hooks/`: no
   token password reset for an agent. `src/access/guardAccounts.ts` refuses a

@@ -31,7 +31,7 @@ const isAccountWithRole = (principal: unknown, role: UserRole): boolean => {
  * Whether a principal is an owner account: full CMS access.
  *
  * @remarks Both halves are required. A missing or unknown role is never an
- * owner, and neither is a row of another auth collection. Payload 3.93 does
+ * owner, and neither is a row of another auth collection. Payload 3.94 does
  * not authenticate an MCP key row as a user of its own; the collection half
  * keeps that true if an upgrade does.
  *
