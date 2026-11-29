@@ -3,6 +3,9 @@ import type { Payload } from 'payload'
 
 import { queuePostWrite } from '@/access/postWrites'
 
+/** What scheduling a deleted post throws, exported so tests pin the wording. */
+export const POST_GONE_ERROR = '[jobs] the post to schedule no longer exists'
+
 const guarded = new WeakSet<Payload['db']>()
 
 /** The post a `payload-jobs` insert schedules, or null for anything else. */
@@ -31,8 +34,9 @@ const scheduledPost = (args: {
  * commit after it, and the owner's click would publish text that did not
  * exist yet. So queueing takes the same locks as a write does, the queue in
  * `queuePostWrite` and then the row: an edit
- * either commits first, or waits and is refused. Nothing is refused to the
- * owner, and what they schedule is the post as stored at that moment.
+ * either commits first, or waits and is refused. What the owner schedules is
+ * the post as stored at that moment, and only a post that is gone by then is
+ * refused to them: a job queued after the delete would never publish anything.
  *
  * The job is queued through `payload.db.create` (`payload/dist/queues/localAPI.js`),
  * which no access function or hook sees.
@@ -63,9 +67,10 @@ export const guardScheduling = (payload: Payload): void => {
         throw new Error('[jobs] scheduling a post needs a transaction')
       }
       await queuePostWrite(session.db, id)
-      await session.db.execute(
+      const { rows } = await session.db.execute(
         sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
       )
+      if (rows.length === 0) throw new Error(POST_GONE_ERROR)
       const job = await create({
         ...args,
         req: { ...args.req, transactionID },

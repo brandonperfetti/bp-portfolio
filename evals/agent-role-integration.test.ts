@@ -9,6 +9,7 @@ import type { Access, PayloadRequest, Where } from 'payload'
 import { AGENT_MEDIA_ERRORS } from '../src/access/agentMedia'
 import { UNCHECKED_WRITE_ERROR } from '../src/access/checkedWrites'
 import { ACCOUNT_CHANGED_ERROR } from '../src/access/guardAccounts'
+import { POST_GONE_ERROR } from '../src/access/guardScheduling'
 import {
   createFixturePage,
   createFixturePost,
@@ -1485,7 +1486,7 @@ describe.skipIf(!connectionString)(
         const open = () =>
           Object.keys((payload.db as unknown as PostgresAdapter).sessions)
 
-        describe.each(ends)('%s after the check', (_, end) => {
+        describe.each(ends)('%s after the check', (ending, end) => {
           it('stores no edit of a post', async () => {
             const id = await draftPost()
             const before = await snapshot(id)
@@ -1526,6 +1527,7 @@ describe.skipIf(!connectionString)(
 
           it('stores no version when it goes between the post and its version', async () => {
             const id = await draftPost()
+            const row = await postRow(id)
             const before = await versionRows(id)
             const updateOne = payload.db.updateOne
             let ran = false
@@ -1547,6 +1549,11 @@ describe.skipIf(!connectionString)(
             }
             expect(ran).toBe(true)
             expect(await versionRows(id)).toEqual(before)
+            // The refusal undoes nothing: a row the checked transaction had
+            // already committed stays, and any other ending took it back.
+            expect((await postRow(id)).title).toBe(
+              ending === 'committed' ? `${MARKER} unchecked` : row.title,
+            )
             expect(open()).toEqual([])
           }, 60_000)
         })
@@ -1708,6 +1715,51 @@ describe.skipIf(!connectionString)(
             sql`SELECT id FROM payload_jobs WHERE input->'doc'->>'value' = ${String(id)}`,
           ),
         ).toHaveLength(1)
+      }, 60_000)
+
+      it('a schedule that waits behind a delete is refused, and goes through when the delete is undone', async () => {
+        const schedule = (id: number) =>
+          payload.jobs.queue({
+            task: 'schedulePublish',
+            waitUntil: new Date(FUTURE),
+            input: {
+              type: 'publish',
+              doc: { relationTo: 'posts', value: id },
+            } as never,
+          })
+        const jobs = (id: number) =>
+          rows(
+            sql`SELECT id FROM payload_jobs WHERE input->'doc'->>'value' = ${String(id)}`,
+          )
+        const deleted = await draftPost()
+        try {
+          await expect(
+            race(
+              (transactionID) =>
+                payload.delete({
+                  collection: 'posts',
+                  id: deleted,
+                  req: { transactionID } as never,
+                }),
+              () => schedule(deleted),
+            ),
+          ).rejects.toThrow(POST_GONE_ERROR)
+          expect(await postRow(deleted)).toBeUndefined()
+          expect(await jobs(deleted)).toEqual([])
+        } finally {
+          // `cleanup` finds a job by its post, and this one's is gone.
+          await db().execute(
+            sql`DELETE FROM payload_jobs WHERE input->'doc'->>'value' = ${String(deleted)}`,
+          )
+        }
+
+        const kept = await draftPost()
+        const { blocked } = await holding(
+          sql`DELETE FROM posts WHERE id = ${kept}`,
+          () => schedule(kept),
+        )
+        expect(blocked).toBe(true)
+        expect(await jobs(kept)).toHaveLength(1)
       }, 60_000)
 
       it('no write stores the marker as false over a true one', async () => {
@@ -2986,8 +3038,12 @@ describe.skipIf(!connectionString)(
               throw new Error('no login')
             },
           ]
-          const login = await call('POST', '/users/login', null, credentials)
-          hooks.beforeLogin = beforeLogin
+          let login: Reply
+          try {
+            login = await call('POST', '/users/login', null, credentials)
+          } finally {
+            hooks.beforeLogin = beforeLogin
+          }
           expect(login.status, login.text).toBe(500)
           expect(
             upgraded,

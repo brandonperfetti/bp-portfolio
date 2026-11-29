@@ -442,11 +442,15 @@ export const Posts: CollectionConfig = {
           'Computed from the parent page and this article’s slug. Empty for an unplaced article, which is served at /articles.',
       },
     },
-    // #489. Set by `enforceNeverPublished` when a write publishes the post,
-    // and never unset: after an unpublish, nothing else says it was public. It
-    // is what "an agent may edit only a post that was never published" reads.
-    // The field access is for the API's sake (a value sent by a caller is
-    // dropped); the hook stores its own value whoever writes.
+    /**
+     * Whether the post was ever public (#489).
+     *
+     * @remarks Set by `enforceNeverPublished` when a write publishes the post,
+     * and never unset: after an unpublish, nothing else says it was public. It
+     * is what "an agent may edit only a post that was never published" reads.
+     * The field access is for the API's sake (a value sent by a caller is
+     * dropped); the hook stores its own value whoever writes.
+     */
     {
       name: 'everPublished',
       type: 'checkbox',
