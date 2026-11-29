@@ -10,6 +10,7 @@ import { anyone } from '@/access/anyone'
 import {
   ownUploads,
   refuseAgentFileWrites,
+  refuseStaleAgentEdit,
   stampUploader,
 } from '@/access/agentMedia'
 import { isAgent, isOwner, ownerOnly } from '@/access/roles'
@@ -582,7 +583,7 @@ export const Media: CollectionConfig = {
       refuseFilelessFileRewrite,
       refuseStorageCoordinateWrite,
     ],
-    beforeChange: [stampUploader],
+    beforeChange: [refuseStaleAgentEdit, stampUploader],
     afterRead: [pointMediaUrlAtReadOnlyOrigin],
     afterChange: [
       revalidateCollectionTag('posts', ['/articles']),
