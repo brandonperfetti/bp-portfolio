@@ -312,6 +312,23 @@ describe.skipIf(!connectionString)(
       }
     })
 
+    it('leaves the pool of a migration alone', async () => {
+      const { getPayload } = await import('payload')
+      const { default: config } = await import('../src/payload.config')
+      vi.stubEnv('PAYLOAD_MIGRATING', 'true')
+      let migrating: typeof payload | undefined
+      try {
+        migrating = await getPayload({ config, key: `${MARKER}-migrating` })
+        const { pool } = migrating.db as unknown as PostgresAdapter
+        // With a listener, a lost connection would not stop the migration.
+        expect(pool.listenerCount('error')).toBe(0)
+        expect(db.pool.listenerCount('error')).toBe(1)
+      } finally {
+        vi.unstubAllEnvs()
+        await migrating?.destroy()
+      }
+    })
+
     it('guards the pool Payload uses', async () => {
       const before = held()
       vi.spyOn(payload.logger, 'error').mockImplementation(() => {})

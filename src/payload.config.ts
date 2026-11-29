@@ -137,7 +137,11 @@ export default buildConfig({
     }),
     (payload) => {
       installCorvusAfterCommit(payload)
-      releaseOnFailedBegin(payload.db.pool)
+      // A migration has to stop when its connection is lost: the adapter
+      // reports a failed commit as done, and the guard would keep it running.
+      if (process.env.PAYLOAD_MIGRATING !== 'true') {
+        releaseOnFailedBegin(payload.db.pool)
+      }
     },
   ),
   sharp,
