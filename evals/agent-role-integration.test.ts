@@ -2315,6 +2315,13 @@ describe.skipIf(!connectionString)(
         const stored = (id: number) =>
           rows(sql`SELECT role, hash, email FROM users WHERE id = ${id}`)
         type Raced = Awaited<ReturnType<typeof account>>
+        /** A write the account may make, so only its access can refuse it. */
+        const draft = () =>
+          call('POST', '/posts?draft=true', 'raced', {
+            title: `${MARKER} raced`,
+            slug: slug('raced'),
+            content: content('raced'),
+          })
         const REQUESTS: [string, (raced: Raced) => Promise<Reply>][] = [
           [
             'login',
@@ -2374,9 +2381,11 @@ describe.skipIf(!connectionString)(
           ),
         )(
           '%s, during a %s',
-          async (_change, request, query, run) => {
+          async (change, request, query, run) => {
             const { sessions } = payload.db as unknown as PostgresAdapter
             const raced = await account()
+            const before = await draft()
+            expect(before.status, before.text).toBe(201)
             let after: Row[] = []
             const reply = await race(
               async (transactionID) => {
@@ -2396,10 +2405,16 @@ describe.skipIf(!connectionString)(
             if (request !== 'forgot password') {
               expect(reply.text).toContain(ACCOUNT_CHANGED_ERROR)
             }
-            // What the request held before is no way back in either.
-            expect(
-              (await call('POST', '/posts', 'raced', { title: MARKER })).status,
-            ).not.toBe(201)
+            // What the change took away stays gone: the access of a deleted or
+            // role-less account, the old login of a changed one. (A session
+            // already open outlives an email or password change, as before.)
+            if (change === 'deleted' || change === 'role emptied') {
+              refused(await draft())
+            } else {
+              refused(
+                await call('POST', '/users/login', null, raced.credentials),
+              )
+            }
             await payload
               .delete({ collection: 'users', id: raced.id })
               .catch(() => undefined)
