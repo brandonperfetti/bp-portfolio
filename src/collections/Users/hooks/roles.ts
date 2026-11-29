@@ -4,6 +4,7 @@ import type {
   CollectionBeforeOperationHook,
 } from 'payload'
 
+import { rememberAccount } from '@/access/guardAccounts'
 import { isOwner } from '@/access/roles'
 
 /** The reset refusal text, exported so tests pin the exact wording. */
@@ -35,20 +36,19 @@ export const defaultRole: CollectionBeforeChangeHook = async ({
 }
 
 /**
- * Keep an update that does not change the role from writing it at all.
- *
- * @remarks Payload fills an omitted field from the row as it read it, so an
- * owner's password change would otherwise put back the role another owner had
- * changed in between.
+ * Tell `guardAccounts` what an update read, so one that changes the role, the
+ * email or the password is compared with that and not with its own result.
  */
-export const keepStoredRole: CollectionBeforeChangeHook = ({
+export const rememberUpdatedAccount: CollectionBeforeChangeHook = ({
   data,
   operation,
   originalDoc,
+  req,
 }) => {
-  if (operation !== 'update' || data.role !== originalDoc?.role) return data
-  const { role: _role, ...rest } = data
-  return rest
+  if (operation === 'update' && originalDoc) {
+    rememberAccount(req, originalDoc.id, originalDoc)
+  }
+  return data
 }
 
 /**
@@ -79,5 +79,6 @@ export const refuseNonOwnerPasswordReset: CollectionBeforeOperationHook =
     if (account && !isOwner({ ...account, collection: collection.slug })) {
       throw new APIError(PASSWORD_RESET_NOT_OWNER_ERROR, 403, undefined, true)
     }
+    if (account) rememberAccount(req, account.id, account)
     return args
   }

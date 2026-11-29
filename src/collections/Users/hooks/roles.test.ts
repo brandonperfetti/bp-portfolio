@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { defaultRole, keepStoredRole } from './roles'
+import { defaultRole } from './roles'
 
 const run = (data: Record<string, unknown>, accounts: number, op = 'create') =>
   defaultRole({
@@ -25,21 +25,5 @@ describe('defaultRole (#489)', () => {
   it('keeps the role the caller was allowed to give, and updates alone', async () => {
     expect(await run({ role: 'owner' }, 3)).toEqual({ role: 'owner' })
     expect(await run({ name: 'x' }, 0, 'update')).toEqual({ name: 'x' })
-  })
-})
-
-describe('keepStoredRole (#489)', () => {
-  const keep = (data: Record<string, unknown>, operation = 'update') =>
-    keepStoredRole({
-      data,
-      operation,
-      originalDoc: { role: 'agent' },
-    } as never)
-
-  it('writes a role only when the update changes it', () => {
-    expect(keep({ name: 'x', role: 'agent' })).toEqual({ name: 'x' })
-    expect(keep({ role: 'owner' })).toEqual({ role: 'owner' })
-    expect(keep({ role: null })).toEqual({ role: null })
-    expect(keep({ role: 'agent' }, 'create')).toEqual({ role: 'agent' })
   })
 })

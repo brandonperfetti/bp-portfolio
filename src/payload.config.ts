@@ -8,6 +8,7 @@ import { buildConfig } from 'payload'
 import sharp from 'sharp'
 
 import { enforceRoleAccess } from './access/enforceRoleAccess'
+import { guardAccounts } from './access/guardAccounts'
 import { guardPreferences } from './access/guardPreferences'
 import { guardScheduling } from './access/guardScheduling'
 import { isOwner } from './access/roles'
@@ -117,6 +118,7 @@ export default buildConfig({
   // committed migrations are interchangeable by design.
   onInit: (payload) => {
     installCorvusAfterCommit(payload)
+    guardAccounts(payload)
     guardPreferences(payload)
     guardScheduling(payload)
   },

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Access, PayloadRequest, Where } from 'payload'
 
+import { ACCOUNT_CHANGED_ERROR } from '../src/access/guardAccounts'
 import {
   createFixturePage,
   createFixturePost,
@@ -1223,6 +1224,26 @@ describe.skipIf(!connectionString)(
         refused(await call('PATCH', `/posts/${id}`, 'agent', { title: 'late' }))
       }, 60_000)
 
+      it('a schedule waits for the lock an agent’s check takes', async () => {
+        const id = await draftPost()
+        const { sessions } = payload.db as unknown as PostgresAdapter
+        await race(
+          (transactionID) =>
+            sessions[transactionID].db.execute(
+              sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
+            ),
+          () =>
+            payload.jobs.queue({
+              task: 'schedulePublish',
+              waitUntil: new Date(FUTURE),
+              input: {
+                type: 'publish',
+                doc: { relationTo: 'posts', value: id },
+              } as never,
+            }),
+        )
+      }, 60_000)
+
       it('a schedule whose commit fails says so', async () => {
         const id = await draftPost()
         const commit = vi
@@ -2274,30 +2295,153 @@ describe.skipIf(!connectionString)(
         expect(users).not.toContain(ids.owner)
       }, 60_000)
 
-      it('a password change does not put back a role changed meanwhile', async () => {
-        const { sessions } = payload.db as unknown as PostgresAdapter
-        const { id } = await payload.create({
-          collection: 'users',
-          data: {
-            email: `${MARKER}-raced@example.test`,
-            name: MARKER,
-            password,
-            role: 'agent',
-          },
-        })
-        const change = await race(
-          (transactionID) =>
-            sessions[transactionID].db.execute(
-              sql`UPDATE users SET role = NULL WHERE id = ${id}`,
+      describe('what an owner does to an account is not undone by a request already running', () => {
+        const account = async () => {
+          const { email, id } = await payload.create({
+            collection: 'users',
+            data: {
+              email: `${slug('raced')}@example.test`,
+              name: MARKER,
+              password,
+              role: 'agent',
+            },
+          })
+          const credentials = { email, password }
+          const login = await call('POST', '/users/login', null, credentials)
+          expect(login.status, login.text).toBe(200)
+          auth.raced = `JWT ${String(login.json.token)}`
+          return { credentials, id }
+        }
+        const stored = (id: number) =>
+          rows(sql`SELECT role, hash, email FROM users WHERE id = ${id}`)
+        type Raced = Awaited<ReturnType<typeof account>>
+        const REQUESTS: [string, (raced: Raced) => Promise<Reply>][] = [
+          [
+            'login',
+            ({ credentials }) =>
+              call('POST', '/users/login', null, credentials),
+          ],
+          ['refresh', () => call('POST', '/users/refresh-token', 'raced')],
+          [
+            'GraphQL refresh',
+            () => graphql('raced', 'mutation { refreshTokenUser { exp } }'),
+          ],
+          ['logout', () => call('POST', '/users/logout', 'raced')],
+          [
+            'logout of every session',
+            () => call('POST', '/users/logout?allSessions=true', 'raced'),
+          ],
+          [
+            'forgot password',
+            ({ credentials: { email } }) =>
+              call('POST', '/users/forgot-password', null, { email }),
+          ],
+          [
+            'another owner’s save',
+            ({ id }) =>
+              call('PATCH', `/users/${id}`, 'owner', { name: `${MARKER} new` }),
+          ],
+          [
+            'another owner’s password change',
+            ({ id }) =>
+              call('PATCH', `/users/${id}`, 'owner', {
+                password: randomUUID(),
+              }),
+          ],
+        ]
+        const CHANGES: [string, (id: number) => ReturnType<typeof sql>][] = [
+          ['deleted', (id) => sql`DELETE FROM users WHERE id = ${id}`],
+          [
+            'role emptied',
+            (id) => sql`UPDATE users SET role = NULL WHERE id = ${id}`,
+          ],
+          [
+            'email changed',
+            (id) =>
+              sql`UPDATE users SET email = ${`${MARKER}-${id}@example.test`} WHERE id = ${id}`,
+          ],
+          [
+            'password changed',
+            (id) =>
+              sql`UPDATE users SET hash = 'changed', salt = 'changed' WHERE id = ${id}`,
+          ],
+        ]
+        it.each(
+          REQUESTS.flatMap(([request, run]) =>
+            CHANGES.map(
+              ([change, query]) => [change, request, query, run] as const,
             ),
-          () =>
-            call('PATCH', `/users/${id}`, 'owner', { password: randomUUID() }),
+          ),
+        )(
+          '%s, during a %s',
+          async (_change, request, query, run) => {
+            const { sessions } = payload.db as unknown as PostgresAdapter
+            const raced = await account()
+            let after: Row[] = []
+            const reply = await race(
+              async (transactionID) => {
+                const tx = sessions[transactionID].db
+                await tx.execute(query(raced.id))
+                after = (
+                  await tx.execute(
+                    sql`SELECT role, hash, email FROM users WHERE id = ${raced.id}`,
+                  )
+                ).rows as Row[]
+              },
+              () => run(raced),
+            )
+            expect(await stored(raced.id)).toEqual(after)
+            // Forgot password reads the account after its own wait, so it
+            // works on what is there.
+            if (request !== 'forgot password') {
+              expect(reply.text).toContain(ACCOUNT_CHANGED_ERROR)
+            }
+            // What the request held before is no way back in either.
+            expect(
+              (await call('POST', '/posts', 'raced', { title: MARKER })).status,
+            ).not.toBe(201)
+            await payload
+              .delete({ collection: 'users', id: raced.id })
+              .catch(() => undefined)
+          },
+          60_000,
         )
-        expect(change.status, change.text).toBe(200)
-        expect(
-          await rows(sql`SELECT role FROM users WHERE id = ${id}`),
-        ).toEqual([{ role: null }])
-      }, 60_000)
+
+        it('and one that nobody races goes through, password reset included', async () => {
+          const raced = await account()
+          for (const [name, run] of REQUESTS.slice(0, 3)) {
+            const reply = await run(raced)
+            expect(reply.status, `${name} ${reply.text}`).toBe(200)
+            expect(reply.text).not.toContain('"errors"')
+          }
+          const changed = randomUUID()
+          const save = await call('PATCH', `/users/${raced.id}`, 'owner', {
+            email: `${slug('renamed')}@example.test`,
+            password: changed,
+            role: 'owner',
+          })
+          expect(save.status, save.text).toBe(200)
+          const { email } = save.json.doc as { email: string }
+          const token = await payload.forgotPassword({
+            collection: 'users',
+            data: { email },
+            disableEmail: true,
+          })
+          const reset = await call('POST', '/users/reset-password', null, {
+            password,
+            token,
+          })
+          expect(reset.status, reset.text).toBe(200)
+          const login = await call('POST', '/users/login', null, {
+            email,
+            password,
+          })
+          expect(login.status, login.text).toBe(200)
+          await db().execute(
+            sql`UPDATE users SET role = NULL WHERE id = ${raced.id}`,
+          )
+        }, 60_000)
+      })
 
       it('writes other collections, globals, redirects and jobs as before', async () => {
         const tag = await call('POST', '/tags', 'owner', {

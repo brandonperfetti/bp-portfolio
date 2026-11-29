@@ -250,7 +250,10 @@ stay where they are:
   fields of a related row, hidden ones included: never relate a publicly
   readable collection to `users` or an auth collection (a test enumerates
   them). `src/collections/Users/hooks/`: no
-  token password reset for an agent. **A new write path that goes around
+  token password reset for an agent. `src/access/guardAccounts.ts` refuses a
+  write of an account row that changed or went away since the request read it:
+  Payload's login, refresh and logout write the whole row back, and would bring
+  a deleted account back. **A new write path that goes around
   Payload's operations (`payload.db`, SQL) goes around all of these.**
 - **Clerk identity never grants CMS access.** Payload Users are the only
   principals for `/admin`, REST, GraphQL and `/api/mcp`; Clerk guards none
