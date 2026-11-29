@@ -15,6 +15,7 @@ import { ACCOUNT_CHANGED_ERROR } from '../src/access/guardAccounts'
 import { UNGUARDED_ERROR, guardsInstalled } from '../src/access/guards'
 import { POST_GONE_ERROR } from '../src/access/guardScheduling'
 import { markPostDelete } from '../src/access/postWrites'
+import { createFixturePost } from './fixtures/payload-fixtures'
 
 /**
  * Where the guards around the adapter are installed (#489), and what a process
@@ -161,7 +162,9 @@ describe.skipIf(!connectionString)(
     const preferences = () =>
       rows(sql`SELECT id FROM payload_preferences WHERE key = ${MARKER}`)
     const posts = () =>
-      rows(sql`SELECT id FROM posts WHERE title LIKE ${`${MARKER}%`}`)
+      rows(
+        sql`SELECT id, title, updated_at FROM posts WHERE title LIKE ${`${MARKER}%`} ORDER BY id`,
+      )
     const as = (role: Role): PayloadRequest['user'] =>
       ({
         id: ids[role],
@@ -601,12 +604,13 @@ describe.skipIf(!connectionString)(
       })
 
       it('the Local API acting for an agent writes nothing', async () => {
+        const { id } = await createFixturePost(guarded, { data: draftPost() })
         const before = await posts()
         const write = (payload: Payload) =>
-          payload.create({
+          payload.update({
             collection: 'posts',
-            data: draftPost() as never,
-            draft: true,
+            data: { title: `${MARKER} edited` },
+            id,
             overrideAccess: false,
             user: as('agent'),
           })
@@ -614,6 +618,7 @@ describe.skipIf(!connectionString)(
         expect(await posts()).toEqual(before)
         await expect(write(guarded)).resolves.toMatchObject({
           _status: 'draft',
+          title: `${MARKER} edited`,
         })
       })
 
