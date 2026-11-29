@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Access, PayloadRequest, Where } from 'payload'
 
 import { AGENT_MEDIA_ERRORS } from '../src/access/agentMedia'
+import { UNCHECKED_WRITE_ERROR } from '../src/access/checkedWrites'
 import { ACCOUNT_CHANGED_ERROR } from '../src/access/guardAccounts'
 import {
   createFixturePage,
@@ -166,7 +167,7 @@ describe.skipIf(!connectionString)(
     ): Promise<boolean> =>
       (
         await rows(sql`SELECT 1 FROM pg_locks
-          WHERE locktype = 'advisory' AND granted
+          WHERE locktype = 'advisory' AND granted AND mode = 'ExclusiveLock'
             AND classid = ${key1} AND objid = ${key2} AND objsubid = 2
             AND pid = ANY(${`{${pids.join(',')}}`}::int[])`)
       ).length > 0
@@ -201,6 +202,13 @@ describe.skipIf(!connectionString)(
       }
       const result = await pending!
       if (result.status === 'rejected') throw result.reason
+      // Held past its transaction, it would block every later write.
+      if (queue) {
+        expect(
+          await rows(sql`SELECT pid FROM pg_locks WHERE locktype = 'advisory'
+            AND classid = ${queue[0]} AND objid = ${queue[1]} AND objsubid = 2`),
+        ).toEqual([])
+      }
       return { blocked: waiters !== null, queued, outcome: result.value }
     }
     /**
@@ -293,6 +301,34 @@ describe.skipIf(!connectionString)(
             method: 'tools/call',
             params: { arguments: args, name },
           }),
+        }),
+      })
+      return { status: response.status, text: await response.text(), json: {} }
+    }
+
+    /** Several tool calls in one JSON-RPC batch. */
+    const mcpBatch = async (
+      key: keyof typeof mcpKeys,
+      calls: [string, Record<string, unknown>][],
+    ): Promise<Reply> => {
+      const response = await handleEndpoints({
+        config,
+        path: '/api/mcp',
+        request: new Request('http://localhost:3000/api/mcp', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json, text/event-stream',
+            Authorization: `Bearer ${mcpKeys[key]}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(
+            calls.map(([name, args], id) => ({
+              id: id + 1,
+              jsonrpc: '2.0',
+              method: 'tools/call',
+              params: { arguments: args, name },
+            })),
+          ),
         }),
       })
       return { status: response.status, text: await response.text(), json: {} }
@@ -1370,6 +1406,226 @@ describe.skipIf(!connectionString)(
             id: lock.id,
           })
         }
+      }, 60_000)
+
+      it.each(['agent', 'owner'] as const)(
+        'the %s key sends one MCP call at a time, so no two share a transaction',
+        async (key) => {
+          const ids = [await draftPost(), await draftPost()]
+          const before = [await snapshot(ids[0]), await snapshot(ids[1])]
+          const edit = (id: number): [string, Record<string, unknown>] => [
+            'updatePosts',
+            { id, title: `${MARKER} batched` },
+          ]
+          const both = await mcpBatch(key, ids.map(edit))
+          expect(both.status, both.text).toBe(413)
+          expect([await snapshot(ids[0]), await snapshot(ids[1])]).toEqual(
+            before,
+          )
+          const one = await mcpBatch(key, [edit(ids[0])])
+          expect(one.status, one.text).toBe(200)
+          expect(one.text).toContain('updated successfully')
+        },
+        60_000,
+      )
+
+      describe('a write whose transaction is gone', () => {
+        type Ends = (req: PayloadRequest) => Promise<void>
+        const ends: [string, Ends][] = [
+          [
+            // What Payload's `killTransaction` does.
+            'rolled back and forgotten',
+            async (req) => {
+              await payload.db.rollbackTransaction(req.transactionID!)
+              delete req.transactionID
+            },
+          ],
+          [
+            'committed',
+            (req) => payload.db.commitTransaction(req.transactionID!),
+          ],
+          [
+            'replaced by another',
+            async (req) => {
+              await payload.db.rollbackTransaction(req.transactionID!)
+              req.transactionID =
+                (await payload.db.beginTransaction()) ?? undefined
+            },
+          ],
+        ]
+        /** Run `work` with `hook` added to one of a collection's hook lists. */
+        const withHook = async <T>(
+          collection: 'media' | 'posts',
+          list: 'beforeChange' | 'beforeValidate',
+          hook: (args: { req: PayloadRequest }) => Promise<void>,
+          work: () => Promise<T>,
+        ): Promise<T> => {
+          const { hooks } = payload.collections[collection].config
+          const before = hooks[list]
+          let ran = 0
+          hooks[list] = [
+            ...(before as never[]),
+            (async (args: { req: PayloadRequest }) => {
+              ran += 1
+              await hook(args)
+            }) as never,
+          ]
+          try {
+            return await work()
+          } finally {
+            hooks[list] = before as never
+            expect(ran, 'the hook did not run').toBeGreaterThan(0)
+          }
+        }
+        const open = () =>
+          Object.keys((payload.db as unknown as PostgresAdapter).sessions)
+
+        describe.each(ends)('%s after the check', (_, end) => {
+          it('stores no edit of a post', async () => {
+            const id = await draftPost()
+            const before = await snapshot(id)
+            const reply = await withHook(
+              'posts',
+              'beforeChange',
+              ({ req }) => end(req),
+              () =>
+                call('PATCH', `/posts/${id}`, 'agent', {
+                  title: `${MARKER} unchecked`,
+                }),
+            )
+            expect(reply.status, reply.text).toBe(409)
+            expect(reply.text).toContain(UNCHECKED_WRITE_ERROR)
+            expect(await snapshot(id)).toBe(before)
+            expect(open()).toEqual([])
+          }, 60_000)
+
+          it('stores no edit of an upload', async () => {
+            const id = await uploadPng('agent')
+            const row = () =>
+              rows(sql`SELECT alt, updated_at FROM media WHERE id = ${id}`)
+            const before = await row()
+            const reply = await withHook(
+              'media',
+              'beforeChange',
+              ({ req }) => end(req),
+              () =>
+                call('PATCH', `/media/${id}`, 'agent', {
+                  alt: `${MARKER} unchecked`,
+                }),
+            )
+            expect(reply.status, reply.text).toBe(409)
+            expect(reply.text).toContain(UNCHECKED_WRITE_ERROR)
+            expect(await row()).toEqual(before)
+            expect(open()).toEqual([])
+          }, 60_000)
+
+          it('stores no version when it goes between the post and its version', async () => {
+            const id = await draftPost()
+            const before = await versionRows(id)
+            const updateOne = payload.db.updateOne
+            let ran = false
+            payload.db.updateOne = async (args) => {
+              const result = await updateOne(args)
+              if (args.collection === 'posts') {
+                ran = true
+                await end(args.req as PayloadRequest)
+              }
+              return result
+            }
+            try {
+              const reply = await call('PATCH', `/posts/${id}`, 'agent', {
+                title: `${MARKER} unchecked`,
+              })
+              expect(reply.status, reply.text).toBe(409)
+            } finally {
+              payload.db.updateOne = updateOne
+            }
+            expect(ran).toBe(true)
+            expect(await versionRows(id)).toEqual(before)
+            expect(open()).toEqual([])
+          }, 60_000)
+        })
+
+        it.each(ends.slice(0, 2))(
+          'stores no new post: %s',
+          async (_, end) => {
+            const title = `${MARKER} unchecked ${randomUUID()}`
+            const reply = await withHook(
+              'posts',
+              'beforeChange',
+              ({ req }) => end(req),
+              () =>
+                call('POST', '/posts', 'agent', {
+                  title,
+                  slug: slug('unchecked'),
+                  content: content('unchecked'),
+                  _status: 'draft',
+                }),
+            )
+            expect(reply.status, reply.text).toBe(409)
+            expect(
+              await rows(sql`SELECT id FROM posts WHERE title = ${title}`),
+            ).toEqual([])
+            expect(open()).toEqual([])
+          },
+          60_000,
+        )
+
+        it('is refused by the check itself, whoever writes', async () => {
+          const id = await draftPost()
+          const before = await snapshot(id)
+          for (const as of ['agent', 'owner']) {
+            const reply = await withHook(
+              'posts',
+              'beforeValidate',
+              ({ req }) => ends[0][1](req),
+              () =>
+                call('PATCH', `/posts/${id}`, as, {
+                  title: `${MARKER} unchecked`,
+                }),
+            )
+            expect(reply.status, `${as} ${reply.text}`).toBe(500)
+            expect(await snapshot(id)).toBe(before)
+          }
+          expect(open()).toEqual([])
+        }, 60_000)
+
+        it('deletes neither a post nor its versions', async () => {
+          const id = await draftPost()
+          const before = await snapshot(id)
+          await expect(
+            payload.delete({
+              collection: 'posts',
+              id,
+              disableTransaction: true,
+            }),
+          ).rejects.toThrow('no longer active')
+          expect(await snapshot(id)).toBe(before)
+        }, 60_000)
+      })
+
+      it('an owner’s publish that prunes old versions does not queue behind the post’s writers', async () => {
+        // The clean-up and a delete call the same method, and only a delete
+        // queues: a publish holds the row by then, and would wait in the
+        // opposite order from every other writer.
+        const id = await draftPost()
+        await db().execute(sql`
+          INSERT INTO _posts_v (parent_id, version_title, version__status, created_at, updated_at)
+          SELECT ${id}, 'old', 'draft', '2000-01-01', '2000-01-01'
+            FROM generate_series(1, 60)`)
+        const { blocked, outcome } = await holding(
+          sql`SELECT pg_advisory_xact_lock(490, ${id})`,
+          () =>
+            call('PATCH', `/posts/${id}`, 'owner', {
+              _status: 'published',
+              title: `${MARKER} pruned`,
+            }),
+        )
+        expect(outcome.status, outcome.text).toBe(200)
+        expect(blocked).toBe(false)
+        expect(
+          (await versionRows(id)).filter(({ title }) => title === 'old').length,
+        ).toBeLessThan(60)
       }, 60_000)
 
       it('a schedule whose commit fails says so', async () => {
