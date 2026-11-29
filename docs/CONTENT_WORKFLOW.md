@@ -150,10 +150,11 @@ so one that was in progress can restore the old role.
   database, where any account can do everything: an old production deployment,
   a Preview of an older branch, or an alias still pinned to one. Vercel
   Authentication covers generated URLs; it does not cover every alias.
-  **Gate: create no agent account or key in production until** every alias and
-  domain of the Vercel project that answers without signing in runs a build
-  with the role (compare each alias's deployment with the current one, and
-  request it signed out; remove or repoint the rest), and the agent holds no
+  **Gate: create no agent account or key in production until** every address
+  that reaches production without Vercel Authentication runs a build with the
+  role (list every alias and domain of the Vercel project, compare each one's
+  deployment with the current one, and request it signed out; remove or repoint
+  the rest; check again each time), and the agent holds no
   `VERCEL_AUTOMATION_BYPASS_SECRET`. The same for staging and its Previews.
   **Before rolling back or promoting a build from before the role, remove every
   account that is not an owner, and its keys** (`docs/MAINTENANCE.md` § Rolling
