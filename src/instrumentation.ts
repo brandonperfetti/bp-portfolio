@@ -35,7 +35,12 @@ export const onRequestError: Instrumentation.onRequestError = async (
   // An error can arrive before a parked load has run; the SDK drops what it
   // captures before `Sentry.init`, so finish the load first (a no-op once run).
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    await import('./sentry.server.config')
+    try {
+      await import('./sentry.server.config')
+    } catch (loadError) {
+      // Never let a failed load hide the error being reported.
+      console.error('[sentry] server config failed to load', loadError)
+    }
   }
   const { captureRequestError } = await import('@sentry/nextjs')
   captureRequestError(...args)

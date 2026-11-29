@@ -29,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   Reflect.deleteProperty(globalThis, PROXY_MARK)
   vi.unstubAllEnvs()
+  vi.restoreAllMocks()
 })
 
 describe('register() and the proxy (#498)', () => {
@@ -69,6 +70,21 @@ describe('register() and the proxy (#498)', () => {
       >),
     )
     expect(order).toEqual(['init', 'capture'])
+  })
+
+  it('still reports the original error when the Sentry load fails', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const loadError = new Error('Sentry init failed')
+    serverConfig.mockImplementation(() => {
+      throw loadError
+    })
+    const { onRequestError } = await import('./instrumentation')
+    const args = [new Error('boom'), {}, {}] as unknown as Parameters<
+      typeof onRequestError
+    >
+    await onRequestError(...args)
+    expect(captureRequestError).toHaveBeenCalledWith(...args)
+    expect(logged).toHaveBeenCalledWith(expect.any(String), loadError)
   })
 
   it('shares the hand-off across separate bundles', async () => {
