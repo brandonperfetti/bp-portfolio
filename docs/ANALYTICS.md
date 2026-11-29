@@ -16,25 +16,28 @@ middleware geo decision gate the one that needs consent.
 
 ## The desktop p75 is not a reader target (2026-11-28)
 
-Most of the desktop events behind the Speed Insights p75 are automated. #490
-rebuilt 197 of them from 2026-11-21 to 28: 139 (71%) carry direct evidence of
-automation, 17 came from the studio's own network and 41 are undetermined. There
-was no reliable sample of outside readers, so this does not show that readers are
-fast. Do not set a target on the desktop p75, or read a change in it as a change
-for readers.
+Most of the desktop events behind the Speed Insights p75 look automated. #490
+rebuilt 197 five-minute TTFB cells (a cell can hold more than one event) from
+2026-11-21 to 28 and matched them to requests by country, path, OS and time, not
+by a shared id. By that inferred attribution, 139 (71%) are classified as likely
+automated, 17 matched the studio's internet provider and 41 are undetermined.
+There was no reliable sample of outside readers, so this does not show that
+readers are fast. Do not set a target on the desktop p75, or read a change in it
+as a change for readers.
 
 A `beforeSend` filter for self-declared bots was proposed and declined (#499),
 because the evidence does not show that it would change the p75:
 
-- **Measured:** none of the user agents attributed to the 139 names a bot or a
-  headless browser. They were attributed by country, path, OS and time, not by a
-  shared id.
+- **Measured, within that attribution:** none of the user agents matched to the
+  139 cells names a bot or a headless browser. The document data behind the match
+  left out Google's and Meta's networks.
 - **Observed on 2026-11-28:** the script Vercel served sent nothing when
   `navigator.webdriver` was true or the user agent contained `Headless`. The
   script URL carries no version, so Vercel can change this without a change here.
-- **Inferred:** Vercel discards the beacons other declared bots send. Of 19 such
-  beacon rows whose user agent names an OS, none matched a Speed Insights event;
-  167 of 208 other desktop rows did.
+- **Measured:** of 19 beacon rows from declared bots whose user agent names an
+  OS, none matched a TTFB event on country, path, OS and hour; 167 of 208 other
+  desktop rows did. **Inferred from that:** Vercel discards declared bots'
+  beacons. Other metrics were not matched.
 - **Unknown:** which script version ran while the events were recorded, and how
   many of the 139 came from a webdriver browser. #490 did not record that.
 
