@@ -17,11 +17,33 @@ const bounded = new WeakSet<Pool>()
 /**
  * A statement on the dead connection gets the error and the next checkout gets
  * a new connection. A `commit` does not: the adapter reports it as done
- * `[source: @payloadcms/drizzle 3.93.0 transactions/beginTransaction.js]`, so
+ * `[source: @payloadcms/drizzle 3.94.2 transactions/beginTransaction.js]`, so
  * this line is the only sign of that write being lost.
  */
 const logLostConnection = (error: Error) => {
   console.error('[db] lost a database connection:', error.message)
+}
+
+const rethrow = (error: Error) => {
+  throw error
+}
+
+/**
+ * Ends the process when a connection is lost, for a run that must not go on
+ * without it.
+ *
+ * @remarks The adapter's first connection carries an `error` listener of its
+ * own, and since 3.94 it is released to the pool, so a migration runs on it
+ * `[source: @payloadcms/db-postgres 3.94.2 connect.js]`. A connection lost
+ * while a migration commits was then handled by that listener, and the next
+ * migration ran as if this one had been applied.
+ */
+export function stopOnLostConnection(pool: Pool): void {
+  pool.on('acquire', (client) => {
+    if (!client.listeners('error').includes(rethrow)) {
+      client.on('error', rethrow)
+    }
+  })
 }
 
 /**

@@ -27,7 +27,7 @@
 - **Next/React upgrades**: majors are deliberate events; check Payload's
   supported Next range first (Payload pins minimums).
 - **Node version policy (#69, #342)**: `engines` is
-  `^22.23.4 || >=24.22.1 <25`, Payload's own floor (3.92+) inside the 22/24
+  `^22.23.5 || >=24.22.3 <25`, Payload's own floor (3.94+) inside the 22/24
   majors, so a current Node never trips the unsupported-engine warning and
   an older patch does.
   `.nvmrc` and CI's `NODE_VERSION` (ci.yml plus the three workflows that copy
