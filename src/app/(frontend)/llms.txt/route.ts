@@ -1,7 +1,7 @@
 import { getAllArticles } from '@/lib/articles'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 import {
-  getPublicSortedArticles,
+  getRecentlyPublishedArticles,
   sanitizeInlineMarkdown,
 } from '@/lib/llms/helpers'
 import { PRIMARY_NAV_LINKS } from '@/lib/navigation'
@@ -24,7 +24,7 @@ export async function GET() {
     /\/+$/,
     '',
   )
-  const publicArticles = getPublicSortedArticles(allArticles, MAX_ARTICLES)
+  const publicArticles = getRecentlyPublishedArticles(allArticles, MAX_ARTICLES)
   const primaryPageLinks = [
     `- [Home](${canonicalSiteUrl}/)`,
     ...PRIMARY_NAV_LINKS.map(
@@ -52,6 +52,8 @@ export async function GET() {
     '- Focus on article URLs for technical writing and long-form content.',
     '',
     '## Recent Public Articles',
+    `This list is capped at the ${MAX_ARTICLES} most recently published articles. For more, see ${canonicalSiteUrl}/llms-full.txt.`,
+    '',
     ...(publicArticles.length === 0
       ? ['- No public articles are currently available.']
       : publicArticles.map((article) => {

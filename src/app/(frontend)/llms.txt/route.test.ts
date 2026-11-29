@@ -57,6 +57,39 @@ describe('GET /llms.txt', () => {
     )
   })
 
+  it('keeps the newest articles by publish date when older ones were edited later (#492)', async () => {
+    // 53 articles, oldest first. Every one but the three newest was edited
+    // after the newest was published: the bulk edit that pushed new work out.
+    const day = (n: number) =>
+      new Date(Date.UTC(2025, 0, 1 + n)).toISOString().slice(0, 10)
+    const articles = Array.from({ length: 53 }, (_, n) => ({
+      slug: `article-${n}`,
+      title: `Article ${n}`,
+      description: 'Summary.',
+      date: day(n),
+      updatedAt: n < 50 ? '2025-06-01T00:00:00.000Z' : undefined,
+      noindex: false,
+    }))
+    mocks.getAllArticles.mockResolvedValue(articles)
+
+    const body = await (await GET()).text()
+    const listed = [...body.matchAll(/\/articles\/article-(\d+)\)/g)].map(
+      (match) => Number(match[1]),
+    )
+
+    expect(listed).toEqual(Array.from({ length: 50 }, (_, i) => 52 - i))
+  })
+
+  it('says the article list is capped and where the rest is (#492)', async () => {
+    mocks.getAllArticles.mockResolvedValue([])
+
+    const body = await (await GET()).text()
+
+    expect(body).toContain(
+      'This list is capped at the 50 most recently published articles. For more, see https://example.com/llms-full.txt.',
+    )
+  })
+
   it('excludes noindex and future-dated articles', async () => {
     mocks.getAllArticles.mockResolvedValue([
       {
