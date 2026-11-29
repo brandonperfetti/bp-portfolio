@@ -1,6 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
 import { isOwner, ownerOnly, ownerOnlyField } from '@/access/roles'
+import { releaseRequestTransaction } from '@/hooks/releaseRequestTransaction'
 
 import { changeOthersRole, manageAccounts } from './access'
 import {
@@ -68,7 +69,7 @@ export const Users: CollectionConfig = {
   ],
   hooks: {
     beforeChange: [defaultRole, rememberUpdatedAccount],
-    beforeOperation: [refuseNonOwnerPasswordReset],
+    beforeOperation: [refuseNonOwnerPasswordReset, releaseRequestTransaction],
   },
   timestamps: true,
 }
