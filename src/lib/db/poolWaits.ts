@@ -64,7 +64,12 @@ export function releaseOnFailedBegin(pool: Pool): void {
       const text =
         typeof first === 'string' ? first : (first as { text?: string })?.text
       if (result instanceof Promise && /^begin\b/i.test(text ?? '')) {
-        result.catch((error: Error) => client.release(error))
+        result.catch((error: Error) => {
+          client.release(error)
+          // That closed the connection. A caller with its own `finally` may
+          // still release it, which must not hide the error of the `begin`.
+          client.release = () => {}
+        })
       }
       return result
     }) as typeof query

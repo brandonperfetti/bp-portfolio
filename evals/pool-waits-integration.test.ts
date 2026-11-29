@@ -201,6 +201,28 @@ describe.skipIf(!connectionString)(
       }
     })
 
+    it('gives a caller that also releases the error of its begin', async () => {
+      await withPool(
+        { max: 1, connectionTimeoutMillis: OWN_TIMEOUT_MS },
+        async (pool) => {
+          releaseOnFailedBegin(pool)
+          const client = await pool.connect()
+          const work = async () => {
+            try {
+              await client.query('begin isolation level nonsense')
+            } finally {
+              client.release()
+            }
+          }
+          await expect(work()).rejects.toThrow(/syntax error/)
+          expect(pool.totalCount).toBe(0)
+          expect((await pool.query('select 1 as one')).rows).toEqual([
+            { one: 1 },
+          ])
+        },
+      )
+    })
+
     it('survives the loss of an idle connection', async () => {
       const other = await db.pool.connect()
       const client = await db.pool.connect()
