@@ -1718,7 +1718,7 @@ describe.skipIf(!connectionString)(
       }, 60_000)
 
       it('a schedule that waits behind a delete is refused, and goes through when the delete is undone', async () => {
-        const schedule = (id: number) =>
+        const schedule = (id: number, req?: never) =>
           payload.jobs.queue({
             task: 'schedulePublish',
             waitUntil: new Date(FUTURE),
@@ -1726,12 +1726,14 @@ describe.skipIf(!connectionString)(
               type: 'publish',
               doc: { relationTo: 'posts', value: id },
             } as never,
+            req,
           })
         const jobs = (id: number) =>
           rows(
             sql`SELECT id FROM payload_jobs WHERE input->'doc'->>'value' = ${String(id)}`,
           )
         const deleted = await draftPost()
+        const own = await draftPost()
         try {
           await expect(
             race(
@@ -1746,10 +1748,22 @@ describe.skipIf(!connectionString)(
           ).rejects.toThrow(POST_GONE_ERROR)
           expect(await postRow(deleted)).toBeUndefined()
           expect(await jobs(deleted)).toEqual([])
+          expect(
+            Object.keys((payload.db as unknown as PostgresAdapter).sessions),
+          ).toEqual([])
+
+          // In a caller's own transaction, the refusal leaves it to the caller.
+          await inTransaction(async (transactionID) => {
+            const req = { transactionID } as never
+            await payload.delete({ collection: 'posts', id: own, req })
+            await expect(schedule(own, req)).rejects.toThrow(POST_GONE_ERROR)
+          })
+          expect(await postRow(own)).toBeUndefined()
+          expect(await jobs(own)).toEqual([])
         } finally {
-          // `cleanup` finds a job by its post, and this one's is gone.
+          // `cleanup` finds a job by its post, and these are gone.
           await db().execute(
-            sql`DELETE FROM payload_jobs WHERE input->'doc'->>'value' = ${String(deleted)}`,
+            sql`DELETE FROM payload_jobs WHERE input->'doc'->>'value' IN (${String(deleted)}, ${String(own)})`,
           )
         }
 
