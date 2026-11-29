@@ -2440,19 +2440,24 @@ describe.skipIf(!connectionString)(
           await sessions[holder].db.execute(
             sql`SELECT pg_advisory_xact_lock(489, ${id})`,
           )
-          const write = call('POST', '/users/refresh-token', 'raced')
-          const early = await Promise.race([
-            write.then(() => 'through'),
-            new Promise<'blocked'>((resolve) =>
-              setTimeout(() => resolve('blocked'), 1500),
-            ),
-          ])
-          expect(early, 'an account write did not take the advisory lock').toBe(
-            'blocked',
-          )
-          await payload.db.commitTransaction(holder)
-          const done = await write
-          expect(done.status, done.text).toBe(200)
+          let committed = false
+          try {
+            const write = call('POST', '/users/refresh-token', 'raced')
+            // Not merely slow: the write must be *blocked* on a lock this
+            // transaction holds, which is only the advisory lock. Without the
+            // guard's lock nothing waits, and someoneWaitsFor throws.
+            await someoneWaitsFor(holder)
+            await payload.db.commitTransaction(holder)
+            committed = true
+            const done = await write
+            expect(done.status, done.text).toBe(200)
+          } finally {
+            if (!committed) {
+              await payload.db
+                .rollbackTransaction(holder)
+                .catch(() => undefined)
+            }
+          }
         }, 60_000)
 
         it('and the same account’s parallel requests all finish', async () => {
@@ -2520,6 +2525,7 @@ describe.skipIf(!connectionString)(
 
         it('nor by a login that fails after it upgraded the password hash', async () => {
           const { credentials, id } = await account()
+          const { sessions } = payload.db as unknown as PostgresAdapter
           const salt = randomUUID()
           const hash = pbkdf2Sync(
             password,
@@ -2533,14 +2539,32 @@ describe.skipIf(!connectionString)(
           )
           const { hooks } = payload.collections.users.config
           const { beforeLogin } = hooks
+          // beforeLogin runs after login has upgraded the hash inside its own
+          // transaction. Read it there, so the test proves the upgrade (and so
+          // the stale-hash write the guard must allow) really happened, then
+          // fail the login.
+          let upgraded: unknown
           hooks.beforeLogin = [
-            () => {
+            async ({ req }) => {
+              const key = (await req.transactionID) as string
+              upgraded = (
+                (
+                  await sessions[key].db.execute(
+                    sql`SELECT hash FROM users WHERE id = ${id}`,
+                  )
+                ).rows[0] as Row
+              ).hash
               throw new Error('no login')
             },
           ]
           const login = await call('POST', '/users/login', null, credentials)
           hooks.beforeLogin = beforeLogin
           expect(login.status, login.text).toBe(500)
+          expect(
+            upgraded,
+            'the opportunistic hash upgrade did not run',
+          ).not.toBe(hash)
+          expect(typeof upgraded).toBe('string')
           expect(open()).toEqual([])
           const [row] = await stored(id)
           expect(row.hash).toBe(hash)
