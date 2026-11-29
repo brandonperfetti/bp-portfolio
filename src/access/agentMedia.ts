@@ -143,7 +143,9 @@ export const refuseAgentFileWrites: CollectionBeforeOperationHook = ({
  *
  * @remarks An update writes back every column it read, the file's included, so
  * an alt-text edit already running would undo an owner's file replacement. The
- * row lock makes the answer hold until the write commits.
+ * row lock makes the answer hold until the write commits. It is the lock the
+ * write itself takes: `FOR UPDATE` would also wait for, and deadlock with, an
+ * owner's post save that refers to this upload.
  */
 export const refuseStaleAgentEdit: CollectionBeforeChangeHook = async ({
   data,
@@ -155,7 +157,7 @@ export const refuseStaleAgentEdit: CollectionBeforeChangeHook = async ({
   const db = await transactionDb(req)
   const { rows } = await db.execute(
     sql`SELECT updated_at = ${originalDoc?.updatedAt}::timestamptz AS unchanged
-          FROM media WHERE id = ${Number(originalDoc?.id)} FOR UPDATE`,
+          FROM media WHERE id = ${Number(originalDoc?.id)} FOR NO KEY UPDATE`,
   )
   if (rows[0]?.unchanged !== true) {
     throw new APIError(AGENT_MEDIA_ERRORS.changed, 409, undefined, true)

@@ -1,6 +1,8 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 
+import { queuePostWrite } from '@/access/postWrites'
+
 const guarded = new WeakSet<Payload['db']>()
 
 /** The post a `payload-jobs` insert schedules, or null for anything else. */
@@ -27,7 +29,8 @@ const scheduledPost = (args: {
  * it runs. `enforceNeverPublished` refuses an agent's edit once a job exists,
  * but an edit whose check ran just before the job was queued could still
  * commit after it, and the owner's click would publish text that did not
- * exist yet. So queueing takes the same row lock as a write does: an edit
+ * exist yet. So queueing takes the same locks as a write does, the queue in
+ * `queuePostWrite` and then the row: an edit
  * either commits first, or waits and is refused. Nothing is refused to the
  * owner, and what they schedule is the post as stored at that moment.
  *
@@ -59,6 +62,7 @@ export const guardScheduling = (payload: Payload): void => {
       if (!transactionID || !session) {
         throw new Error('[jobs] scheduling a post needs a transaction')
       }
+      await queuePostWrite(session.db, id)
       await session.db.execute(
         sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
       )

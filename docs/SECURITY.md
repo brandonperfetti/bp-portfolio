@@ -242,7 +242,10 @@ stay where they are:
   also drops `draft` and `autosave`, so it is always validated; an update by
   `where` and the locale flags are refused. `src/access/guardScheduling.ts` queues a
   publish under the same row lock, so an agent's edit either commits before
-  the job exists or is refused.
+  the job exists or is refused. Every write that locks a post's row (a save, a
+  schedule, a delete) first queues for an advisory lock
+  (`src/access/postWrites.ts`), so a save that keeps coming back cannot hold
+  off the owner.
   `src/access/agentMedia.ts`: raster images only, no replacement, refused
   before Payload deletes the stored file, and only alt text
   editable on its own upload. **`media.uploadedBy` is a plain number, not a

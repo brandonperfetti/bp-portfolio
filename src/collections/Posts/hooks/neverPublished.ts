@@ -2,11 +2,11 @@ import { sql } from '@payloadcms/db-postgres'
 import { APIError } from 'payload'
 import type {
   CollectionBeforeChangeHook,
-  CollectionBeforeDeleteHook,
   CollectionBeforeOperationHook,
   PayloadRequest,
 } from 'payload'
 
+import { queuePostWrite } from '@/access/postWrites'
 import { isAgent } from '@/access/roles'
 import { transactionDb } from '@/access/transactionDb'
 
@@ -50,7 +50,9 @@ type PublicationState = {
  * hold until the write commits: an owner's publish updates the same row, so
  * it either commits first and is seen here, or waits. The lock is its own
  * statement because a statement that waits for one keeps its old view of
- * every other table. It is the lock the write itself takes; `FOR UPDATE` would
+ * every other table, and it waits in the queue `queuePostWrite` keeps, so a
+ * save that comes back again and again cannot hold off a delete or a schedule.
+ * It is the lock the write itself takes; `FOR UPDATE` would
  * deadlock two posts that list each other as related. Only an owner's publish
  * goes without: it sets the marker whatever it reads. Every other write of an
  * owner's needs it, or what it read before a publish would be stored over it.
@@ -65,6 +67,7 @@ const readPublicationState = async (
   lock: boolean,
 ): Promise<PublicationState> => {
   const db = await transactionDb(req)
+  if (lock) await queuePostWrite(db, Number(id))
   const locked = await db.execute(sql`
     SELECT _status = 'published' OR ever_published IS TRUE AS ever_published,
            published_at IS NOT NULL AS has_publish_date
@@ -256,22 +259,4 @@ export const enforceNeverPublished: CollectionBeforeChangeHook = async ({
   if (publishing || state.everPublished) next.everPublished = true
   else delete next.everPublished
   return next
-}
-
-/**
- * Lock a post before it is deleted, versions and all.
- *
- * @remarks Payload deletes the versions first and the post last, the other way
- * round from `enforceNeverPublished`, which holds the post while its save
- * writes a version. Without this lock an owner's delete would deadlock with an
- * agent that keeps saving the draft, and fail each time.
- */
-export const lockPostForDelete: CollectionBeforeDeleteHook = async ({
-  id,
-  req,
-}) => {
-  const db = await transactionDb(req)
-  await db.execute(
-    sql`SELECT id FROM posts WHERE id = ${Number(id)} FOR NO KEY UPDATE`,
-  )
 }
