@@ -32,6 +32,11 @@ export async function register() {
 export const onRequestError: Instrumentation.onRequestError = async (
   ...args
 ) => {
+  // An error can arrive before a parked load has run; the SDK drops what it
+  // captures before `Sentry.init`, so finish the load first (a no-op once run).
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    await import('./sentry.server.config')
+  }
   const { captureRequestError } = await import('@sentry/nextjs')
   captureRequestError(...args)
 }
