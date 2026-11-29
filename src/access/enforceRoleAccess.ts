@@ -80,10 +80,10 @@ export const gateAccess = (
  * @remarks Runs on the SANITIZED config, after every plugin and after Payload
  * has added its own collections, because that is the only point where all of
  * them exist. Payload's default for a missing function is "any signed-in
- * user", which is how redirects, search, locked documents and version reads
- * were writable or readable by any account. With the gate, a collection or
- * global someone adds later, with no access at all, is owner only until it is
- * named in {@link AGENT_GRANTS}.
+ * user", and for its own collections "any account of the admin collection",
+ * which an agent is. With the gate, a collection or global someone adds later,
+ * with no access at all, is owner only until it is named in
+ * {@link AGENT_GRANTS}.
  *
  * `access.admin` is left alone: Payload reads its absence as "must be the
  * admin user collection", and adding one to another auth collection would let

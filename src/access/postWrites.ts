@@ -38,11 +38,13 @@ const deleting = new WeakMap<object, Set<number>>()
  * Say that this request deletes a post, so `guardPostDeletes` locks it.
  *
  * @remarks Not the lock itself: `beforeDelete` runs before Payload's edit-lock
- * check, which reads on a second pooled connection when the caller does not
- * override the lock. A transaction holding the post while it waits for one would
- * let saves that queue behind it use up the pool. A delete with no transaction
- * to lock in is refused here, because Payload only logs an error from the
- * versions' deletion and would delete the post without them.
+ * check. When the caller does not override the lock, that check reads on the
+ * delete's own connection at READ COMMITTED and on another one at a snapshot
+ * isolation level (`@payloadcms/drizzle/dist/postgres/findDocumentLocks.js`),
+ * and a delete should not hold the post while it waits for a connection. A
+ * delete with no transaction to lock in is refused here, because Payload only
+ * logs an error from the versions' deletion and would delete the post without
+ * them.
  */
 export const markPostDelete: CollectionBeforeDeleteHook = async ({
   id,
@@ -63,7 +65,7 @@ const guarded = new WeakSet<Payload['db']>()
  * round from `enforceNeverPublished`, which holds the post while its save
  * writes a version. Without this lock an owner's delete would deadlock with an
  * agent that keeps saving the draft, and fail each time. Deleting the versions
- * is the first write, after the edit-lock check
+ * is the first write to the post's own rows, after the edit-lock check
  * (`payload/dist/collections/operations/deleteByID.js`). A save's old-version
  * cleanup calls the same method: only a delete marked by `markPostDelete` locks.
  *

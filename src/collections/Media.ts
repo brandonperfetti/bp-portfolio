@@ -548,8 +548,8 @@ export const Media: CollectionConfig = {
     // #489: the id of the agent account that uploaded the file, stored by
     // `stampUploader`. It decides which rows an agent may edit, so no caller
     // sets it. A plain number, not a relationship: Media is publicly readable,
-    // and Payload lets any reader sort through a relationship by the related
-    // row's fields, hidden ones included. Account ids are never reused.
+    // a read can sort and filter through a relationship, and which fields that
+    // reaches is Payload's to decide. Account ids are never reused.
     {
       name: 'uploadedBy',
       type: 'number',

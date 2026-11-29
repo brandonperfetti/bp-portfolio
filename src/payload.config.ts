@@ -116,7 +116,7 @@ export default buildConfig({
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },
   // The jobs endpoints run with access overridden, and Payload's default lets
-  // any signed-in account use them: one could run a due scheduled publish.
+  // any signed-in Users account use them: one could run a due scheduled publish.
   jobs: {
     access: {
       cancel: ({ req }) => isOwner(req.user),

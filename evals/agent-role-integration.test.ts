@@ -1390,8 +1390,9 @@ describe.skipIf(!connectionString)(
       }, 60_000)
 
       it('a delete of a post someone else is editing is refused before it waits for the post', async () => {
-        // The edit-lock check reads on a second pooled connection, so a delete
-        // must not be holding the post yet when it runs.
+        // The edit-lock check can read on another connection than the delete's
+        // (it does at a snapshot isolation level), so a delete must not be
+        // holding the post yet when it runs.
         const id = await draftPost()
         const lock = await payload.create({
           collection: 'payload-locked-documents',
@@ -2239,8 +2240,9 @@ describe.skipIf(!connectionString)(
       }, 120_000)
 
       it('nothing a visitor can read is related to an account or a key', () => {
-        // Payload sorts by the fields of a related row, hidden ones included,
-        // for any reader: a relationship to `users` would leak their order.
+        // A public read can sort and filter through a relationship, and which
+        // fields that reaches is Payload's to decide: no relationship, nothing
+        // to reach.
         const targets = (value: unknown): string[] => {
           if (typeof value !== 'object' || value === null) return []
           const { relationTo, type } = value as Row
