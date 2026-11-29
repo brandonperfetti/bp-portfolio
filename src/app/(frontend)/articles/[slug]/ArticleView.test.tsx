@@ -154,6 +154,23 @@ describe('buildArticleMetadata', () => {
     expect(meta.openGraph?.url).toBe('https://example.com/work/brytecore')
   })
 
+  it("describes a placed article in its own words on both social cards (#491's control)", () => {
+    const meta = buildArticleMetadata(
+      article({ path: 'work/brytecore' }),
+      settings,
+    )
+    expect(meta.openGraph).toMatchObject({
+      type: 'article',
+      title: 'Brytecore',
+      description: 'desc',
+      url: 'https://example.com/work/brytecore',
+    })
+    expect(meta.twitter).toMatchObject({
+      title: 'Brytecore',
+      description: 'desc',
+    })
+  })
+
   it('canonicalises an unplaced article at /articles/<slug>', () => {
     const meta = buildArticleMetadata(article(), settings)
     expect(meta.alternates?.canonical).toBe(

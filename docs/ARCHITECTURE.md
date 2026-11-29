@@ -17,7 +17,12 @@
   `STORAGE_VERCEL_BLOB_BASE_URL` is set (`src/lib/storage/readOnlyMedia.ts`,
   #328).
 - Clerk middleware runs from `src/proxy.ts` (Next 16 proxy convention), gated
-  on `isClerkEnabled()` so the app boots without Clerk keys.
+  on `isClerkEnabled()` so the app boots without Clerk keys. On Vercel the
+  proxy is its own function, and Next awaits `src/instrumentation.ts` inside
+  its first request. There, Sentry loads after that response instead of before
+  it (#498, `src/lib/observability/deferredServerSentry.ts`), so a cold proxy
+  does not make the visitor wait for the SDK. Page and API functions still
+  load Sentry first.
 
 ## Layers
 

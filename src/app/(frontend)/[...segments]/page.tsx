@@ -5,7 +5,8 @@ import { cache } from 'react'
 import { ShareButton } from '@/components/cms/ShareButton'
 import { RenderRhythmPage } from '@/heros/RenderRhythmPage'
 import { EMPTY_CMS_SENTINEL } from '@/lib/cms/emptyCmsSentinel'
-import { resolvePageMetadataTitle } from '@/lib/cms/pageMetadata'
+import { toCmsPageContent } from '@/lib/cms/pageContent'
+import { buildPageMetadata } from '@/lib/cms/pageMetadata'
 import { resolvePageShareTargetIds } from '@/lib/cms/pageShareTargets'
 import { getRedirectForPath } from '@/lib/cms/redirectsRepo'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
@@ -115,7 +116,7 @@ export async function generateStaticParams() {
 }
 
 /**
- * Title, description and canonical for a page-builder page.
+ * Title, description, canonical and social preview for a page-builder page.
  *
  * @param params - The catch-all's route params.
  * @returns Next `Metadata`, or `{}` when no published page serves the path —
@@ -133,7 +134,7 @@ export async function generateMetadata({
   params: Promise<{ segments?: string[] }>
 }): Promise<Metadata> {
   const { segments } = await params
-  const { path } = addressOf(segments)
+  const { path, requestPath } = addressOf(segments)
   const page = await queryPageByPath(path)
   if (!page) {
     // A placed article (#153) resolves at this path instead. Its metadata is
@@ -151,20 +152,22 @@ export async function generateMetadata({
   // The canonical is built from the document, not from the request: a request
   // that reached a page through some other spelling must still canonicalise to
   // the one URL `publicPathFor` names.
-  const canonicalPath = publicPathFor('pages', page)
-  return {
-    // #176. This route composes its own metadata rather than going through
-    // `buildPageMetadata`, so the first pass at the ticket missed it and every
-    // CMS-composed page kept doubling the site name — `/work/brytecore` served
-    // "Brytecore — … | Brandon Perfetti - Brandon Perfetti". Same rule, one
-    // shared decision: an authored `meta.title` is final, the document's own
-    // title keeps the layout's `%s - <siteName>` template.
-    title: resolvePageMetadataTitle(page.meta?.title, page.title),
-    description: page.meta?.description || page.subtitle || undefined,
-    ...(canonicalPath
-      ? { alternates: { canonical: `${base}${canonicalPath}` } }
-      : {}),
-  }
+  // A page found by its path always has one; the request path is the same value,
+  // and is what the rendered page falls back to for its share URL too.
+  const canonicalPath = publicPathFor('pages', page) ?? requestPath
+  // The one page builder the dedicated routes use (#491), so a CMS-composed page
+  // shares under its own title, description and URL. Without Open Graph and
+  // Twitter fields of its own it inherits the layout's and previews as the
+  // homepage.
+  return buildPageMetadata({
+    page: toCmsPageContent(page, path),
+    // The builder concatenates the origin as given; hand it the normalised one
+    // so a trailing slash in the setting cannot reach the canonical or og:url.
+    settings: { ...settings, canonicalUrl: base },
+    fallbackTitle: page.title,
+    fallbackDescription: page.subtitle || undefined,
+    path: canonicalPath,
+  })
 }
 
 /**
