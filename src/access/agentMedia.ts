@@ -9,6 +9,7 @@ import type {
 } from 'payload'
 
 import { isAgent, isOwner } from './roles'
+import { markChecked } from './checkedWrites'
 import { transactionDb } from './transactionDb'
 
 /** The agent refusals, exported so tests pin the exact wording callers see. */
@@ -162,6 +163,7 @@ export const refuseStaleAgentEdit: CollectionBeforeChangeHook = async ({
   if (rows[0]?.unchanged !== true) {
     throw new APIError(AGENT_MEDIA_ERRORS.changed, 409, undefined, true)
   }
+  markChecked(db, 'media', originalDoc?.id)
   return data
 }
 

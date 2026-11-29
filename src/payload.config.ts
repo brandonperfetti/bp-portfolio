@@ -8,6 +8,7 @@ import { buildConfig } from 'payload'
 import sharp from 'sharp'
 
 import { enforceRoleAccess } from './access/enforceRoleAccess'
+import { guardAgentWrites } from './access/checkedWrites'
 import { guardAccounts } from './access/guardAccounts'
 import { guardPreferences } from './access/guardPreferences'
 import { guardPostDeletes } from './access/postWrites'
@@ -120,6 +121,7 @@ export default buildConfig({
   onInit: (payload) => {
     installCorvusAfterCommit(payload)
     guardAccounts(payload)
+    guardAgentWrites(payload)
     guardPreferences(payload)
     guardPostDeletes(payload)
     guardScheduling(payload)

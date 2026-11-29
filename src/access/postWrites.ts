@@ -40,9 +40,15 @@ const deleting = new WeakMap<object, Set<number>>()
  * @remarks Not the lock itself: `beforeDelete` runs before Payload's edit-lock
  * check, which reads on a second pooled connection when the caller does not
  * override the lock. A transaction holding the post while it waits for one would
- * let saves that queue behind it use up the pool.
+ * let saves that queue behind it use up the pool. A delete with no transaction
+ * to lock in is refused here, because Payload only logs an error from the
+ * versions' deletion and would delete the post without them.
  */
-export const markPostDelete: CollectionBeforeDeleteHook = ({ id, req }) => {
+export const markPostDelete: CollectionBeforeDeleteHook = async ({
+  id,
+  req,
+}) => {
+  await transactionDb(req)
   const ids = deleting.get(req) ?? new Set<number>()
   ids.add(Number(id))
   deleting.set(req, ids)
