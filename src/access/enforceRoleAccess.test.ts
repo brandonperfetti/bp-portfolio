@@ -2,6 +2,9 @@ import type { Access, PayloadRequest, SanitizedConfig } from 'payload'
 import { describe, expect, it, vi } from 'vitest'
 
 import { enforceRoleAccess, gateAccess } from './enforceRoleAccess'
+import { guardsInstalled } from './guards'
+
+vi.mock('./guards', () => ({ guardsInstalled: vi.fn(() => true) }))
 
 const owner = { id: 1, collection: 'users', role: 'owner' }
 const agent = { id: 2, collection: 'users', role: 'agent' }
@@ -101,6 +104,25 @@ describe('gateAccess', () => {
     })
     for (const user of [...others, null]) expect(run(access, user)).toBe(false)
     expect(configured).not.toHaveBeenCalled()
+  })
+
+  it('a grant counts for nothing on an instance without the guards', () => {
+    const configured = vi.fn(({ req }) => Boolean(req.user))
+    const payload = { db: {} }
+    const ask = (user: unknown, read: boolean) =>
+      gateAccess(configured, { grantedToAgents: true, read })({
+        req: { payload, user } as unknown as PayloadRequest,
+      })
+    vi.mocked(guardsInstalled).mockReturnValue(false)
+    try {
+      expect(ask(agent, false)).toBe(false)
+      expect(configured).not.toHaveBeenCalled()
+      expect(ask(agent, true)).toBe(false)
+      expect(ask(owner, false)).toBe(true)
+      expect(guardsInstalled).toHaveBeenCalledWith(payload)
+    } finally {
+      vi.mocked(guardsInstalled).mockReturnValue(true)
+    }
   })
 
   it('a grant reaches the configured function for an agent, and nobody else new', () => {
