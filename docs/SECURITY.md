@@ -260,7 +260,8 @@ stay where they are:
   Payload's login, refresh and logout write the whole row back, and would bring
   a deleted account back. Its writers queue for an advisory lock, so an account's
   own requests cannot hold off its deletion. **A new write path that goes around
-  Payload's operations (`payload.db`, SQL) goes around all of these.**
+  Payload's operations goes around the access functions and hooks:** `payload.db`
+  meets only the methods the guards wrap, and direct SQL none of them.
 - **Clerk identity never grants CMS access.** Payload Users are the only
   principals for `/admin`, REST, GraphQL and `/api/mcp`; Clerk guards none
   of them [source: `src/access/roles.ts`, `docs/AUTH.md` § Setup].
