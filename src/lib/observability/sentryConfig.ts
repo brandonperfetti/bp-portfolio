@@ -719,7 +719,7 @@ function redactValue(value: unknown, depth = 0): unknown {
 }
 
 /** Redact every string in a record, nested values included. */
-function redactRecord<T extends Record<string, unknown>>(record: T): T {
+function redactRecord<T extends object>(record: T): T {
   return redactValue(record) as T
 }
 
@@ -819,9 +819,45 @@ export function sentryRedactEventRequest<E extends SentryEventRequestLike>(
   return { ...event, request }
 }
 
+type SentryException = NonNullable<
+  NonNullable<Event['exception']>['values']
+>[number]
+
+/**
+ * Redact an exception's strings. Each frame is redacted on its own, so the
+ * depth limit counts from the frame and its shape and numbers survive.
+ */
+function redactException(exception: SentryException): SentryException {
+  const { stacktrace, ...rest } = exception
+  return {
+    ...redactRecord(rest),
+    ...(stacktrace
+      ? {
+          stacktrace: {
+            ...stacktrace,
+            ...(stacktrace.frames
+              ? {
+                  frames: stacktrace.frames.map((frame) => redactRecord(frame)),
+                }
+              : {}),
+          },
+        }
+      : {}),
+  }
+}
+
 /**
  * Redact request data and browser event text before error or trace transport.
- * A navigation can put its URL in the transaction name as well as the request.
+ *
+ * @param event - The error or transaction Sentry is about to send.
+ * @returns The same event with each address replaced by `[email]`.
+ *
+ * @remarks A navigation can put its URL in the transaction name as well as
+ * the request. A rejected promise's object lands in `extra`, and a global
+ * error with no stack gets a frame named for the page URL (#480). The frame's
+ * URL is repeated in `debug_meta` when its script has a debug id, and both
+ * must read the same for Sentry to match them. The client sets no tags,
+ * contexts or fingerprint, and its user is the session id, so those are kept.
  */
 export function sentryRedactBrowserEvent<E extends Event>(event: E): E {
   const redacted = sentryRedactEventRequest(event)
@@ -831,6 +867,8 @@ export function sentryRedactBrowserEvent<E extends Event>(event: E): E {
     transaction,
     exception,
     breadcrumbs,
+    extra,
+    debug_meta,
     sdkProcessingMetadata,
   } = redacted
   // The SDK copies this name into the envelope's trace header.
@@ -860,17 +898,34 @@ export function sentryRedactBrowserEvent<E extends Event>(event: E): E {
       ? {
           exception: {
             ...exception,
-            values: exception.values.map((value) =>
-              value.value === undefined
-                ? value
-                : { ...value, value: redactEmailAddresses(value.value) },
-            ),
+            values: exception.values.map(redactException),
           },
         }
       : {}),
+    ...(extra ? { extra: redactRecord(extra) } : {}),
+    ...(debug_meta ? { debug_meta: redactRecord(debug_meta) } : {}),
     ...(breadcrumbs
       ? { breadcrumbs: breadcrumbs.map(sentryRedactBreadcrumb) }
       : {}),
+  }
+}
+
+/**
+ * The browser client's `createDsc` hook: redact the transaction name in
+ * place, where the SDK copies it into an envelope's trace header.
+ *
+ * @param dsc - The trace's dynamic sampling context.
+ *
+ * @remarks A standalone span, such as an INP measurement, is sent in its own
+ * envelope and passes through `beforeSendSpan` only, which never sees that
+ * header. An INP span is named for its element, `title` and `aria-label`
+ * included (#480).
+ */
+export function sentryRedactSamplingContext(dsc: {
+  transaction?: string
+}): void {
+  if (dsc.transaction !== undefined) {
+    dsc.transaction = redactEmailAddresses(dsc.transaction)
   }
 }
 
