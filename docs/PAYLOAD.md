@@ -187,8 +187,9 @@ seed, test or MCP write.
   in `src/hooks/draftSaveIntent.ts`, which the Pages unpublish guard reads to
   let a Local-API draft save through when it does not move the page (#197).
   `[source: payload 3.88.0; beforeOperation/afterOperation at 3.93.0]`
-- **`disableTransaction: true` is refused on a post update or delete**, whoever
-  writes: the post's checks hold only inside the write's own transaction
+- **Post updates and deletes require an active request transaction, whoever
+  writes; `disableTransaction: true` without one is refused.** The post's
+  checks hold only inside the write's own transaction
   (`src/access/transactionDb.ts`, #489).
 
 ## Slugs and paths
