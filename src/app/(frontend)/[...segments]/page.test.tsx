@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ROUTE_RHYTHM_PROFILES } from '@/heros/routeRhythm'
 import type { Page } from '@/payload-types'
@@ -38,6 +38,9 @@ vi.mock('@/lib/articles', () => ({
 vi.mock('@/lib/content/posts', () => ({
   getPublishedPostPaths: vi.fn(async () => []),
 }))
+const buildArticleMetadata = vi.fn((_article: unknown, _settings: unknown) => ({
+  title: 'article',
+}))
 vi.mock('@/app/(frontend)/articles/[slug]/ArticleView', () => ({
   ArticleView: ({ article }: { article: { title: string; path?: string } }) => (
     <div
@@ -47,7 +50,8 @@ vi.mock('@/app/(frontend)/articles/[slug]/ArticleView', () => ({
     />
   ),
   articleAncestors: vi.fn(async () => []),
-  buildArticleMetadata: () => ({ title: 'article' }),
+  buildArticleMetadata: (article: unknown, settings: unknown) =>
+    buildArticleMetadata(article, settings),
 }))
 
 // The hero and blocks each own their pixels elsewhere; here they are probes
@@ -61,13 +65,17 @@ vi.mock('@/blocks/RenderBlocks', () => ({
   RenderBlocks: () => <div data-testid="render-blocks" />,
 }))
 
+const getCmsSiteSettings = vi.fn(async () => ({}) as Record<string, unknown>)
 // Reached by generateMetadata (exercised by the #176 block at the bottom) —
 // mocked so importing the route can't pull the whole Payload config into jsdom.
 // The empty settings object means the canonical falls back to `getSiteUrl()`.
 vi.mock('@/lib/cms/siteSettingsRepo', () => ({
-  getCmsSiteSettings: vi.fn(async () => ({})),
+  getCmsSiteSettings: () => getCmsSiteSettings(),
 }))
-vi.mock('@/lib/site', () => ({ getSiteUrl: () => 'https://example.com' }))
+vi.mock('@/lib/site', () => ({
+  DEFAULT_SOCIAL_IMAGE: 'https://example.com/default-social.png',
+  getSiteUrl: () => 'https://example.com',
+}))
 // #130: the not-found branch chooses between the two redirect APIs, so both
 // have to be observable. They are stubbed as throwing sentinels because that
 // is what they really do — each one terminates the render.
@@ -406,11 +414,10 @@ describe('CmsPage · placed articles (#153)', () => {
 
 /**
  * The catch-all's `<title>` under the root layout's `%s - <siteName>` template
- * (#176). This route composes its own metadata instead of calling
+ * (#176). This route composed its own metadata instead of calling
  * `buildPageMetadata`, so the ticket's first pass fixed the dedicated routes
  * and left every CMS-composed page — the #137 `/work/<slug>` set included —
- * still shipping the site name twice. Both routes now share
- * `resolvePageMetadataTitle`.
+ * still shipping the site name twice. It calls that builder since #491.
  */
 describe('[...segments] generateMetadata — title vs the layout template (#176)', () => {
   beforeEach(() => {
@@ -495,6 +502,175 @@ describe('[...segments] generateMetadata — title vs the layout template (#176)
     })
 
     expect(meta).toEqual({ title: 'article' })
+  })
+})
+
+/**
+ * A CMS-composed page shares as ITSELF (#491). The route used to return no Open
+ * Graph or Twitter fields, so every page it served inherited the root layout's
+ * and previewed as the homepage: its title, description and URL.
+ */
+describe('[...segments] generateMetadata — social preview (#491)', () => {
+  beforeEach(() => {
+    getPageByPathDraftAware.mockReset()
+    getArticleByPath.mockReset()
+    getArticleByPath.mockResolvedValue(null)
+    buildArticleMetadata.mockClear()
+    getCmsSiteSettings.mockResolvedValue({
+      canonicalUrl: 'https://example.com',
+      siteName: 'Brandon Perfetti',
+      generatedOgEnabled: false,
+    })
+  })
+
+  afterEach(() => {
+    getCmsSiteSettings.mockResolvedValue({})
+  })
+
+  const metaFor = (doc: Record<string, unknown>) => {
+    getPageByPathDraftAware.mockResolvedValue(doc as unknown as Page)
+    return generateMetadata({
+      params: Promise.resolve({ segments: String(doc.path).split('/') }),
+    })
+  }
+
+  it.each([
+    ['top-level', 'now', 'https://example.com/now'],
+    ['nested', 'work/brytecore', 'https://example.com/work/brytecore'],
+  ])('describes a %s page, not the homepage', async (_kind, path, url) => {
+    const meta = await metaFor({
+      id: 1,
+      title: 'Page',
+      slug: path.split('/').pop(),
+      path,
+      meta: { title: 'Authored title', description: 'Authored description.' },
+    })
+
+    expect(meta.alternates?.canonical).toBe(url)
+    expect(meta.openGraph).toMatchObject({
+      url,
+      title: 'Authored title',
+      description: 'Authored description.',
+    })
+    expect(meta.twitter).toMatchObject({
+      title: 'Authored title',
+      description: 'Authored description.',
+    })
+  })
+
+  it('shares the bare document title when no SEO title is authored: no site-name template', async () => {
+    const meta = await metaFor({
+      id: 1,
+      title: 'Now',
+      subtitle: 'What I am doing now.',
+      slug: 'now',
+      path: 'now',
+    })
+
+    expect(meta.title).toBe('Now')
+    expect(meta.openGraph).toMatchObject({
+      title: 'Now',
+      description: 'What I am doing now.',
+    })
+    expect(meta.twitter).toMatchObject({
+      title: 'Now',
+      description: 'What I am doing now.',
+    })
+  })
+
+  it('leaves a page with no description without one, rather than inventing it', async () => {
+    const meta = await metaFor({
+      id: 1,
+      title: 'Now',
+      slug: 'now',
+      path: 'now',
+    })
+
+    expect(meta.description).toBeUndefined()
+    expect(meta.openGraph?.description).toBeUndefined()
+    expect(meta.twitter?.description).toBeUndefined()
+  })
+
+  it('normalises a trailing slash on the configured origin, so og:url equals the canonical', async () => {
+    getCmsSiteSettings.mockResolvedValue({
+      canonicalUrl: 'https://example.com/',
+      generatedOgEnabled: true,
+    })
+    const meta = await metaFor({
+      id: 1,
+      title: 'Now',
+      slug: 'now',
+      path: 'now',
+    })
+
+    expect(meta.alternates?.canonical).toBe('https://example.com/now')
+    expect(meta.openGraph?.url).toBe('https://example.com/now')
+  })
+
+  it('takes the social image from the same rules as the dedicated routes', async () => {
+    getCmsSiteSettings.mockResolvedValue({
+      canonicalUrl: 'https://example.com',
+      openGraphImage: 'https://example.com/site.png',
+      generatedOgEnabled: true,
+    })
+    const generated = await metaFor({
+      id: 1,
+      title: 'Brytecore',
+      slug: 'brytecore',
+      path: 'work/brytecore',
+    })
+    const authored = await metaFor({
+      id: 1,
+      title: 'Brytecore',
+      slug: 'brytecore',
+      path: 'work/brytecore',
+      meta: { image: { url: '/media/own.png' } },
+    })
+
+    expect(generated.openGraph?.images).toEqual([
+      { url: 'https://example.com/api/og/page/work/brytecore' },
+    ])
+    expect(generated.twitter?.images).toEqual([
+      'https://example.com/api/og/page/work/brytecore',
+    ])
+    expect(authored.twitter?.images).toEqual([
+      'https://example.com/media/own.png',
+    ])
+  })
+
+  it('hands a placed article to the article builder and returns its metadata whole', async () => {
+    const article = {
+      slug: 'brytecore',
+      path: 'work/brytecore',
+      title: 'Brytecore',
+    }
+    const built = {
+      title: 'article',
+      openGraph: { type: 'article', title: 'Brytecore' },
+    }
+    getPageByPathDraftAware.mockResolvedValue(null)
+    getArticleByPath.mockResolvedValue(article)
+    buildArticleMetadata.mockReturnValueOnce(built)
+
+    const meta = await generateMetadata({
+      params: Promise.resolve({ segments: ['work', 'brytecore'] }),
+    })
+
+    expect(buildArticleMetadata).toHaveBeenCalledWith(
+      article,
+      expect.objectContaining({ siteName: 'Brandon Perfetti' }),
+    )
+    expect(meta).toEqual(built)
+  })
+
+  it('emits nothing for a path neither a page nor an article serves', async () => {
+    getPageByPathDraftAware.mockResolvedValue(null)
+
+    expect(
+      await generateMetadata({
+        params: Promise.resolve({ segments: ['nope'] }),
+      }),
+    ).toEqual({})
   })
 })
 
