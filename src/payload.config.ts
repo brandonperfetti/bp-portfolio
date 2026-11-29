@@ -29,6 +29,11 @@ import {
   Navigation,
   SiteSettings,
 } from './globals'
+import { afterConnect } from './lib/db/afterConnect'
+import {
+  DB_CONNECTION_TIMEOUT_MS,
+  releaseOnFailedBegin,
+} from './lib/db/poolWaits'
 import { buildMediaBlobUrl } from './lib/storage/mediaBlobUrl'
 import { plugins } from './plugins'
 
@@ -109,26 +114,36 @@ export default buildConfig({
   // Neon's proprietary serverless driver and cannot speak to any other
   // Postgres. Both adapters are Drizzle-Postgres underneath — schema and
   // committed migrations are interchangeable by design.
-  onInit: installCorvusAfterCommit,
-  db: postgresAdapter({
-    pool: {
-      // DATABASE_URI is our canonical name (POSTGRES_URL / DATABASE_URL
-      // accepted as fallbacks). On Supabase this must be the SUPAVISOR
-      // TRANSACTION-MODE pooler string (port 6543) — serverless functions
-      // need many transient connections. Transaction mode rejects prepared
-      // statements, which is fine: node-postgres does not use named
-      // prepared statements by default. pg_dump/restore against the same
-      // database use the session-mode string (port 5432) instead.
-      connectionString:
-        process.env.DATABASE_URI ||
-        process.env.POSTGRES_URL ||
-        process.env.DATABASE_URL ||
-        '',
+  db: afterConnect(
+    postgresAdapter({
+      pool: {
+        // DATABASE_URI is our canonical name (POSTGRES_URL / DATABASE_URL
+        // accepted as fallbacks). On Supabase this must be the SUPAVISOR
+        // TRANSACTION-MODE pooler string (port 6543) — serverless functions
+        // need many transient connections. Transaction mode rejects prepared
+        // statements, which is fine: node-postgres does not use named
+        // prepared statements by default. pg_dump/restore against the same
+        // database use the session-mode string (port 5432) instead.
+        connectionString:
+          process.env.DATABASE_URI ||
+          process.env.POSTGRES_URL ||
+          process.env.DATABASE_URL ||
+          '',
+        connectionTimeoutMillis: DB_CONNECTION_TIMEOUT_MS,
+      },
+      // Disable dev schema push unless explicitly enabled — migrations are the
+      // source of truth so staging/prod schema stays reproducible.
+      push: process.env.PAYLOAD_DB_PUSH === 'true',
+    }),
+    (payload) => {
+      installCorvusAfterCommit(payload)
+      // A migration has to stop when its connection is lost: the adapter
+      // reports a failed commit as done, and the guard would keep it running.
+      if (process.env.PAYLOAD_MIGRATING !== 'true') {
+        releaseOnFailedBegin(payload.db.pool)
+      }
     },
-    // Disable dev schema push unless explicitly enabled — migrations are the
-    // source of truth so staging/prod schema stays reproducible.
-    push: process.env.PAYLOAD_DB_PUSH === 'true',
-  }),
+  ),
   sharp,
   globals: [SiteSettings, Navigation, Footer, Identity, CookieConsent],
   plugins: [
