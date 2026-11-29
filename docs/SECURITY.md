@@ -269,7 +269,9 @@ stay where they are:
   is not an owner cannot log in or use a session or an MCP key, an agent's
   grants count for nothing, nobody can reset a password, and `/admin` is shut
   to owners too, because a publish scheduled there would not wait for an
-  agent's save. An owner keeps the API. A new guard goes into `installGuards`.
+  agent's save. An owner keeps the API and can sign in, and what
+  `guardAccounts` orders is not ordered between owners there. A new guard goes
+  into `installGuards`.
 - **Clerk identity never grants CMS access.** Payload Users are the only
   principals for `/admin`, REST, GraphQL and `/api/mcp`; Clerk guards none
   of them [source: `src/access/roles.ts`, `docs/AUTH.md` § Setup].

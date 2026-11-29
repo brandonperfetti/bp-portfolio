@@ -15,6 +15,7 @@ import { ACCOUNT_CHANGED_ERROR } from '../src/access/guardAccounts'
 import { UNGUARDED_ERROR, guardsInstalled } from '../src/access/guards'
 import { POST_GONE_ERROR } from '../src/access/guardScheduling'
 import { markPostDelete } from '../src/access/postWrites'
+import { installCorvusAfterCommit } from '../src/hooks/corvusAfterCommit'
 import { createFixturePost } from './fixtures/payload-fixtures'
 
 /**
@@ -192,6 +193,27 @@ describe.skipIf(!connectionString)(
       return { status: response.status, text: await response.text() }
     }
     const signedIn = (role: Role) => ({ Authorization: `JWT ${tokens[role]}` })
+    /** Every way a request can carry a session. */
+    const carriers = (role: Role): Record<string, string>[] => [
+      signedIn(role),
+      { Authorization: `Bearer ${tokens[role]}` },
+      { Cookie: `payload-token=${tokens[role]}` },
+    ]
+    /** GraphQL is its own route, and asks the default instance: `bare`. */
+    const graphql = async (
+      query: string,
+      headers: Record<string, string> = {},
+    ) => {
+      const { GRAPHQL_POST } = await import('@payloadcms/next/routes')
+      const response = await GRAPHQL_POST(Promise.resolve(config))(
+        new Request('http://localhost:3000/api/graphql', {
+          body: JSON.stringify({ query }),
+          headers: { 'Content-Type': 'application/json', ...headers },
+          method: 'POST',
+        }),
+      )
+      return response.text()
+    }
     const createPost = (
       process: 'bare' | 'guarded',
       headers: Record<string, string>,
@@ -279,6 +301,8 @@ describe.skipIf(!connectionString)(
           db: { ...config.db, init: plain.init },
         } as never,
       })
+      // Every post write needs it, whoever makes it; it is not one of the guards.
+      installCorvusAfterCommit(bare)
 
       await cleanup()
       for (const role of ['owner', 'agent', 'none'] as const) {
@@ -495,29 +519,40 @@ describe.skipIf(!connectionString)(
         expect(rest.status, rest.text).toBe(201)
         const tool = await createPostOverMcp('guarded', 'agent')
         expect(tool.text).toContain('created successfully')
-        expect(await posts()).toHaveLength(2)
+        // And a write that is allowed works here: what is refused below is not
+        // refused for want of something else.
+        const owners = await createPost('bare', signedIn('owner'))
+        expect(owners.status, owners.text).toBe(201)
+        expect(await posts()).toHaveLength(3)
       })
 
       it.each(['agent', 'none'] as const)(
         'a session does not sign in (%s)',
         async (role) => {
           const before = [await stored(role), await posts()]
-          const { user } = await bare.auth({
-            headers: new Headers(signedIn(role)),
-          })
-          expect(user).toBeNull()
-          const asked = [
-            await createPost('bare', signedIn(role)),
-            await call('bare', 'POST', '/users/refresh-token', signedIn(role)),
-            await call('bare', 'POST', '/users/logout', signedIn(role)),
-            await call(
-              'bare',
-              'POST',
-              `/payload-preferences/${MARKER}`,
-              signedIn(role),
-              { value: 1 },
-            ),
-          ]
+          const asked = []
+          for (const headers of carriers(role)) {
+            const { user } = await bare.auth({ headers: new Headers(headers) })
+            expect(user).toBeNull()
+            asked.push(
+              await createPost('bare', headers),
+              await call('bare', 'POST', '/users/refresh-token', headers),
+              await call('bare', 'POST', '/users/logout', headers),
+              await call(
+                'bare',
+                'POST',
+                `/payload-preferences/${MARKER}`,
+                headers,
+                { value: 1 },
+              ),
+            )
+            expect(
+              JSON.parse(await graphql('{ meUser { user { id } } }', headers)),
+            ).toMatchObject({ data: { meUser: { user: null } } })
+            expect(await graphql('mutation { logoutUser }', headers)).toContain(
+              'No User',
+            )
+          }
           for (const { status, text } of asked) {
             expect(status, text).toBeGreaterThanOrEqual(400)
             expect(status, text).toBeLessThan(500)
@@ -547,60 +582,102 @@ describe.skipIf(!connectionString)(
         expect(await posts()).toEqual(before)
       })
 
+      const loginOverGraphql = (role: Role) =>
+        graphql(
+          `mutation { loginUser(email: "${emailOf(role)}", password: "${password}") { token } }`,
+        )
+
       it.each(['agent', 'none'] as const)(
         'a login is refused and stores no session (%s)',
         async (role) => {
+          const data = { email: emailOf(role), password }
           const before = await stored(role)
-          const reply = await call(
-            'bare',
-            'POST',
-            '/users/login',
-            {},
-            {
-              email: emailOf(role),
-              password,
-            },
-          )
+          const reply = await call('bare', 'POST', '/users/login', {}, data)
           expect(reply.status, reply.text).toBe(503)
           expect(reply.text).toContain(UNGUARDED_ERROR)
+          expect(await loginOverGraphql(role)).toContain(UNGUARDED_ERROR)
+          await expect(
+            bare.login({ collection: 'users', data }),
+          ).rejects.toThrow(UNGUARDED_ERROR)
           expect(await stored(role)).toBe(before)
         },
       )
 
-      it('a password reset is refused at both ends, for every account alike', async () => {
-        for (const role of ['agent', 'owner'] as const) {
-          const token = await guarded.forgotPassword({
+      it('a login of an owner is not refused', async () => {
+        const data = { email: emailOf('owner'), password }
+        const reply = await call('bare', 'POST', '/users/login', {}, data)
+        expect(reply.status, reply.text).toBe(200)
+        expect(
+          JSON.parse(await loginOverGraphql('owner')).data.loginUser.token,
+        ).toEqual(expect.any(String))
+        await expect(
+          bare.login({ collection: 'users', data }),
+        ).resolves.toMatchObject({ token: expect.any(String) })
+      })
+
+      it('a password reset is refused at both ends, for every address and token alike', async () => {
+        const tokenOf = (role: Role) =>
+          guarded.forgotPassword({
             collection: 'users',
             data: { email: emailOf(role) },
             disableEmail: true,
           })
-          const before = await stored(role)
-          for (const reply of [
-            await call(
-              'bare',
-              'POST',
-              '/users/forgot-password',
-              {},
-              {
-                email: emailOf(role),
-              },
-            ),
-            await call(
-              'bare',
-              'POST',
-              '/users/reset-password',
-              {},
-              {
-                password: randomUUID(),
-                token,
-              },
-            ),
-          ]) {
-            expect(reply.status, reply.text).toBe(503)
-            expect(reply.text).toContain(UNGUARDED_ERROR)
-          }
-          expect(await stored(role)).toBe(before)
+        const addresses = [emailOf('agent'), emailOf('none')]
+        const resets = [await tokenOf('agent'), await tokenOf('none')]
+        addresses.push(emailOf('owner'), `${MARKER}-nobody@example.test`)
+        resets.push(await tokenOf('owner'), randomUUID())
+        const before = [
+          await stored('agent'),
+          await stored('none'),
+          await stored('owner'),
+        ]
+        for (const email of addresses) {
+          const body = { email }
+          const reply = await call(
+            'bare',
+            'POST',
+            '/users/forgot-password',
+            {},
+            body,
+          )
+          expect(reply.status, reply.text).toBe(503)
+          expect(reply.text).toContain(UNGUARDED_ERROR)
+          expect(
+            await graphql(`mutation { forgotPasswordUser(email: "${email}") }`),
+          ).toContain(UNGUARDED_ERROR)
+          await expect(
+            bare.forgotPassword({ collection: 'users', data: body }),
+          ).rejects.toThrow(UNGUARDED_ERROR)
         }
+        for (const token of resets) {
+          const body = { password: randomUUID(), token }
+          const reply = await call(
+            'bare',
+            'POST',
+            '/users/reset-password',
+            {},
+            body,
+          )
+          expect(reply.status, reply.text).toBe(503)
+          expect(reply.text).toContain(UNGUARDED_ERROR)
+          expect(
+            await graphql(
+              `mutation { resetPasswordUser(token: "${token}", password: "${body.password}") { token } }`,
+            ),
+          ).toContain(UNGUARDED_ERROR)
+          await expect(
+            bare.resetPassword({
+              collection: 'users',
+              data: body,
+              overrideAccess: true,
+            }),
+          ).rejects.toThrow(UNGUARDED_ERROR)
+        }
+        expect([
+          await stored('agent'),
+          await stored('none'),
+          await stored('owner'),
+        ]).toEqual(before)
       })
 
       it('the Local API acting for an agent writes nothing', async () => {
@@ -656,6 +733,15 @@ describe.skipIf(!connectionString)(
         await expect(admin(bare)).rejects.toThrow()
         await expect(admin(guarded)).resolves.toBeUndefined()
       })
+    })
+
+    // Last, because the modules imported after it are new ones.
+    it('the mark outlives a reload that evaluates the module again', async () => {
+      vi.resetModules()
+      const again = await import('../src/access/guards')
+      expect(again.guardsInstalled).not.toBe(guardsInstalled)
+      expect(again.guardsInstalled(guarded)).toBe(true)
+      expect(again.guardsInstalled(bare)).toBe(false)
     })
   },
 )
