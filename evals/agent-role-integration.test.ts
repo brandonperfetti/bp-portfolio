@@ -1,11 +1,12 @@
 // @vitest-environment node
-import { randomUUID } from 'node:crypto'
+import { pbkdf2Sync, randomUUID } from 'node:crypto'
 
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Access, PayloadRequest, Where } from 'payload'
 
+import { AGENT_MEDIA_ERRORS } from '../src/access/agentMedia'
 import { ACCOUNT_CHANGED_ERROR } from '../src/access/guardAccounts'
 import {
   createFixturePage,
@@ -2422,6 +2423,131 @@ describe.skipIf(!connectionString)(
           60_000,
         )
 
+        const open = () =>
+          Object.keys((payload.db as unknown as PostgresAdapter).sessions)
+
+        it('serializes account writes on the advisory lock, so none starves a delete', async () => {
+          // The fix for the starvation the authorization review measured: every
+          // account write takes `pg_advisory_xact_lock(489, id)` first, so they
+          // go one at a time and an owner's delete meets one competitor for the
+          // row, not a stream of them. Proven deterministically here — a write
+          // must wait behind a held advisory lock — and measured under load in
+          // `_agent/evidence/2026-11-28-bp-portfolio-489-mutations-guard-accounts.log`
+          // (delete ~150 ms with the lock, >25 s without).
+          const { id } = await account()
+          const { sessions } = payload.db as unknown as PostgresAdapter
+          const holder = (await payload.db.beginTransaction()) as string
+          await sessions[holder].db.execute(
+            sql`SELECT pg_advisory_xact_lock(489, ${id})`,
+          )
+          const write = call('POST', '/users/refresh-token', 'raced')
+          const early = await Promise.race([
+            write.then(() => 'through'),
+            new Promise<'blocked'>((resolve) =>
+              setTimeout(() => resolve('blocked'), 1500),
+            ),
+          ])
+          expect(early, 'an account write did not take the advisory lock').toBe(
+            'blocked',
+          )
+          await payload.db.commitTransaction(holder)
+          const done = await write
+          expect(done.status, done.text).toBe(200)
+        }, 60_000)
+
+        it('and the same account’s parallel requests all finish', async () => {
+          const raced = await account()
+          const refreshed = await Promise.all(
+            Array.from({ length: 8 }, () =>
+              call('POST', '/users/refresh-token', 'raced'),
+            ),
+          )
+          expect(refreshed.map(({ status }) => status)).toEqual(
+            Array(8).fill(200),
+          )
+          const wrong = () =>
+            Promise.all(
+              Array.from({ length: 12 }, () =>
+                call('POST', '/users/login', null, {
+                  ...raced.credentials,
+                  password: randomUUID(),
+                }),
+              ),
+            )
+          for (const { status, text } of await wrong()) {
+            expect(status, text).toBe(401)
+          }
+          const locked = await call(
+            'POST',
+            '/users/login',
+            null,
+            raced.credentials,
+          )
+          expect(locked.status, locked.text).toBe(401)
+          expect(open()).toEqual([])
+        }, 60_000)
+
+        it('nor by the lockout that ends its sessions', async () => {
+          const { credentials, id } = await account()
+          const { sessions } = payload.db as unknown as PostgresAdapter
+          let after: Row[] = []
+          const tries = async (count: number) =>
+            Promise.all(
+              Array.from({ length: count }, () =>
+                call('POST', '/users/login', null, {
+                  ...credentials,
+                  password: randomUUID(),
+                }),
+              ),
+            )
+          await race(
+            async (transactionID) => {
+              const tx = sessions[transactionID].db
+              await tx.execute(
+                sql`UPDATE users SET role = NULL, login_attempts = 4 WHERE id = ${id}`,
+              )
+              after = (
+                await tx.execute(
+                  sql`SELECT role, hash, email FROM users WHERE id = ${id}`,
+                )
+              ).rows as Row[]
+            },
+            () => tries(6),
+          )
+          expect(await stored(id)).toEqual(after)
+          expect(open()).toEqual([])
+        }, 60_000)
+
+        it('nor by a login that fails after it upgraded the password hash', async () => {
+          const { credentials, id } = await account()
+          const salt = randomUUID()
+          const hash = pbkdf2Sync(
+            password,
+            salt,
+            25_000,
+            512,
+            'sha256',
+          ).toString('hex')
+          await db().execute(
+            sql`UPDATE users SET hash = ${hash}, salt = ${salt} WHERE id = ${id}`,
+          )
+          const { hooks } = payload.collections.users.config
+          const { beforeLogin } = hooks
+          hooks.beforeLogin = [
+            () => {
+              throw new Error('no login')
+            },
+          ]
+          const login = await call('POST', '/users/login', null, credentials)
+          hooks.beforeLogin = beforeLogin
+          expect(login.status, login.text).toBe(500)
+          expect(open()).toEqual([])
+          const [row] = await stored(id)
+          expect(row.hash).toBe(hash)
+          const deleted = await call('DELETE', `/users/${id}`, 'owner')
+          expect(deleted.status, deleted.text).toBe(200)
+        }, 60_000)
+
         it('and one that nobody races goes through, password reset included', async () => {
           const raced = await account()
           for (const [name, run] of REQUESTS.slice(0, 3)) {
@@ -2457,6 +2583,68 @@ describe.skipIf(!connectionString)(
           )
         }, 60_000)
       })
+
+      it('replaces a file an agent is editing the alt text of, and the edit is refused', async () => {
+        const id = await uploadPng('agent')
+        const file = () =>
+          rows(sql`SELECT filename, filesize, alt FROM media WHERE id = ${id}`)
+        const bytes = await png()
+        let after: Row[] = []
+        const { sessions } = payload.db as unknown as PostgresAdapter
+        const edit = await race(
+          async (transactionID) => {
+            await payload.update({
+              collection: 'media',
+              id,
+              data: { alt: `${MARKER} replaced` },
+              file: {
+                data: bytes,
+                mimetype: 'image/png',
+                name: `${slug('replaced')}.png`,
+                size: bytes.length,
+              },
+              req: { transactionID } as PayloadRequest,
+            })
+            after = (
+              await sessions[transactionID].db.execute(
+                sql`SELECT filename, filesize, alt FROM media WHERE id = ${id}`,
+              )
+            ).rows as Row[]
+          },
+          () =>
+            call('PATCH', `/media/${id}`, 'agent', { alt: `${MARKER} alt` }),
+        )
+        expect(edit.status, edit.text).toBe(409)
+        expect(edit.text).toContain(AGENT_MEDIA_ERRORS.changed)
+        expect(await file()).toEqual(after)
+        const again = await call('PATCH', `/media/${id}`, 'agent', {
+          alt: `${MARKER} alt`,
+        })
+        expect(again.status, again.text).toBe(200)
+      }, 60_000)
+
+      it('deletes a draft an agent is saving', async () => {
+        const id = await draftPost()
+        const { sessions } = payload.db as unknown as PostgresAdapter
+        let saving = ''
+        const deleted = await race(
+          async (transactionID) => {
+            saving = transactionID
+            await sessions[saving].db.execute(
+              sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
+            )
+          },
+          () => call('DELETE', `/posts/${id}`, 'owner'),
+          async () => {
+            // A save writes its version while it holds the post.
+            await sessions[saving].db.execute(
+              sql`UPDATE _posts_v SET updated_at = now() WHERE parent_id = ${id}`,
+            )
+          },
+        )
+        expect(deleted.status, deleted.text).toBe(200)
+        expect(await postRow(id)).toBeUndefined()
+      }, 60_000)
 
       it('writes other collections, globals, redirects and jobs as before', async () => {
         const tag = await call('POST', '/tags', 'owner', {
