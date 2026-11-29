@@ -1,13 +1,14 @@
 import { sql } from '@payloadcms/db-postgres'
-import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import { APIError } from 'payload'
 import type {
   CollectionBeforeChangeHook,
+  CollectionBeforeDeleteHook,
   CollectionBeforeOperationHook,
   PayloadRequest,
 } from 'payload'
 
 import { isAgent } from '@/access/roles'
+import { transactionDb } from '@/access/transactionDb'
 
 /** The agent refusals, exported so tests pin the exact wording callers see. */
 export const AGENT_POST_ERRORS = {
@@ -37,23 +38,6 @@ type PublicationState = {
   hasPublishDate: boolean
   /** A scheduled publish or unpublish has not run yet. */
   scheduled: boolean
-}
-
-/**
- * The database to run SQL on inside a request's own transaction.
- *
- * @remarks A lock taken on another connection is released at once and holds
- * nothing, so a transaction that is gone is an error, not a fallback.
- */
-const transactionDb = async (req: PayloadRequest) => {
-  const key = await req.transactionID
-  const adapter = req.payload.db as unknown as PostgresAdapter
-  const db =
-    key === undefined || key === null
-      ? adapter.drizzle
-      : adapter.sessions[key]?.db
-  if (!db) throw new Error('[posts] the write transaction is no longer active')
-  return db
 }
 
 /**
@@ -272,4 +256,22 @@ export const enforceNeverPublished: CollectionBeforeChangeHook = async ({
   if (publishing || state.everPublished) next.everPublished = true
   else delete next.everPublished
   return next
+}
+
+/**
+ * Lock a post before it is deleted, versions and all.
+ *
+ * @remarks Payload deletes the versions first and the post last, the other way
+ * round from `enforceNeverPublished`, which holds the post while its save
+ * writes a version. Without this lock an owner's delete would deadlock with an
+ * agent that keeps saving the draft, and fail each time.
+ */
+export const lockPostForDelete: CollectionBeforeDeleteHook = async ({
+  id,
+  req,
+}) => {
+  const db = await transactionDb(req)
+  await db.execute(
+    sql`SELECT id FROM posts WHERE id = ${Number(id)} FOR NO KEY UPDATE`,
+  )
 }

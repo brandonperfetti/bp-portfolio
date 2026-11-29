@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
+import { sql } from '@payloadcms/db-postgres'
 import { APIError } from 'payload'
 import type {
   Access,
@@ -8,10 +9,12 @@ import type {
 } from 'payload'
 
 import { isAgent, isOwner } from './roles'
+import { transactionDb } from './transactionDb'
 
 /** The agent refusals, exported so tests pin the exact wording callers see. */
 export const AGENT_MEDIA_ERRORS = {
   delete: 'An agent account cannot delete media.',
+  changed: 'This upload was changed while the request was running. Try again.',
   edit: 'An agent account can edit only the alt text of its own upload.',
   replace:
     'An agent account cannot replace or re-crop a file. Upload a new one and attach that.',
@@ -133,6 +136,31 @@ export const refuseAgentFileWrites: CollectionBeforeOperationHook = ({
     req.file = { ...file!, name: `${base}-${randomUUID()}.${extension}` }
   }
   return args
+}
+
+/**
+ * Refuse an agent's edit of a Media row that changed since the edit read it.
+ *
+ * @remarks An update writes back every column it read, the file's included, so
+ * an alt-text edit already running would undo an owner's file replacement. The
+ * row lock makes the answer hold until the write commits.
+ */
+export const refuseStaleAgentEdit: CollectionBeforeChangeHook = async ({
+  data,
+  operation,
+  originalDoc,
+  req,
+}) => {
+  if (operation !== 'update' || !isAgent(req.user)) return data
+  const db = await transactionDb(req)
+  const { rows } = await db.execute(
+    sql`SELECT updated_at = ${originalDoc?.updatedAt}::timestamptz AS unchanged
+          FROM media WHERE id = ${Number(originalDoc?.id)} FOR UPDATE`,
+  )
+  if (rows[0]?.unchanged !== true) {
+    throw new APIError(AGENT_MEDIA_ERRORS.changed, 409, undefined, true)
+  }
+  return data
 }
 
 /**

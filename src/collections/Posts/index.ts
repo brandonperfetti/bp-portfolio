@@ -43,6 +43,7 @@ import {
 import { revalidateDelete, revalidatePost } from './hooks/revalidatePost'
 import {
   enforceNeverPublished,
+  lockPostForDelete,
   refuseAgentPostOperations,
 } from './hooks/neverPublished'
 import { computePostPath, validatePostPlacement } from './hooks/postPlacement'
@@ -480,6 +481,7 @@ export const Posts: CollectionConfig = {
       refreshCorvusEmbeddings('posts'),
     ],
     afterRead: [populateAuthors],
+    beforeDelete: [lockPostForDelete],
     afterDelete: [revalidateDelete, deleteCorvusEmbeddings('posts')],
   },
   versions: {
