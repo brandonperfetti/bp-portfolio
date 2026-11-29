@@ -128,12 +128,10 @@ export function resolveArticleSocialImage({
  * exact"). The FALLBACK is a bare route or document name ("Home", "Lab Parent")
  * and still wants the suffix, so it stays a plain string.
  *
- * This lives here rather than inline because two callers must agree:
- * {@link buildPageMetadata} for the dedicated routes, and the `[...segments]`
- * catch-all, which composes its own metadata and does NOT go through that
- * builder. The first pass at #176 fixed only the former, so every CMS-composed
- * page (the #137 `/work/<slug>` set, and any future section page) kept
- * doubling. One helper is what stops the two from drifting again.
+ * Every Pages-document route reaches this through {@link buildPageMetadata}, the
+ * `[...segments]` catch-all included (#491). The first pass at #176 missed that
+ * route because it composed its own metadata, so every CMS-composed page kept
+ * doubling the site name.
  *
  * Never apply this to `openGraph.title` / `twitter.title`: Next does not run
  * the template over those, so they always take the exact string.
@@ -146,9 +144,10 @@ export function resolvePageMetadataTitle(
 }
 
 /**
- * Compose the full `Metadata` for a **dedicated** route whose content comes from
- * a Pages document — `/`, `/about`, `/articles`, `/tech`, `/projects`,
- * `/corvus`, `/uses`.
+ * Compose the full `Metadata` for a route whose content comes from a Pages
+ * document: the dedicated routes (`/`, `/about`, `/articles`, `/tech`,
+ * `/projects`, `/corvus`, `/uses`) and every page the `[...segments]` catch-all
+ * serves.
  *
  * @param page - The route's Pages document, or `null` when none is published;
  *   every field it contributes has a fallback, so a missing document degrades
@@ -159,24 +158,21 @@ export function resolvePageMetadataTitle(
  *   authored. Kept a plain string so the layout template still appends the site
  *   name — see {@link resolvePageMetadataTitle}.
  * @param fallbackDescription - The route's own description, used when no
- *   `seoDescription` is authored.
+ *   `seoDescription` is authored. `undefined` emits no description, which is
+ *   what a catch-all page with neither an SEO description nor a subtitle has.
  * @param path - The route's public path, which becomes the canonical URL. `'/'`
  *   is special-cased so the result is `https://host`, never `https://host/`.
  *
- * @remarks **Why one composer and not per-route metadata.** Seven routes need
+ * @remarks **Why one composer and not per-route metadata.** These routes need
  * the same six decisions — canonical, title-vs-template, description,
  * social image, `summary_large_image` vs the settings default, and the
- * openGraph/twitter titles that must NOT take the template. Spread across seven
- * `generateMetadata` functions those drifted: #176 is exactly that failure, where
- * the brand suffix doubled on the routes that had not been updated.
+ * openGraph/twitter titles that must NOT take the template. Spread across
+ * `generateMetadata` functions those drifted twice: #176 doubled the brand
+ * suffix on the routes that had not been updated, and #491 left the catch-all's
+ * pages with no openGraph/twitter fields, so they previewed as the homepage.
  *
- * **What it deliberately does not own.** The `[...segments]` catch-all composes
- * its own metadata and does not call this — a CMS page there has no route-owned
- * fallback title or path to hand in. What the two share instead is
- * {@link resolvePageMetadataTitle}, extracted for precisely that reason (#176):
- * the title rule is the half both must agree on, so it lives in one function
- * rather than being restated on either side. Change the title rule there, not
- * here.
+ * **What the catch-all supplies itself** is what it knows and this does not: the
+ * document's own title and subtitle as the fallbacks, and its public path.
  *
  * The `openGraph.title` / `twitter.title` below stay the plain `title` string
  * while `title` itself goes through the resolver: Next never runs the layout's
@@ -194,7 +190,7 @@ export function buildPageMetadata({
   page: CmsPageContent | null
   settings: CmsSiteSettings
   fallbackTitle: string
-  fallbackDescription: string
+  fallbackDescription: string | undefined
   path: string
 }): Metadata {
   const siteUrl = settings.canonicalUrl || getSiteUrl()
