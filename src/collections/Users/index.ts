@@ -1,6 +1,7 @@
 import type { Access, CollectionConfig } from 'payload'
 
 import { authenticated } from '@/access/authenticated'
+import { releaseRequestTransaction } from '@/hooks/releaseRequestTransaction'
 import type { User } from '@/payload-types'
 
 /**
@@ -85,5 +86,8 @@ export const Users: CollectionConfig = {
       type: 'text',
     },
   ],
+  hooks: {
+    beforeOperation: [releaseRequestTransaction],
+  },
   timestamps: true,
 }

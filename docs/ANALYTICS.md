@@ -14,6 +14,33 @@ middleware geo decision gate the one that needs consent.
   is set (production-only — `NODE_ENV` is `'production'` on Vercel Preview too,
   so it is not used). Out of scope: GTM, ads/marketing pixels, other vendors.
 
+## The desktop p75 is not a reader target (2026-11-28)
+
+Most of the desktop TTFB cells behind #490's check of the Speed Insights p75
+look automated. #490 rebuilt 197 five-minute cells (a cell can hold more than
+one event) from 2026-11-21 to 28 and matched them to requests by country, path, OS and time, not
+by a shared id. By that inferred attribution, 139 (71%) are classified as likely
+automated, 17 matched the studio's internet provider and 41 are undetermined.
+There was no reliable sample of outside readers, so this does not show that
+readers are fast. Do not set a target on the desktop p75, or read a change in it
+as a change for readers.
+
+A `beforeSend` filter for self-declared bots was proposed and declined (#499),
+because the evidence does not show that it would change the p75:
+
+- **Measured, within that attribution:** none of the user agents matched to the
+  139 cells names a bot or a headless browser. The document data behind the match
+  left out Google's and Meta's networks.
+- **Observed on 2026-11-28:** the script Vercel served sent nothing when
+  `navigator.webdriver` was true or the user agent contained `Headless`. The
+  script URL carries no version, so Vercel can change this without a change here.
+- **Measured:** of 19 beacon rows from declared bots whose user agent names an
+  OS, none matched a TTFB event on country, path, OS and hour; 167 of 208 other
+  desktop rows did. **Inferred from that:** Vercel discards declared bots'
+  beacons. Other metrics were not matched.
+- **Unknown:** which script version ran while the events were recorded, and how
+  many of the 139 came from a webdriver browser. #490 did not record that.
+
 ## Consent runtime — headless c15t (Brandon's production pattern)
 
 c15t runs **headless**: `ConsentManagerProvider` from `@c15t/react` in
@@ -244,6 +271,10 @@ Nothing here is a secret; the names-only rule is `docs/SECURITY.md`
 § Secret handling. See `src/lib/observability/sessionId.ts` for the full
 reasoning and `src/lib/observability/sessionId.test.ts` for the assertions
 that pin it.
+
+The browser Sentry hooks replace email addresses with `[email]` in request
+data, event messages and exception values, transaction names, breadcrumbs,
+span descriptions and data, and log bodies and attributes (#480).
 
 ## Verifying it (browser / preview, not sandbox)
 
