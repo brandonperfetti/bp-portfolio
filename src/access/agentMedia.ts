@@ -79,6 +79,11 @@ export const ownUploads: Access = ({ req: { user } }) => {
  * its OWN database, while staging and production share one store. With a name
  * the agent chose, an upload on staging could replace the bytes of a published
  * image on production. Random, there is nothing to aim at.
+ *
+ * After it stores a new file, the Blob adapter writes the row's metadata back
+ * with the uploader's own request. That one update passes: it runs with access
+ * overridden, which no caller's request does, and with the adapter's
+ * `skipCloudStorage` in `context`, which no request body can set.
  */
 export const refuseAgentFileWrites: CollectionBeforeOperationHook = ({
   args,
@@ -92,7 +97,11 @@ export const refuseAgentFileWrites: CollectionBeforeOperationHook = ({
     if (req.file || req.query?.uploadEdits) refuse('replace')
     // The image may be on a published post: the crop point and the dates are
     // as public as the file is. Alt text is the one documented exception.
-    const { data } = args as { data?: Record<string, unknown> }
+    const { data, overrideAccess } = args as {
+      data?: Record<string, unknown>
+      overrideAccess?: boolean
+    }
+    if (req.context?.skipCloudStorage && overrideAccess === true) return args
     if (Object.keys(data ?? {}).some((key) => key !== 'alt')) refuse('edit')
     return args
   }

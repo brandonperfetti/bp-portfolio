@@ -3,7 +3,11 @@ import type { CollectionConfig } from 'payload'
 import { isOwner, ownerOnly, ownerOnlyField } from '@/access/roles'
 
 import { changeOthersRole, manageAccounts } from './access'
-import { defaultRole, refuseNonOwnerPasswordReset } from './hooks/roles'
+import {
+  defaultRole,
+  keepStoredRole,
+  refuseNonOwnerPasswordReset,
+} from './hooks/roles'
 
 /**
  * Payload CMS accounts. Auth-enabled collection guarding `/admin`.
@@ -63,7 +67,7 @@ export const Users: CollectionConfig = {
     },
   ],
   hooks: {
-    beforeChange: [defaultRole],
+    beforeChange: [defaultRole, keepStoredRole],
     beforeOperation: [refuseNonOwnerPasswordReset],
   },
   timestamps: true,

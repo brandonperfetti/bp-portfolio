@@ -143,6 +143,30 @@ describe.skipIf(!connectionString)(
       }
       throw new Error('nothing waited for a lock this transaction holds')
     }
+    /**
+     * Run `other` against the rows `work` holds, once `work` has them, and
+     * return its outcome after the transaction ends, whichever way it ends.
+     */
+    const race = async <T>(
+      work: (transactionID: string) => Promise<unknown>,
+      other: () => Promise<T>,
+      meanwhile: () => Promise<unknown> = async () => {},
+    ): Promise<T> => {
+      let started: Promise<PromiseSettledResult<T>[]> | undefined
+      try {
+        await inTransaction(async (transactionID) => {
+          await work(transactionID)
+          started = Promise.allSettled([other()])
+          await someoneWaitsFor(transactionID)
+          await meanwhile()
+        })
+      } finally {
+        await started
+      }
+      const [outcome] = await started!
+      if (outcome.status === 'rejected') throw outcome.reason
+      return outcome.value
+    }
     const postRow = async (id: number | string): Promise<Row> =>
       (
         await rows(
@@ -151,7 +175,7 @@ describe.skipIf(!connectionString)(
       )[0]
     const versionRows = (id: number | string) =>
       rows(
-        sql`SELECT id, version_title AS title, version__status AS status FROM _posts_v WHERE parent_id = ${Number(id)} ORDER BY id`,
+        sql`SELECT id, version_title AS title, version__status AS status, version_published_at AS published_at FROM _posts_v WHERE parent_id = ${Number(id)} ORDER BY id`,
       )
     /** Everything a refused write must leave alone. */
     const snapshot = async (id: number | string) =>
@@ -246,7 +270,9 @@ describe.skipIf(!connectionString)(
         .png()
         .toBuffer()
     }
-    const upload = (
+    /** Every row an upload made, whatever a test did to its alt text since. */
+    const uploads: number[] = []
+    const upload = async (
       as: string,
       file: { name: string; type: string; bytes: Buffer | string },
       alt = `${MARKER} upload`,
@@ -258,7 +284,10 @@ describe.skipIf(!connectionString)(
         typeof file.bytes === 'string' ? file.bytes : new Uint8Array(file.bytes)
       form.set('file', new File([bytes], file.name, { type: file.type }))
       form.set('_payload', JSON.stringify({ alt }))
-      return call(method, path, as, form)
+      const reply = await call(method, path, as, form)
+      const { id } = (reply.json.doc ?? {}) as { id?: number }
+      if (id) uploads.push(id)
+      return reply
     }
     const uploadPng = async (as: string) => {
       const reply = await upload(as, {
@@ -321,7 +350,7 @@ describe.skipIf(!connectionString)(
       }
       await payload.delete({
         collection: 'media',
-        where: { alt: { like: MARKER } },
+        where: { or: [{ alt: { like: MARKER } }, { id: { in: uploads } }] },
         overrideAccess: true,
       })
       // By account, not by label: a key left behind keeps its account's row
@@ -365,6 +394,8 @@ describe.skipIf(!connectionString)(
           email: user.email,
           password,
         })
+        expect(login.status, login.text).toBe(200)
+        expect(login.json.token).toEqual(expect.any(String))
         auth[name] = `JWT ${String(login.json.token)}`
       }
       // What an insert by the previous release leaves behind.
@@ -1168,26 +1199,26 @@ describe.skipIf(!connectionString)(
             sql`SELECT id FROM payload_jobs WHERE input->'doc'->>'value' = ${String(id)}`,
           )
         let queued = false
-        const { job } = await inTransaction(async (transactionID) => {
-          await payload.update({
-            collection: 'posts',
-            id,
-            data: { title: `${MARKER} unreviewed` },
-            overrideAccess: false,
-            user: {
-              id: ids.agent,
-              collection: 'users',
-              role: 'agent',
-            } as never,
-            req: { transactionID } as never,
-          })
-          const job = schedule().then(() => (queued = true))
-          await someoneWaitsFor(transactionID)
-          expect(queued).toBe(false)
-          expect(await jobs()).toEqual([])
-          return { job }
-        })
-        await job
+        await race(
+          (transactionID) =>
+            payload.update({
+              collection: 'posts',
+              id,
+              data: { title: `${MARKER} unreviewed` },
+              overrideAccess: false,
+              user: {
+                id: ids.agent,
+                collection: 'users',
+                role: 'agent',
+              } as never,
+              req: { transactionID } as never,
+            }),
+          () => schedule().then(() => (queued = true)),
+          async () => {
+            expect(queued).toBe(false)
+            expect(await jobs()).toEqual([])
+          },
+        )
         expect(await jobs()).toHaveLength(1)
         refused(await call('PATCH', `/posts/${id}`, 'agent', { title: 'late' }))
       }, 60_000)
@@ -1281,7 +1312,11 @@ describe.skipIf(!connectionString)(
               )
               .then(
                 () => seen.push(`${lock} free`),
-                () => seen.push(`${lock} held`),
+                (error: Error & { cause?: { code?: string } }) => {
+                  // `lock_not_available`: anything else is not an answer.
+                  if (error.cause?.code !== '55P03') throw error
+                  seen.push(`${lock} held`)
+                },
               )
           }
         }
@@ -1312,26 +1347,23 @@ describe.skipIf(!connectionString)(
       it('an edit that waits behind a schedule is refused when it commits', async () => {
         const id = await draftPost()
         const { drizzle, sessions } = payload.db as unknown as PostgresAdapter
-        const edit = await inTransaction(async (transactionID) => {
-          const tx = sessions[transactionID].db
-          await tx.execute(
-            sql`SELECT id FROM posts WHERE id = ${id} FOR UPDATE`,
-          )
-          const reply = call('PATCH', `/posts/${id}`, 'agent', {
-            title: 'raced',
-          })
-          await someoneWaitsFor(transactionID)
-          await drizzle.execute(
-            sql`INSERT INTO payload_jobs (task_slug, input) VALUES ('schedulePublish', ${JSON.stringify(
-              {
-                type: 'publish',
-                doc: { relationTo: 'posts', value: String(id) },
-              },
-            )}::jsonb)`,
-          )
-          return { reply }
-        })
-        refused(await edit.reply)
+        const edit = await race(
+          (transactionID) =>
+            sessions[transactionID].db.execute(
+              sql`SELECT id FROM posts WHERE id = ${id} FOR UPDATE`,
+            ),
+          () => call('PATCH', `/posts/${id}`, 'agent', { title: 'raced' }),
+          () =>
+            drizzle.execute(
+              sql`INSERT INTO payload_jobs (task_slug, input) VALUES ('schedulePublish', ${JSON.stringify(
+                {
+                  type: 'publish',
+                  doc: { relationTo: 'posts', value: String(id) },
+                },
+              )}::jsonb)`,
+            ),
+        )
+        refused(edit)
       }, 60_000)
 
       it('cannot clear a date that only the draft version, or only the live row, holds', async () => {
@@ -1458,22 +1490,32 @@ describe.skipIf(!connectionString)(
             }),
           )
         }
+        // A slug of digits, sent as a number, is the same slug. No fixture is
+        // ever committed without the marker: other files read this database.
         const numeric = Date.now()
         const numbered = await draftPost()
-        const rename = (to: string) =>
-          db().execute(
-            sql`UPDATE posts SET slug = ${to} WHERE id = ${numbered}`,
-          )
-        await rename(String(numeric))
+        const { sessions } = payload.db as unknown as PostgresAdapter
+        const transactionID = (await payload.db.beginTransaction()) as string
         try {
-          refused(
-            await call('PATCH', `/posts/${id}`, 'agent', {
-              slug: numeric,
-              slugLock: false,
-            }),
+          await sessions[transactionID].db.execute(
+            sql`UPDATE posts SET slug = ${String(numeric)} WHERE id = ${numbered}`,
           )
+          await expect(
+            payload.update({
+              collection: 'posts',
+              id,
+              data: { slug: numeric as never, slugLock: false },
+              overrideAccess: false,
+              user: {
+                id: ids.agent,
+                collection: 'users',
+                role: 'agent',
+              } as never,
+              req: { transactionID } as never,
+            }),
+          ).rejects.toMatchObject({ status: 403 })
         } finally {
-          await rename(slug('numbered'))
+          await payload.db.rollbackTransaction(transactionID)
         }
         const pending = slug('pending')
         await payload.update({
@@ -1501,20 +1543,20 @@ describe.skipIf(!connectionString)(
 
       it('an edit that waits behind an owner’s publish is refused when it commits', async () => {
         const id = await draftPost()
-        const edit = await inTransaction(async (transactionID) => {
-          await payload.update({
-            collection: 'posts',
-            id,
-            data: { _status: 'published' },
-            req: { transactionID } as never,
-          })
-          const reply = call('PATCH', `/posts/${id}?draft=true`, 'agent', {
-            title: 'raced',
-          })
-          await someoneWaitsFor(transactionID)
-          return { reply }
-        })
-        refused(await edit.reply)
+        const edit = await race(
+          (transactionID) =>
+            payload.update({
+              collection: 'posts',
+              id,
+              data: { _status: 'published' },
+              req: { transactionID } as never,
+            }),
+          () =>
+            call('PATCH', `/posts/${id}?draft=true`, 'agent', {
+              title: 'raced',
+            }),
+        )
+        refused(edit)
         expect((await versionRows(id)).map((v) => v.title)).not.toContain(
           'raced',
         )
@@ -1892,18 +1934,28 @@ describe.skipIf(!connectionString)(
         // No row has this id: a tool that were allowed would say so, and
         // nothing of the database's own is at stake if one is.
         const nothing = JSON.stringify({ id: { equals: 999999999 } })
+        const named = { title: MARKER, slug: slug('tool') }
+        const category = 'ai'
+        const tools = [
+          [
+            'Pages',
+            'pages',
+            { ...named, draft: true, hero: { type: 'none' }, layout: [] },
+          ],
+          ['Projects', 'projects', named],
+          ['TechStack', 'tech-stack', { name: MARKER, category }],
+          ['Uses', 'uses', { ...named, category }],
+          ['Categories', 'categories', named],
+          ['Tags', 'tags', named],
+          [
+            'WorkHistory',
+            'work-history',
+            { company: MARKER, title: MARKER, startDate: FUTURE },
+          ],
+        ] as const
         for (const key of ['agent', 'none'] as const) {
-          for (const [tool, data] of [
-            ['Pages', { title: MARKER, slug: slug('tool'), layout: [] }],
-            ['Projects', { title: MARKER, slug: slug('tool') }],
-            ['TechStack', { title: MARKER, slug: slug('tool') }],
-            ['Uses', { title: MARKER, slug: slug('tool') }],
-            ['Categories', { title: MARKER, slug: slug('tool') }],
-            ['Tags', { title: MARKER, slug: slug('tool') }],
-            ['WorkHistory', { company: MARKER, title: MARKER }],
-          ] as const) {
-            const created = await mcp(key, `create${tool}`, data)
-            expect(created.text).not.toContain('created successfully')
+          for (const [tool, , data] of tools) {
+            refusedByMcp(await mcp(key, `create${tool}`, data))
             refusedByMcp(
               await mcp(key, `update${tool}`, {
                 where: nothing,
@@ -1911,6 +1963,23 @@ describe.skipIf(!connectionString)(
               }),
             )
             refusedByMcp(await mcp(key, `delete${tool}`, { where: nothing }))
+          }
+        }
+        // The same calls by an owner's key: what was refused was the caller.
+        for (const [tool, collection, data] of tools) {
+          try {
+            const created = await mcp('owner', `create${tool}`, data)
+            expect(created.text, tool).toContain('created successfully')
+          } finally {
+            await payload.delete({
+              collection,
+              where: {
+                [collection === 'tech-stack' ? 'name' : 'title']: {
+                  equals: MARKER,
+                },
+              },
+              overrideAccess: true,
+            })
           }
         }
       }, 120_000)
@@ -2205,6 +2274,31 @@ describe.skipIf(!connectionString)(
         expect(users).not.toContain(ids.owner)
       }, 60_000)
 
+      it('a password change does not put back a role changed meanwhile', async () => {
+        const { sessions } = payload.db as unknown as PostgresAdapter
+        const { id } = await payload.create({
+          collection: 'users',
+          data: {
+            email: `${MARKER}-raced@example.test`,
+            name: MARKER,
+            password,
+            role: 'agent',
+          },
+        })
+        const change = await race(
+          (transactionID) =>
+            sessions[transactionID].db.execute(
+              sql`UPDATE users SET role = NULL WHERE id = ${id}`,
+            ),
+          () =>
+            call('PATCH', `/users/${id}`, 'owner', { password: randomUUID() }),
+        )
+        expect(change.status, change.text).toBe(200)
+        expect(
+          await rows(sql`SELECT role FROM users WHERE id = ${id}`),
+        ).toEqual([{ role: null }])
+      }, 60_000)
+
       it('writes other collections, globals, redirects and jobs as before', async () => {
         const tag = await call('POST', '/tags', 'owner', {
           title: `${MARKER} tag`,
@@ -2239,9 +2333,25 @@ describe.skipIf(!connectionString)(
             )
           ).status,
         ).toBe(200)
-        expect(
-          (await call('POST', '/globals/footer', 'owner', {})).status,
-        ).toBe(200)
+        // The footer is a row every file shares: undone, never committed.
+        const transactionID = (await payload.db.beginTransaction()) as string
+        try {
+          await expect(
+            payload.updateGlobal({
+              slug: 'footer',
+              data: {},
+              overrideAccess: false,
+              user: {
+                id: ids.owner,
+                collection: 'users',
+                role: 'owner',
+              } as never,
+              req: { transactionID } as never,
+            }),
+          ).resolves.toBeTruthy()
+        } finally {
+          await payload.db.rollbackTransaction(transactionID)
+        }
         expect(
           (await call('GET', '/payload-jobs/run?queue=zz-none', 'owner'))
             .status,

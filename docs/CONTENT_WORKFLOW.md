@@ -135,6 +135,9 @@ Rules that surprise:
 then create an MCP key and pick that account as its user. Use a mailbox the
 owner controls. Delete its keys before deleting the account. Giving an agent
 account the Owner role gives its existing keys the whole CMS: revoke them first.
+To cut an agent off, delete its keys and then the account. Emptying the role is
+not enough on its own: Payload writes the whole account row back on a sign-in,
+so one that was in progress can restore the old role.
 
 **What the role does not cover:**
 
@@ -165,7 +168,8 @@ account the Owner role gives its existing keys the whole CMS: revoke them first.
   the API refuses an agent a page draft: draft mode is one cookie for the site.
 
 `evals/agent-role-integration.test.ts` pins all of it over REST, GraphQL and
-MCP. How it is enforced: `docs/SECURITY.md` § Payload access control.
+MCP, and `evals/agent-upload-blob-integration.test.ts` the upload with the Blob
+adapter on. How it is enforced: `docs/SECURITY.md` § Payload access control.
 
 ## The Content Run (agent SOP)
 
