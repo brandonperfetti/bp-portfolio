@@ -68,11 +68,16 @@ const cookieFor = (visitor: Visitor): string =>
 
 async function request(
   path: string,
-  { cookie = '', headers = {} }: { cookie?: string; headers?: object } = {},
+  {
+    cookie = '',
+    headers = {},
+    method = 'GET',
+  }: { cookie?: string; headers?: object; method?: string } = {},
 ) {
   const { default: proxy } = await import('./proxy')
   const res = await proxy(
     new NextRequest(`${ORIGIN}${path}`, {
+      method,
       headers: {
         accept: 'text/html',
         'sec-fetch-dest': 'document',
@@ -183,6 +188,50 @@ describe('src/proxy.ts on a cold first request (#498)', () => {
     })
     expect(expired.status).toBe(307)
     expect(expired.headers.get('location')).toContain(FRONTEND_API)
+  })
+
+  it('answers a POST and a bearer request the same with a Sentry load parked', async () => {
+    const authorization = `Bearer ${sessionToken(600)}`
+    for (const options of [
+      { method: 'POST' },
+      { method: 'POST', cookie: cookieFor('signed in') },
+      { headers: { authorization } },
+      { method: 'POST', headers: { authorization } },
+    ]) {
+      const warm = await request('/api/ai/chat', options)
+      await parkSentry(async () => undefined)
+      const cold = await request('/api/ai/chat', options)
+      expect(visible(cold)).toEqual(visible(warm))
+    }
+  })
+
+  it('passes the session to the page, and the handshake its cookies', async () => {
+    await parkSentry(async () => undefined)
+    const token = sessionToken(600)
+    const signedIn = await request('/account', {
+      cookie: sessionCookies(token),
+    })
+    const passed = signedIn.headers
+    expect(passed.get('x-middleware-request-x-clerk-auth-token')).toBe(token)
+    expect(passed.get('x-middleware-override-headers')?.split(',')).toEqual(
+      expect.arrayContaining(['x-clerk-auth-status', 'x-clerk-auth-token']),
+    )
+
+    await parkSentry(async () => undefined)
+    const expired = await request('/account', { cookie: cookieFor('expired') })
+    expect(expired.headers.get('location')).toContain('/v1/client/handshake')
+    expect(expired.headers.get('set-cookie')).toContain(
+      '__clerk_redirect_count',
+    )
+  })
+
+  it('keeps the routes it runs on', async () => {
+    const { config } = await import('./proxy')
+    expect(config.matcher).toEqual([
+      '/((?!_next|admin|api/media|monitoring|.*\\.(?:png|jpg|jpeg|gif|webp|avif|svg|ico|css|js|txt|xml|pdf|woff2?)).*)',
+      '/api/ai/:path*',
+      '/api/search',
+    ])
   })
 
   it('writes the consent cookie on a document and on a prefetch', async () => {

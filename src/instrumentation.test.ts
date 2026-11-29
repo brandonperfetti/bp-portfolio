@@ -54,6 +54,34 @@ describe('register() and the proxy (#498)', () => {
     expect(serverConfig).not.toHaveBeenCalled()
   })
 
+  it('initialises Sentry before reporting an error that beats the parked load', async () => {
+    const order: string[] = []
+    serverConfig.mockImplementation(() => order.push('init'))
+    captureRequestError.mockImplementation(() => order.push('capture'))
+    const { markProxyLoaded } =
+      await import('@/lib/observability/deferredServerSentry')
+    markProxyLoaded()
+    const { onRequestError, register } = await import('./instrumentation')
+    await register()
+    await onRequestError(
+      ...([new Error('boom'), {}, {}] as unknown as Parameters<
+        typeof onRequestError
+      >),
+    )
+    expect(order).toEqual(['init', 'capture'])
+  })
+
+  it('shares the hand-off across separate bundles', async () => {
+    const proxyBundle = await import('@/lib/observability/deferredServerSentry')
+    proxyBundle.markProxyLoaded()
+    vi.resetModules()
+    const hookBundle = await import('@/lib/observability/deferredServerSentry')
+    expect(hookBundle).not.toBe(proxyBundle)
+    const load = async () => undefined
+    expect(hookBundle.deferSentryForProxy(load)).toBe(true)
+    expect(proxyBundle.takeDeferredSentry()).toBe(load)
+  })
+
   it('reports a request error through the Sentry SDK', async () => {
     const { onRequestError } = await import('./instrumentation')
     const args = [new Error('boom'), {}, {}] as unknown as Parameters<
