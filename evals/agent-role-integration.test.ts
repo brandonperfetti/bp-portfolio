@@ -1590,6 +1590,33 @@ describe.skipIf(!connectionString)(
           expect(open()).toEqual([])
         }, 60_000)
 
+        it('a check of one post does not allow the write of another', async () => {
+          const [one, other] = [await draftPost(), await draftPost()]
+          const before = await snapshot(other)
+          const user = { id: ids.agent, collection: 'users', role: 'agent' }
+          await inTransaction(async (transactionID) => {
+            const req = { transactionID, user } as never
+            await payload.update({
+              collection: 'posts',
+              id: one,
+              data: { title: `${MARKER} checked` },
+              overrideAccess: false,
+              user: user as never,
+              req,
+            })
+            await expect(
+              payload.db.updateOne({
+                collection: 'posts',
+                id: other,
+                data: { title: `${MARKER} unchecked` },
+                req,
+              }),
+            ).rejects.toThrow(UNCHECKED_WRITE_ERROR)
+          })
+          expect((await postRow(one)).title).toBe(`${MARKER} checked`)
+          expect(await snapshot(other)).toBe(before)
+        }, 60_000)
+
         it('deletes neither a post nor its versions', async () => {
           const id = await draftPost()
           const before = await snapshot(id)
