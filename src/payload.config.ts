@@ -10,6 +10,7 @@ import sharp from 'sharp'
 import { enforceRoleAccess } from './access/enforceRoleAccess'
 import { guardAccounts } from './access/guardAccounts'
 import { guardPreferences } from './access/guardPreferences'
+import { guardPostDeletes } from './access/postWrites'
 import { guardScheduling } from './access/guardScheduling'
 import { isOwner } from './access/roles'
 import {
@@ -120,6 +121,7 @@ export default buildConfig({
     installCorvusAfterCommit(payload)
     guardAccounts(payload)
     guardPreferences(payload)
+    guardPostDeletes(payload)
     guardScheduling(payload)
   },
   // The jobs endpoints run with access overridden, and Payload's default lets
