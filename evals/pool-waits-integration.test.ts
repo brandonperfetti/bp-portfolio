@@ -13,9 +13,9 @@ import {
 /**
  * Bounded waits for a pooled database connection, on REAL Postgres.
  *
- * @remarks Each guarantee carries its control: the same steps without the
- * setting or guard, which must still wait, or keep the connection. A control
- * that stops failing means the installed driver changed and the code it
+ * @remarks The cases named CONTROL repeat the one before them without the
+ * setting, guard or hook, and must still wait, or keep the connection. One
+ * that stops doing so means the installed driver changed and the code it
  * covers can go. Pools here are the test's own and small; nothing exhausts
  * the one Payload uses.
  */
@@ -23,6 +23,12 @@ import {
 const connectionString = process.env.DATABASE_URI
 const MARKER = 'zz-pool-waits-integration'
 type Pool = PostgresAdapter['pool']
+
+/**
+ * The timeout of the pools below. It also covers opening a connection, which
+ * takes hundreds of milliseconds when the tier's files run in parallel.
+ */
+const OWN_TIMEOUT_MS = 3_000
 
 describe('pool waits integration requires a database', () => {
   it('has DATABASE_URI set, or this whole tier silently skips', () => {
@@ -118,22 +124,31 @@ describe.skipIf(!connectionString)(
     })
 
     it('ends a full wait with an error and recovers', async () => {
-      await withPool({ max: 3, connectionTimeoutMillis: 250 }, async (pool) => {
-        let outcome: PromiseSettledResult<void>[] = []
-        const work = holdAndWait(pool, 3).then((result) => (outcome = result))
-        expect(await settlesWithin(work, 5_000)).toBe(true)
-        const failed = outcome.filter((result) => result.status === 'rejected')
-        expect(failed.length).toBeGreaterThan(0)
-        for (const result of failed)
-          expect(String(result.reason)).toMatch(/timeout exceeded/)
-        expect((await pool.query('select 1 as one')).rows).toEqual([{ one: 1 }])
-        expect(pool.waitingCount).toBe(0)
-      })
+      await withPool(
+        { max: 3, connectionTimeoutMillis: OWN_TIMEOUT_MS },
+        async (pool) => {
+          let outcome: PromiseSettledResult<void>[] = []
+          const work = holdAndWait(pool, 3).then((result) => (outcome = result))
+          expect(await settlesWithin(work, 3 * OWN_TIMEOUT_MS)).toBe(true)
+          const failed = outcome.filter(
+            (result) => result.status === 'rejected',
+          )
+          expect(failed.length).toBeGreaterThan(0)
+          for (const result of failed)
+            expect(String(result.reason)).toMatch(/timeout exceeded/)
+          expect((await pool.query('select 1 as one')).rows).toEqual([
+            { one: 1 },
+          ])
+          expect(pool.waitingCount).toBe(0)
+        },
+      )
     })
 
     it('CONTROL: without a timeout the same wait does not end', async () => {
       await withPool({ max: 3 }, async (pool) => {
-        expect(await settlesWithin(holdAndWait(pool, 3), 2_000)).toBe(false)
+        expect(
+          await settlesWithin(holdAndWait(pool, 3), 2 * OWN_TIMEOUT_MS),
+        ).toBe(false)
         expect(pool.waitingCount).toBe(3)
       })
     })
@@ -144,24 +159,69 @@ describe.skipIf(!connectionString)(
       })
 
     it('returns the connection when a transaction cannot begin', async () => {
-      await withPool({ max: 1, connectionTimeoutMillis: 250 }, async (pool) => {
-        releaseOnFailedBegin(pool)
-        releaseOnFailedBegin(pool)
-        for (let i = 0; i < 3; i += 1)
-          await expect(failBegin(pool)).rejects.toThrow(/begin/i)
-        expect((await pool.query('select 1 as one')).rows).toEqual([{ one: 1 }])
-        await drizzle({ client: pool }).transaction(async (tx) => {
-          await tx.execute('select 1')
-        })
-        expect(pool.totalCount - pool.idleCount).toBe(0)
-      })
+      await withPool(
+        { max: 1, connectionTimeoutMillis: OWN_TIMEOUT_MS },
+        async (pool) => {
+          releaseOnFailedBegin(pool)
+          releaseOnFailedBegin(pool)
+          for (let i = 0; i < 3; i += 1)
+            await expect(failBegin(pool)).rejects.toThrow(/begin/i)
+          expect((await pool.query('select 1 as one')).rows).toEqual([
+            { one: 1 },
+          ])
+          await drizzle({ client: pool }).transaction(async (tx) => {
+            await tx.execute('select 1')
+          })
+          expect(pool.totalCount - pool.idleCount).toBe(0)
+        },
+      )
+    })
+
+    it('releases once after a checkout that ran no statement', async () => {
+      const unhandled: unknown[] = []
+      const onUnhandled = (error: unknown) => unhandled.push(error)
+      process.on('unhandledRejection', onUnhandled)
+      try {
+        await withPool(
+          { max: 1, connectionTimeoutMillis: OWN_TIMEOUT_MS },
+          async (pool) => {
+            releaseOnFailedBegin(pool)
+            const idle = await pool.connect()
+            const query = idle.query
+            idle.release()
+            expect(idle.query).not.toBe(query)
+            await expect(failBegin(pool)).rejects.toThrow(/begin/i)
+            await new Promise((resolve) => setImmediate(resolve))
+            expect(unhandled).toEqual([])
+            expect(pool.totalCount - pool.idleCount).toBe(0)
+          },
+        )
+      } finally {
+        process.off('unhandledRejection', onUnhandled)
+      }
+    })
+
+    it('survives the loss of an idle connection', async () => {
+      const client = await db.pool.connect()
+      const { rows } = await client.query('select pg_backend_pid() as pid')
+      const lost = new Promise((resolve) => client.once('end', resolve))
+      client.release()
+      await db.pool.query('select pg_terminate_backend($1)', [rows[0].pid])
+      // Unhandled, the report of this loss fails the whole run.
+      await lost
+      await expect(payload.count({ collection: 'users' })).resolves.toBeTruthy()
     })
 
     it('CONTROL: without the guard that connection is gone', async () => {
-      await withPool({ max: 1, connectionTimeoutMillis: 250 }, async (pool) => {
-        await expect(failBegin(pool)).rejects.toThrow(/begin/i)
-        await expect(pool.query('select 1')).rejects.toThrow(/timeout exceeded/)
-      })
+      await withPool(
+        { max: 1, connectionTimeoutMillis: OWN_TIMEOUT_MS },
+        async (pool) => {
+          await expect(failBegin(pool)).rejects.toThrow(/begin/i)
+          await expect(pool.query('select 1')).rejects.toThrow(
+            /timeout exceeded/,
+          )
+        },
+      )
     })
 
     it('guards the pool Payload uses', async () => {
@@ -262,9 +322,13 @@ describe.skipIf(!connectionString)(
 
       it('uses one connection at a time, and sends one email', async () => {
         await withUser(async (email) => {
+          const before = held()
+          let heldDuringEmail: number | undefined
           const mail = vi
             .spyOn(payload.email, 'sendEmail')
-            .mockResolvedValue(undefined)
+            .mockImplementation(async () => {
+              heldDuringEmail = held() - before
+            })
           expect(
             await peak(async () => {
               expect((await send(email)).status).toBe(200)
@@ -273,6 +337,7 @@ describe.skipIf(!connectionString)(
           ).toBe(1)
           // Payload's minimum interval between two emails still applies.
           expect(mail).toHaveBeenCalledTimes(1)
+          expect(heldDuringEmail).toBe(0)
           expect((await row(email)).resetPasswordToken).toBeTruthy()
         })
       })
@@ -307,25 +372,84 @@ describe.skipIf(!connectionString)(
             expect((await send(email)).status).toBe(500)
           })
           expect(Object.keys(db.sessions)).toHaveLength(sessions)
+          expect((await row(email)).resetPasswordToken).toBeTruthy()
           // The failed attempt does not use up the interval.
           expect((await send(email)).status).toBe(200)
           expect(mail).toHaveBeenCalledTimes(2)
         })
       })
 
-      it('leaves a Local API caller its own transaction', async () => {
-        const id = (await db.beginTransaction())!
-        try {
-          await payload.forgotPassword({
-            collection: 'users',
-            data: { email: address() },
-            disableEmail: true,
-            req: { transactionID: id },
-          })
-          expect(db.sessions[id]).toBeTruthy()
-        } finally {
-          await db.rollbackTransaction(id)
-        }
+      it.each(['local', 'REST', 'GraphQL'] as const)(
+        'leaves a Local API caller its own transaction (%s request)',
+        async (payloadAPI) => {
+          const id = (await db.beginTransaction())!
+          try {
+            await payload.forgotPassword({
+              collection: 'users',
+              data: { email: address() },
+              disableEmail: true,
+              req: { payloadAPI, transactionID: id },
+            })
+            expect(db.sessions[id]).toBeTruthy()
+          } finally {
+            await db.rollbackTransaction(id)
+          }
+        },
+      )
+
+      it.each(['REST', 'GraphQL'] as const)(
+        'never commits work already in a %s transaction',
+        async (payloadAPI) => {
+          const { createLocalReq, forgotPasswordOperation } =
+            await import('payload')
+          const name = `${MARKER}-${randomUUID()}`
+          const id = (await db.beginTransaction())!
+          try {
+            const req = await createLocalReq(
+              { req: { payloadAPI, transactionID: id } },
+              payload,
+            )
+            await payload.create({
+              collection: 'tags',
+              data: { slug: name, title: name },
+              req,
+            })
+            await forgotPasswordOperation({
+              collection: payload.collections.users,
+              data: { email: address() } as never,
+              req,
+            })
+            expect(db.sessions[id]).toBeTruthy()
+          } finally {
+            await db.rollbackTransaction(id)
+          }
+          const { rows } = await db.pool.query(
+            'select count(*)::int as n from tags where slug = $1',
+            [name],
+          )
+          expect(rows).toEqual([{ n: 0 }])
+        },
+      )
+
+      it('holds one connection at a time over GraphQL', async () => {
+        const { GRAPHQL_POST } = await import('@payloadcms/next/routes')
+        const post = GRAPHQL_POST(Promise.resolve(payload.config))
+        const most = await peak(async () => {
+          const response = await post(
+            new Request('http://localhost:3000/api/graphql', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                query: `mutation {
+                  a: forgotPasswordUser(email: "${address()}")
+                  b: forgotPasswordUser(email: "${address()}")
+                }`,
+              }),
+            }),
+          )
+          expect((await response.json()).data).toEqual({ a: true, b: true })
+        })
+        expect(most).toBe(1)
       })
     })
   },

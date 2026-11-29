@@ -188,13 +188,14 @@ seed, test or MCP write.
 ## Database connections
 
 A wait for a pooled connection ends with an error after
-`DB_CONNECTION_TIMEOUT_MS` (`src/lib/db/poolWaits.ts`). The limit covers a busy
-pool and the opening of a connection, never how long a statement runs, so
-migrations and the build's prerender are unaffected. `releaseOnFailedBegin`,
-installed by the config's `onInit`, returns the connection of a transaction
-that could not begin and keeps a lost one from being an uncaught exception.
-`releaseRequestTransaction` keeps a request to one connection at a time.
-`evals/pool-waits-integration.test.ts` pins each one beside a control.
+`DB_CONNECTION_TIMEOUT_MS` (`src/lib/db/poolWaits.ts`), in requests, migrations
+and the build alike. It limits getting or opening a connection, never how long
+a statement runs. `releaseOnFailedBegin`, installed by the config's `onInit`,
+returns the connection of a transaction that could not begin and keeps a lost
+connection from being an uncaught exception. `releaseRequestTransaction` covers one
+Users operation over REST and GraphQL, which then holds one connection at a
+time; others can still hold one while waiting for another, and end with the
+timeout's error. `evals/pool-waits-integration.test.ts` pins these.
 
 ## Slugs and paths
 

@@ -14,7 +14,7 @@ type Pool = PostgresAdapter['pool']
 
 const bounded = new WeakSet<Pool>()
 
-/** The statement that hits the dead connection reports it to its caller. */
+/** Whoever needs the dead connection next gets the error, or a new one. */
 const ignoreLostConnection = () => {}
 
 /**
@@ -33,6 +33,9 @@ const ignoreLostConnection = () => {}
 export function releaseOnFailedBegin(pool: Pool): void {
   if (bounded.has(pool)) return
   bounded.add(pool)
+  // The pool has already dropped an idle connection it reports here, and with
+  // no listener that report ends the process.
+  pool.on('error', ignoreLostConnection)
 
   const connect = pool.connect.bind(pool)
   const guarded = async () => {
@@ -42,7 +45,17 @@ export function releaseOnFailedBegin(pool: Pool): void {
     if (!client.listeners('error').includes(ignoreLostConnection)) {
       client.on('error', ignoreLostConnection)
     }
-    const query = client.query
+    const { query, release } = client
+    // Back to one clean client before it is reused, whether or not it was
+    // used: a wrapper left behind would release the next checkout twice.
+    const disarm = () => {
+      client.query = query
+      client.release = release
+    }
+    client.release = (error) => {
+      disarm()
+      release(error)
+    }
     // Only the first statement after a checkout can be drizzle's `begin`.
     client.query = ((...args: Parameters<typeof query>) => {
       client.query = query
