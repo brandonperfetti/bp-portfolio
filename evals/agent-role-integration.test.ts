@@ -129,8 +129,14 @@ describe.skipIf(!connectionString)(
         throw error
       }
     }
-    /** Returns once another connection waits for a lock this transaction holds. */
-    const someoneWaitsFor = async (transactionID: string) => {
+    /**
+     * Returns the connections that wait for a lock this transaction holds, once
+     * there is one.
+     */
+    const someoneWaitsFor = async (
+      transactionID: string,
+      answered?: () => boolean,
+    ): Promise<number[] | null> => {
       const { sessions } = payload.db as unknown as PostgresAdapter
       const holder = await sessions[transactionID].db.execute(
         sql`SELECT pg_backend_pid() AS pid`,
@@ -140,10 +146,62 @@ describe.skipIf(!connectionString)(
         const waiting = await rows(
           sql`SELECT pid FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))`,
         )
-        if (waiting.length > 0) return
+        if (waiting.length > 0) return waiting.map((row) => Number(row.pid))
+        if (answered?.()) return null
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       throw new Error('nothing waited for a lock this transaction holds')
+    }
+    /**
+     * Whether one of `pids` holds the advisory lock `(key1, key2)` now.
+     *
+     * @remarks Asked while the writer waits for its row: the queue lock only
+     * does its job when the writer still holds it there, and one taken on any
+     * connection but the write's own is released at once.
+     */
+    const holdsQueue = async (
+      pids: number[],
+      key1: number,
+      key2: number,
+    ): Promise<boolean> =>
+      (
+        await rows(sql`SELECT 1 FROM pg_locks
+          WHERE locktype = 'advisory' AND granted
+            AND classid = ${key1} AND objid = ${key2} AND objsubid = 2
+            AND pid = ANY(${`{${pids.join(',')}}`}::int[])`)
+      ).length > 0
+    /**
+     * Hold `lock` in a transaction of its own and start `write`. Reports
+     * whether `write` waited for the lock before it answered, whether it held
+     * the advisory lock `queue` while it waited, and what it answered once the
+     * lock was let go.
+     */
+    const holding = async <T>(
+      lock: ReturnType<typeof sql>,
+      write: () => Promise<T>,
+      queue?: [number, number],
+    ): Promise<{ blocked: boolean; queued: boolean; outcome: T }> => {
+      const { sessions } = payload.db as unknown as PostgresAdapter
+      const holder = (await payload.db.beginTransaction()) as string
+      let answered = false
+      let pending: Promise<PromiseSettledResult<T>> | undefined
+      let waiters: number[] | null = null
+      let queued = false
+      try {
+        await sessions[holder].db.execute(lock)
+        pending = write().then(
+          (value) => ({ status: 'fulfilled', value }) as const,
+          (reason: unknown) => ({ status: 'rejected', reason }) as const,
+        )
+        void pending.then(() => (answered = true))
+        waiters = await someoneWaitsFor(holder, () => answered)
+        if (waiters && queue) queued = await holdsQueue(waiters, ...queue)
+      } finally {
+        await payload.db.rollbackTransaction(holder)
+      }
+      const result = await pending!
+      if (result.status === 'rejected') throw result.reason
+      return { blocked: waiters !== null, queued, outcome: result.value }
     }
     /**
      * Run `other` against the rows `work` holds, once `work` has them, and
@@ -1243,6 +1301,75 @@ describe.skipIf(!connectionString)(
               } as never,
             }),
         )
+      }, 60_000)
+
+      it('a save, a schedule and a delete each keep their place in the post’s queue while they wait for its row', async () => {
+        // A row lock alone is not fair, so a save that keeps coming back could
+        // hold off a delete or a schedule. The queue is an advisory lock, and
+        // it only queues anything while the writer still holds it at the row.
+        const writes: [string, (id: number) => Promise<unknown>][] = [
+          [
+            'save',
+            (id) =>
+              call('PATCH', `/posts/${id}`, 'agent', {
+                title: `${MARKER} queued`,
+              }),
+          ],
+          [
+            'schedule',
+            (id) =>
+              payload.jobs.queue({
+                task: 'schedulePublish',
+                waitUntil: new Date(FUTURE),
+                input: {
+                  type: 'publish',
+                  doc: { relationTo: 'posts', value: id },
+                } as never,
+              }),
+          ],
+          ['delete', (id) => call('DELETE', `/posts/${id}`, 'owner')],
+        ]
+        for (const [name, write] of writes) {
+          const id = await draftPost()
+          const { blocked, queued, outcome } = await holding(
+            sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
+            () => write(id),
+            [490, id],
+          )
+          expect(blocked, name).toBe(true)
+          expect(queued, name).toBe(true)
+          const reply = outcome as Partial<Reply>
+          if (reply.status !== undefined) {
+            expect(reply.status, `${name} ${reply.text}`).toBe(200)
+          }
+        }
+      }, 60_000)
+
+      it('a delete of a post someone else is editing is refused before it waits for the post', async () => {
+        // The edit-lock check reads on a second pooled connection, so a delete
+        // must not be holding the post yet when it runs.
+        const id = await draftPost()
+        const lock = await payload.create({
+          collection: 'payload-locked-documents',
+          data: {
+            document: { relationTo: 'posts', value: id },
+            user: { relationTo: 'users', value: ids.agent },
+          } as never,
+        })
+        try {
+          const { blocked, outcome } = await holding(
+            sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
+            () => call('DELETE', `/posts/${id}`, 'owner'),
+          )
+          expect(blocked).toBe(false)
+          expect(outcome.status, outcome.text).toBe(423)
+          expect(await postRow(id)).toBeDefined()
+        } finally {
+          await payload.delete({
+            collection: 'payload-locked-documents',
+            id: lock.id,
+          })
+        }
       }, 60_000)
 
       it('a schedule whose commit fails says so', async () => {
@@ -2460,6 +2587,20 @@ describe.skipIf(!connectionString)(
           }
         }, 60_000)
 
+        it('and keeps its place in that queue while it waits for the row', async () => {
+          // An advisory lock taken on any connection but the write's own is
+          // released at once and queues nothing, so ask while the write waits.
+          const { id } = await account()
+          const { blocked, queued, outcome } = await holding(
+            sql`SELECT id FROM users WHERE id = ${id} FOR UPDATE`,
+            () => call('POST', '/users/refresh-token', 'raced'),
+            [489, id],
+          )
+          expect(blocked).toBe(true)
+          expect(queued).toBe(true)
+          expect(outcome.status, outcome.text).toBe(200)
+        }, 60_000)
+
         it('and the same account’s parallel requests all finish', async () => {
           const raced = await account()
           const refreshed = await Promise.all(
@@ -2647,13 +2788,30 @@ describe.skipIf(!connectionString)(
         expect(again.status, again.text).toBe(200)
       }, 60_000)
 
+      it('edits the alt text of an upload that a post being saved refers to', async () => {
+        // A post save checks its references with KEY SHARE locks, which the
+        // edit's own lock leaves alone; FOR UPDATE would wait, and deadlock.
+        const id = await uploadPng('agent')
+        const { blocked, outcome } = await holding(
+          sql`SELECT id FROM media WHERE id = ${id} FOR KEY SHARE`,
+          () =>
+            call('PATCH', `/media/${id}`, 'agent', { alt: `${MARKER} shared` }),
+        )
+        expect(blocked).toBe(false)
+        expect(outcome.status, outcome.text).toBe(200)
+      }, 60_000)
+
       it('deletes a draft an agent is saving', async () => {
         const id = await draftPost()
         const { sessions } = payload.db as unknown as PostgresAdapter
         let saving = ''
         const deleted = await race(
           async (transactionID) => {
+            // The locks a save takes, in the order it takes them.
             saving = transactionID
+            await sessions[saving].db.execute(
+              sql`SELECT pg_advisory_xact_lock(490, ${id})`,
+            )
             await sessions[saving].db.execute(
               sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
             )
