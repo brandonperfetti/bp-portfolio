@@ -202,11 +202,13 @@ describe.skipIf(!connectionString)(
     })
 
     it('survives the loss of an idle connection', async () => {
+      const other = await db.pool.connect()
       const client = await db.pool.connect()
       const { rows } = await client.query('select pg_backend_pid() as pid')
       const lost = new Promise((resolve) => client.once('end', resolve))
       client.release()
-      await db.pool.query('select pg_terminate_backend($1)', [rows[0].pid])
+      await other.query('select pg_terminate_backend($1)', [rows[0].pid])
+      other.release()
       // Unhandled, the report of this loss fails the whole run.
       await lost
       await expect(payload.count({ collection: 'users' })).resolves.toBeTruthy()
