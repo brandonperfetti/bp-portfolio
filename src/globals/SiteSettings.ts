@@ -1,7 +1,7 @@
 import type { GlobalConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { authenticated } from '@/access/authenticated'
+import { ownerOnly } from '@/access/roles'
 import { revalidateGlobal } from '@/hooks/revalidateGlobal'
 import { SHARE_TARGET_IDS, SHARE_TARGET_OPTIONS } from '@/lib/share/vocabulary'
 
@@ -19,7 +19,7 @@ export const SiteSettings: GlobalConfig = {
   slug: 'site-settings',
   access: {
     read: anyone,
-    update: authenticated,
+    update: ownerOnly,
   },
   fields: [
     {

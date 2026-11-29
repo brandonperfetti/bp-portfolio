@@ -1,7 +1,7 @@
 import type { GlobalConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { authenticated } from '@/access/authenticated'
+import { ownerOnly } from '@/access/roles'
 import { revalidateGlobal } from '@/hooks/revalidateGlobal'
 
 /** Header + primary navigation (v3 nav ported; Corvus sits after Tech). */
@@ -9,7 +9,7 @@ export const Navigation: GlobalConfig = {
   slug: 'navigation',
   access: {
     read: anyone,
-    update: authenticated,
+    update: ownerOnly,
   },
   fields: [
     {
