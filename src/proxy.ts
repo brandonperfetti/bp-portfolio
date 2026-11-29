@@ -1,9 +1,20 @@
 import { clerkMiddleware } from '@clerk/nextjs/server'
-import { NextResponse, type NextRequest } from 'next/server'
+import {
+  after,
+  NextResponse,
+  type NextFetchEvent,
+  type NextRequest,
+} from 'next/server'
 
 import { isClerkEnabled } from '@/lib/auth/clerkEnabled'
 import { CONSENT_REQUIRED_COOKIE } from '@/lib/consent/cookie'
 import { requiresConsent } from '@/lib/consent/jurisdiction'
+import {
+  markProxyLoaded,
+  takeDeferredSentry,
+} from '@/lib/observability/deferredServerSentry'
+
+markProxyLoaded()
 
 /**
  * Consent-banner geo authority (#83). Vercel exposes edge geo as request
@@ -53,7 +64,16 @@ const middleware = isClerkEnabled()
       return res
     }
 
-export default middleware
+/**
+ * Entry point. On a cold proxy's first request, hands the parked Sentry load
+ * to `after()` so it runs once the response is settled (#498); otherwise it
+ * is the middleware above and nothing more.
+ */
+export default function proxy(req: NextRequest, event: NextFetchEvent) {
+  const loadSentry = takeDeferredSentry()
+  if (loadSentry) after(loadSentry)
+  return middleware(req, event)
+}
 
 export const config = {
   matcher: [

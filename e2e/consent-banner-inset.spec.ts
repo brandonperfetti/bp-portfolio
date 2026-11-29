@@ -85,6 +85,112 @@ test.describe('consent banner reserves space instead of overlaying (#115)', () =
     await composer.click({ trial: true })
   })
 
+  // #492: the reservation used to make the composer reachable only by scrolling
+  // to the end. It sat at the bottom of a full-height frame, so a first-time
+  // phone visitor landed with it behind the notice, and focusing it did not move
+  // it, because the browser counts a covered box as in view.
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 390, height: 667 },
+    { width: 390, height: 568 },
+  ]) {
+    test(`the composer is clear of the notice on landing at ${viewport.width}x${viewport.height}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport)
+      await page.goto(CORVUS, { waitUntil: 'networkidle' })
+      await expect(banner(page)).toBeVisible()
+
+      const composer = page.getByRole('textbox', { name: 'Message Corvus' })
+      const send = page.getByRole('button', { name: 'Send' })
+      await expect(async () => {
+        await expectClearOfBanner(page, composer, 'the composer')
+        await expectClearOfBanner(page, send, 'Send')
+      }).toPass({ timeout: 5_000 })
+      expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+      await composer.focus()
+      await expect(composer).toBeFocused()
+      await expectClearOfBanner(page, composer, 'the focused composer')
+    })
+  }
+
+  test('a long draft keeps Send reachable by scrolling at 390x568', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 568 })
+    await page.goto(CORVUS, { waitUntil: 'networkidle' })
+    await expect(banner(page)).toBeVisible()
+
+    const composer = page.getByRole('textbox', { name: 'Message Corvus' })
+    const send = page.getByRole('button', { name: 'Send' })
+    await composer.fill(Array(8).fill('a pasted line').join('\n'))
+
+    // Start from the unscrolled frame and scroll it as a visitor can, with the
+    // wheel: Playwright's own scroll-into-view also moves a clipping box, which
+    // a visitor cannot.
+    const frame = page.locator('.corvus-surface')
+    await composer.blur()
+    await frame.evaluate((element) => {
+      element.scrollTop = 0
+    })
+    const box = (await frame.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + 8)
+    await page.mouse.wheel(0, 600)
+
+    await expect(async () => {
+      const reachesSend = await send.evaluate((button) => {
+        const rect = button.getBoundingClientRect()
+        const hit = document.elementFromPoint(
+          rect.x + rect.width / 2,
+          rect.bottom - 2,
+        )
+        return hit !== null && button.contains(hit)
+      })
+      expect(
+        reachesSend,
+        'Send must be what a tap on its lower edge hits',
+      ).toBe(true)
+      await expectClearOfBanner(page, send, 'Send')
+    }).toPass({ timeout: 5_000 })
+  })
+
+  test('focusing the composer brings it clear of the notice when the viewport is too short to fit both', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 844, height: 390 })
+    await page.goto(CORVUS, { waitUntil: 'networkidle' })
+    await expect(banner(page)).toBeVisible()
+
+    const composer = page.getByRole('textbox', { name: 'Message Corvus' })
+    await composer.focus()
+    await expect(composer).toBeFocused()
+    await expect(async () => {
+      await expectClearOfBanner(page, composer, 'the focused composer')
+    }).toPass({ timeout: 5_000 })
+  })
+
+  test('the chat takes its full height back after a choice', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(CORVUS, { waitUntil: 'networkidle' })
+    await expect(banner(page)).toBeVisible()
+    const frameHeight = () =>
+      page
+        .locator('.corvus-surface')
+        .evaluate((frame) => Math.round(frame.getBoundingClientRect().height))
+    expect(await frameHeight()).toBeLessThan(844 - 92)
+
+    await banner(page)
+      .getByRole('button', { name: 'Reject non-essential' })
+      .click()
+    await expect(banner(page)).toBeHidden()
+
+    // 100dvh minus the 5.75rem header: what /corvus is without the notice.
+    await expect.poll(frameHeight).toBe(844 - 92)
+  })
+
   test('the reservation survives opening the dialog and is released on choice', async ({
     page,
   }) => {

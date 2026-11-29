@@ -61,6 +61,16 @@ describe('applyConsentInset / releaseConsentInset', () => {
     )
   })
 
+  it('takes the reserved height out of what focus counts as in view (#492)', () => {
+    const { style } = document.documentElement
+    applyConsentInset(96)
+    expect(style.getPropertyValue('scroll-padding-bottom')).toBe(
+      `calc(var(${CONSENT_INSET_PROPERTY}) + 1rem)`,
+    )
+    releaseConsentInset()
+    expect(style.getPropertyValue('scroll-padding-bottom')).toBe('')
+  })
+
   it('clamps a negative measurement instead of shrinking the shell', () => {
     applyConsentInset(-20)
     expect(insetPx()).toBe('0px')

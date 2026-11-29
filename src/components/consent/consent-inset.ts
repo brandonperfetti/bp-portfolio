@@ -21,6 +21,12 @@ import { useEffect } from 'react'
  * an inline style, it is untouched by (and does not touch) the `padding-right`
  * that Radix's `react-remove-scroll` writes while the dialog is open.
  *
+ * Reserving space makes a covered control reachable by scrolling, but does not
+ * scroll to it: the browser treats a box behind the notice as already in view,
+ * so focusing it leaves it covered (#492). `scroll-padding-bottom` takes the
+ * notice out of what the browser counts as view, so focus scrolls the control
+ * clear (WCAG 2.4.11).
+ *
  * The applied value is also published as a custom property so the reservation
  * is inspectable from a spec or the devtools rather than being an anonymous
  * pixel value.
@@ -49,12 +55,17 @@ export function applyConsentInset(
   const px = `${Math.max(0, Math.round(height))}px`
   doc.documentElement.style.setProperty(CONSENT_INSET_PROPERTY, px)
   doc.body.style.setProperty('padding-bottom', `var(${CONSENT_INSET_PROPERTY})`)
+  doc.documentElement.style.setProperty(
+    'scroll-padding-bottom',
+    `calc(var(${CONSENT_INSET_PROPERTY}) + 1rem)`,
+  )
 }
 
 /** Releases the reservation, restoring the shell's own bottom edge. */
 export function releaseConsentInset(doc: Document = document): void {
   doc.documentElement.style.removeProperty(CONSENT_INSET_PROPERTY)
   doc.body.style.removeProperty('padding-bottom')
+  doc.documentElement.style.removeProperty('scroll-padding-bottom')
 }
 
 /**
