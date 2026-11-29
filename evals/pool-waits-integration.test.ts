@@ -255,7 +255,9 @@ describe.skipIf(!connectionString)(
         await import('../src/hooks/corvusAfterCommit')
       const real = await config
       let attempts = 0
-      const onInit = vi.fn()
+      const onInit = vi.fn((instance: typeof payload) =>
+        releaseOnFailedBegin((instance.db as unknown as PostgresAdapter).pool),
+      )
       const options = {
         key: MARKER,
         config: {
@@ -304,15 +306,43 @@ describe.skipIf(!connectionString)(
         } finally {
           await retried.db.rollbackTransaction(req.transactionID)
         }
-        // What makes this the case above: Payload did not call it.
-        expect(onInit).not.toHaveBeenCalled()
+        expect(attempts).toBe(2)
+        // Payload runs `onInit` on this retry as well. One listener: whichever
+        // of the two installs, it happens once.
+        expect(onInit).toHaveBeenCalledTimes(1)
+        expect(pool.listenerCount('error')).toBe(1)
       } finally {
         logged.mockRestore()
         await retried.destroy()
       }
     })
 
-    it('leaves the pool of a migration alone', async () => {
+    it('installs on the first connect, with no onInit, and once per pool', async () => {
+      const { getPayload } = await import('payload')
+      const { default: config } = await import('../src/payload.config')
+      const first = await getPayload({
+        config,
+        disableOnInit: true,
+        key: `${MARKER}-first`,
+      })
+      try {
+        const adapter = first.db as unknown as PostgresAdapter
+        const { commitTransaction, pool } = adapter
+        const { connect } = pool
+        expect(pool.listenerCount('error')).toBe(1)
+        expect(connect).not.toBe(Object.getPrototypeOf(pool).connect)
+
+        await adapter.connect!()
+        expect(adapter.pool).toBe(pool)
+        expect(pool.listenerCount('error')).toBe(1)
+        expect(pool.connect).toBe(connect)
+        expect(adapter.commitTransaction).toBe(commitTransaction)
+      } finally {
+        await first.destroy()
+      }
+    })
+
+    it('stops a migration whose connection is lost', async () => {
       const { getPayload } = await import('payload')
       const { default: config } = await import('../src/payload.config')
       vi.stubEnv('PAYLOAD_MIGRATING', 'true')
@@ -323,6 +353,17 @@ describe.skipIf(!connectionString)(
         // With a listener, a lost connection would not stop the migration.
         expect(pool.listenerCount('error')).toBe(0)
         expect(db.pool.listenerCount('error')).toBe(1)
+        // The connection the adapter opened first, which has a listener of its
+        // own, and a second one: both stop the process.
+        const clients = [await pool.connect(), await pool.connect()]
+        try {
+          for (const client of clients)
+            expect(() => client.emit('error', new Error('lost'))).toThrow(
+              'lost',
+            )
+        } finally {
+          for (const client of clients) client.release()
+        }
       } finally {
         vi.unstubAllEnvs()
         await migrating?.destroy()

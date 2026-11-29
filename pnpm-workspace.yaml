@@ -12,7 +12,7 @@ overrides:
   # comment below). Version-scoped where two majors coexist so a bump can't
   # cross a major boundary and break the consumer.
   'undici@6': '^6.29.1' # @vercel/blob path (prod)
-  # undici@7: exactly payload's own pin (3.93.0 pins exactly 7.30.1), with no
+  # undici@7: exactly payload's own pin (3.94.2 pins exactly 7.30.1), with no
   # range: a caret here would resolve past the pin on a fresh resolve (#342).
   'undici@7': '7.30.1' # payload path (prod)
   nanoid: '^3.3.18'
@@ -46,9 +46,9 @@ overrides:
   hono: '^4.13.16' # @payloadcms/plugin-mcp path (prod)
   # @modelcontextprotocol/sdk (#312, #258): one of the two overrides here
   # that cross an exact pin by Brandon's decision (dompurify, above, is the
-  # other). @payloadcms/plugin-mcp 3.93.0 (as 3.90.2) pins the SDK at
-  # exactly 1.30.0, and mcp-handler 1.1.0 wants exactly 1.26.0; both are
-  # affected by six advisories (GHSA-f897-62hf-6gxq, -6qxp-vccf-f47h,
+  # other). @payloadcms/plugin-mcp 3.94.2 pins the SDK at exactly
+  # 1.32.0, and mcp-handler 1.1.0 wants exactly 1.26.0, which is affected
+  # by six advisories (GHSA-f897-62hf-6gxq, -6qxp-vccf-f47h,
   # -46jr-4wx8-v453, -rvq5-wwqv-78pq, -6prh-2h8m-c8cw, -22jm-h49p-29qw),
   # fixed in 1.32.0. Brandon decided it on 2026-11-14; its row is in
   # docs/SECURITY.md § Dependency advisories. 1.32.2 is
