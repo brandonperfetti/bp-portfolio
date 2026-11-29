@@ -17,7 +17,7 @@ import {
  * can pass a request with its own, whatever `payloadAPI` that request carries,
  * so the entry point decides: the Local API always passes `overrideAccess`,
  * and the REST and GraphQL handlers never do
- * (Payload 3.93.0: `auth/operations/local/forgotPassword.js` beside
+ * (Payload 3.94.2: `auth/operations/local/forgotPassword.js` beside
  * `auth/endpoints/forgotPassword.js` and the GraphQL resolver).
  * A transaction that has already written is left alone as well. Code that
  * calls `forgotPasswordOperation` itself, inside a transaction of its own, is
