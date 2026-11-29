@@ -339,16 +339,19 @@ describe.skipIf(!connectionString)(
           'select pg_backend_pid() as pid',
         )
         expect(held()).toBe(before + 1)
-        await db.pool.query('select pg_terminate_backend($1)', [rows[0].pid])
         // Without the guard, losing it here is an uncaught exception. The
         // line matters for a commit, which the adapter then reports as done.
         const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-        await lost
-        expect(logged).toHaveBeenCalledWith(
-          expect.stringContaining('lost a database connection'),
-          expect.any(String),
-        )
-        logged.mockRestore()
+        try {
+          await db.pool.query('select pg_terminate_backend($1)', [rows[0].pid])
+          await lost
+          expect(logged).toHaveBeenCalledWith(
+            expect.stringContaining('lost a database connection'),
+            expect.any(String),
+          )
+        } finally {
+          logged.mockRestore()
+        }
         await db[end](id)
         expect(db.sessions[id]).toBeUndefined()
         await vi.waitFor(() => expect(held()).toBe(before))
