@@ -8,7 +8,7 @@ import { SENTRY_SESSION_ID_STORAGE_KEY } from '@/lib/observability/sessionId'
  * subject is this repo's wiring, not the SDK.
  */
 
-const init = vi.fn<(options: Record<string, unknown>) => void>()
+const init = vi.fn<(options: Record<string, unknown>) => unknown>()
 const setUser = vi.fn<(user: unknown) => void>()
 
 vi.mock('@sentry/nextjs', () => ({
@@ -224,5 +224,145 @@ describe('instrumentation-client: email redaction (#480)', () => {
       message: 'react@18.3.1 reported [email]',
       attributes: { 'sentry.message.parameter.0': '[email]', attempt: 2 },
     })
+  })
+  it('redacts the fields of an error the SDK fills itself, frames and numbers intact', async () => {
+    stubProduction()
+    stubUserAgent('Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/140')
+    await import('./instrumentation-client')
+
+    const options = init.mock
+      .calls[0]![0] as import('@sentry/nextjs').BrowserOptions
+    const email = 'example+test@example.com'
+    const page = 'app:///now?email=example+test%40example.com'
+    const redactedPage = 'app:///now?email=[email]'
+    const chunk = 'app:///_next/static/chunks/react@18.3.1/index.js'
+
+    expect(
+      options.beforeSend!(
+        {
+          type: undefined,
+          // An unhandled rejection of a plain object lands in `extra`.
+          extra: {
+            __serialized__: {
+              recipient: email,
+              attempt: 2,
+              nested: { inner: { to: email, deep: '[Object]' } },
+            },
+            arguments: [email, 3],
+          },
+          exception: {
+            values: [
+              {
+                type: email,
+                value: 'boom',
+                mechanism: {
+                  type: 'auto.browser.browserapierrors.setTimeout',
+                  handled: false,
+                  data: { handler: email },
+                },
+                stacktrace: {
+                  frames_omitted: [1, 2],
+                  frames: [
+                    {
+                      filename: page,
+                      abs_path: page,
+                      function: '?',
+                      in_app: true,
+                      lineno: 3,
+                      colno: 4,
+                    },
+                    {
+                      filename: chunk,
+                      function: email,
+                      lineno: 1,
+                      colno: 20,
+                    },
+                  ],
+                },
+              },
+              { type: 'Error', value: 'no stack' },
+            ],
+          },
+          debug_meta: {
+            images: [
+              { type: 'sourcemap', code_file: page, debug_id: 'debug-id' },
+            ],
+          },
+        },
+        {},
+      ),
+    ).toEqual({
+      type: undefined,
+      extra: {
+        __serialized__: {
+          recipient: '[email]',
+          attempt: 2,
+          nested: { inner: { to: '[email]', deep: '[Object]' } },
+        },
+        arguments: ['[email]', 3],
+      },
+      exception: {
+        values: [
+          {
+            type: '[email]',
+            value: 'boom',
+            mechanism: {
+              type: 'auto.browser.browserapierrors.setTimeout',
+              handled: false,
+              data: { handler: '[email]' },
+            },
+            stacktrace: {
+              frames_omitted: [1, 2],
+              frames: [
+                {
+                  filename: redactedPage,
+                  abs_path: redactedPage,
+                  function: '?',
+                  in_app: true,
+                  lineno: 3,
+                  colno: 4,
+                },
+                {
+                  filename: chunk,
+                  function: '[email]',
+                  lineno: 1,
+                  colno: 20,
+                },
+              ],
+            },
+          },
+          { type: 'Error', value: 'no stack' },
+        ],
+      },
+      debug_meta: {
+        images: [
+          { type: 'sourcemap', code_file: redactedPage, debug_id: 'debug-id' },
+        ],
+      },
+    })
+  })
+
+  it('redacts the transaction name in the trace header of a standalone span', async () => {
+    const on =
+      vi.fn<(hook: string, callback: (value: unknown) => void) => void>()
+    init.mockReturnValueOnce({ on })
+    stubProduction()
+    stubUserAgent('Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/140')
+    await import('./instrumentation-client')
+
+    const createDsc = on.mock.calls.find(([hook]) => hook === 'createDsc')![1]
+    const named = {
+      transaction: 'button[title="example+test@example.com"]',
+      trace_id: 'trace',
+    }
+    createDsc(named)
+    expect(named).toEqual({
+      transaction: 'button[title="[email]"]',
+      trace_id: 'trace',
+    })
+
+    const unnamed = { trace_id: 'trace' }
+    createDsc(unnamed)
+    expect(unnamed).toEqual({ trace_id: 'trace' })
   })
 })
