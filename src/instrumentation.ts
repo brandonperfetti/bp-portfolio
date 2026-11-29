@@ -1,4 +1,6 @@
-import * as Sentry from '@sentry/nextjs'
+import type { Instrumentation } from 'next'
+
+import { deferSentryForProxy } from '@/lib/observability/deferredServerSentry'
 
 /**
  * Next.js App Router instrumentation hook.
@@ -13,7 +15,8 @@ import * as Sentry from '@sentry/nextjs'
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    await import('./sentry.server.config')
+    const loadSentry = () => import('./sentry.server.config')
+    if (!deferSentryForProxy(loadSentry)) await loadSentry()
   }
 
   if (process.env.NEXT_RUNTIME === 'edge') {
@@ -26,4 +29,9 @@ export async function register() {
  * (`src/proxy.ts`). Delegates to the Sentry SDK, which itself no-ops when
  * `Sentry.init` was never called (no DSN).
  */
-export const onRequestError = Sentry.captureRequestError
+export const onRequestError: Instrumentation.onRequestError = async (
+  ...args
+) => {
+  const { captureRequestError } = await import('@sentry/nextjs')
+  captureRequestError(...args)
+}
