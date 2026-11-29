@@ -27,8 +27,9 @@ import type { User } from '@/payload-types'
  * bulk `where` request match only the manageable rows. Payload's own writes
  * to the row (login attempts, sessions, logout, refresh, forgot and reset
  * password) go through `payload.db.updateOne` or the Local API's default
- * `overrideAccess: true`, so this does not reach them;
- * `refuseNonOwnerPasswordReset` covers the one that matters.
+ * `overrideAccess: true`, so this does not reach them:
+ * `refuseNonOwnerPasswordReset` covers the one that matters, and
+ * `guardAccounts` keeps the rest from undoing a change made meanwhile.
  */
 export const manageAccounts: Access<User> = ({ req: { user } }) => {
   if (!user || !isOwner(user)) return false

@@ -5,8 +5,8 @@ import { isOwner, ownerOnly, ownerOnlyField } from '@/access/roles'
 import { changeOthersRole, manageAccounts } from './access'
 import {
   defaultRole,
-  keepStoredRole,
   refuseNonOwnerPasswordReset,
+  rememberUpdatedAccount,
 } from './hooks/roles'
 
 /**
@@ -67,7 +67,7 @@ export const Users: CollectionConfig = {
     },
   ],
   hooks: {
-    beforeChange: [defaultRole, keepStoredRole],
+    beforeChange: [defaultRole, rememberUpdatedAccount],
     beforeOperation: [refuseNonOwnerPasswordReset],
   },
   timestamps: true,

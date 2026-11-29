@@ -135,9 +135,10 @@ Rules that surprise:
 then create an MCP key and pick that account as its user. Use a mailbox the
 owner controls. Delete its keys before deleting the account. Giving an agent
 account the Owner role gives its existing keys the whole CMS: revoke them first.
-To cut an agent off, delete its keys and then the account. Emptying the role is
-not enough on its own: Payload writes the whole account row back on a sign-in,
-so one that was in progress can restore the old role.
+To cut an agent off, delete its keys and then the account. An owner's delete,
+role change or password change wins over a sign-in, refresh or save already
+running, which gets a `409` (`src/access/guardAccounts.ts`). A form opened
+before the change is a new save: reload an account before you save it.
 
 **What the role does not cover:**
 
