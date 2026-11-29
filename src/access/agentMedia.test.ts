@@ -119,6 +119,24 @@ describe('refuseAgentFileWrites (#489)', () => {
     expect(() => run('update', {})).not.toThrow()
   })
 
+  it('lets the Blob adapter write back what it stored, and nothing like it', () => {
+    const data = { filename: 'stored.png', alt: 'x' }
+    const context = { skipCloudStorage: true }
+    const png = file('a.png', 'image/png', SIGNATURES[0][2])
+    const writeBack = { data, overrideAccess: true }
+    expect(() => run('update', { context }, writeBack)).not.toThrow()
+    for (const [req, args] of [
+      [{ context }, { data }],
+      [{ context }, { data, overrideAccess: false }],
+      [{ context: {} }, writeBack],
+    ]) {
+      expect(() => run('update', req, args)).toThrow(AGENT_MEDIA_ERRORS.edit)
+    }
+    expect(() => run('update', { context, file: png }, writeBack)).toThrow(
+      AGENT_MEDIA_ERRORS.replace,
+    )
+  })
+
   it('does not concern anyone else', () => {
     expect(() => run('create', { user: owner })).not.toThrow()
     expect(() => run('delete', { user: null })).not.toThrow()

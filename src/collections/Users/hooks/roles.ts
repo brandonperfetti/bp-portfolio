@@ -35,6 +35,23 @@ export const defaultRole: CollectionBeforeChangeHook = async ({
 }
 
 /**
+ * Keep an update that does not change the role from writing it at all.
+ *
+ * @remarks Payload fills an omitted field from the row as it read it, so an
+ * owner's password change would otherwise put back the role another owner had
+ * changed in between.
+ */
+export const keepStoredRole: CollectionBeforeChangeHook = ({
+  data,
+  operation,
+  originalDoc,
+}) => {
+  if (operation !== 'update' || data.role !== originalDoc?.role) return data
+  const { role: _role, ...rest } = data
+  return rest
+}
+
+/**
  * Refuse a token password reset for an account that is not an owner.
  *
  * @remarks `forgot-password` and `reset-password` are public endpoints that
