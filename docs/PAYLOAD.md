@@ -16,7 +16,9 @@ Payload is the single source of truth for site content. Admin at `/admin`
   content), Meta (relatedPosts, categories, tags), SEO (plugin-seo fields).
   `access` group carries the gating model (`visibility`, dormant
   `requiredPlan`/`requiredFeature`). Hooks: `publishedAt` autofill,
-  `populateAuthors`, `revalidatePost`.
+  `populateAuthors`, `revalidatePost`, and `enforceNeverPublished`, which
+  keeps the hidden `everPublished` marker and holds agent accounts to posts
+  without it (#489).
   **Editor features must keep every node type the Notion migration emitted
   registered** — lists (ordered/unordered/check), blockquote, upload — plus
   blocks Banner/Code/MediaBlock. Removing one crashes every migrated article
@@ -54,7 +56,8 @@ Payload is the single source of truth for site content. Admin at `/admin`
   retired: there is no hero-slot gallery extraction and no exclusion.
 - **Projects**, **TechStack** (name/category/proficiency/logo/url/githubRepo),
   **Uses** (category-grouped tools), **Categories**, **Tags**, **Media**
-  (Blob-backed), **Users** (admin operators).
+  (Blob-backed), **Users** (CMS accounts, with a `role`: `owner` or `agent`,
+  #489; `docs/CONTENT_WORKFLOW.md` § Agent accounts).
 - **`corvusChat`** (#217 phase 1, `[2026-09-11]`) puts the Corvus assistant on
   any page — including inside a `container` → `column`, which is the placement
   it was built for. Three fields: `variant` (`compact` 24rem / `sidebar` 32rem /
@@ -653,6 +656,9 @@ capture-time spelling there would answer a permanent redirect to a dead URL.
 - `plugin-search` — synced search index over posts feeding `/api/search`.
 - `plugin-mcp` — Payload MCP endpoint at `/api/mcp` (API-key auth) so agents
   can operate the CMS. Collections opt in with `{ enabled: true }` objects.
+  Its key collection, `payload-mcp-api-keys`, is overridden by
+  `ownerManagedApiKeys` (ours, `src/plugins/mcpApiKeys.ts`): owners issue and revoke keys, for themselves
+  and for agent accounts (#489).
 - `bufferMcpResponses` (ours, `src/plugins/bufferMcpResponses.ts`) — runs
   last and wraps `plugin-mcp`'s `POST /mcp` endpoint so a tool call's hook
   purges reach Next (#274); see **Operating via MCP** below.
@@ -677,6 +683,13 @@ since 3.91 (#342 took 3.93.0) `select` is an object (`{"title": true}`), not a
 JSON string, on find, create and update; find also takes `populate`, `joins`,
 `trash` and `pagination`; and the auth tool's `headers` is an object
 [source: plugin-mcp 3.93.0 `dist/mcp/tools/`].
+
+**A key acts as its linked account** (#489): an owner's key can do everything
+its tool checkboxes allow. An agent account's key writes only drafts of posts
+that were never published, and the alt text of that account's own uploads, so
+the publish recipes below need an owner's key. A refusal comes
+back as the tool's error text, with the reason
+(`docs/CONTENT_WORKFLOW.md` § Agent accounts).
 
 **MCP writes purge what `/admin` writes purge**
 ([#274](https://github.com/brandonperfetti/bp-portfolio/issues/274)).
@@ -814,9 +827,10 @@ with a measured reason.
 - Safe backfills: `year` (Projects) and `proficiency` (TechStack) are null
   across the board today — targeted single-field updates.
 
-**Key posture (review m8).** An MCP API key is an admin-equivalent
-secret: `find` reads run as the key's principal (drafts and gated bodies
-included) and write ops mutate live content. How keys are scoped, stored
+**Key posture (review m8).** An MCP API key has the power of its
+linked account (#489). An owner's is an admin-equivalent secret: `find` reads
+include drafts and gated bodies, and write ops mutate live content. An agent
+account's still reads those. How keys are scoped, stored
 and rotated: `docs/SECURITY.md` § Secret handling. Schema consequence:
 adding a collection to the plugin config adds permission COLUMNS — a schema
 change requiring `migrate:create`, and new permissions default to unchecked.
