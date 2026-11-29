@@ -444,6 +444,11 @@ describe.skipIf(!connectionString)(
           overrideAccess: true,
         })
       }
+      // A failed run can leave versions without a post, whose slugs a later
+      // run would find taken.
+      await db().execute(
+        sql`DELETE FROM _posts_v WHERE parent_id IS NULL AND version_slug LIKE ${like}`,
+      )
       await payload.delete({
         collection: 'media',
         where: { or: [{ alt: { like: MARKER } }, { id: { in: uploads } }] },
