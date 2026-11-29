@@ -16,9 +16,9 @@ middleware geo decision gate the one that needs consent.
 
 ## The desktop p75 is not a reader target (2026-11-28)
 
-Most of the desktop events behind the Speed Insights p75 look automated. #490
-rebuilt 197 five-minute TTFB cells (a cell can hold more than one event) from
-2026-11-21 to 28 and matched them to requests by country, path, OS and time, not
+Most of the desktop TTFB cells behind #490's check of the Speed Insights p75
+look automated. #490 rebuilt 197 five-minute cells (a cell can hold more than
+one event) from 2026-11-21 to 28 and matched them to requests by country, path, OS and time, not
 by a shared id. By that inferred attribution, 139 (71%) are classified as likely
 automated, 17 matched the studio's internet provider and 41 are undetermined.
 There was no reliable sample of outside readers, so this does not show that
