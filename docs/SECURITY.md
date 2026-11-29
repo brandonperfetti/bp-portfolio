@@ -253,7 +253,8 @@ stay where they are:
   token password reset for an agent. `src/access/guardAccounts.ts` refuses a
   write of an account row that changed or went away since the request read it:
   Payload's login, refresh and logout write the whole row back, and would bring
-  a deleted account back. **A new write path that goes around
+  a deleted account back. Its writers queue for an advisory lock, so an account's
+  own requests cannot hold off its deletion. **A new write path that goes around
   Payload's operations (`payload.db`, SQL) goes around all of these.**
 - **Clerk identity never grants CMS access.** Payload Users are the only
   principals for `/admin`, REST, GraphQL and `/api/mcp`; Clerk guards none

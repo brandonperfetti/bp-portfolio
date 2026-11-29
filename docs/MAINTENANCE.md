@@ -388,7 +388,8 @@ an instant rollback, a promotion or a revert to a build from before it:
 
 1. Delete the MCP keys of every account that is not an owner, then those
    accounts (an owner, in `/admin`). That includes accounts with an empty role,
-   which an earlier rollback can have left.
+   which an earlier rollback can have left. Reload the Users and API Keys lists
+   and check that only owners are left before step 2.
 2. Roll back. The migration does not need reversing: its columns are nullable
    or defaulted and the older code ignores them.
 

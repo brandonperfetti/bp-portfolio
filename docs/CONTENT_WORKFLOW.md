@@ -137,8 +137,10 @@ owner controls. Delete its keys before deleting the account. Giving an agent
 account the Owner role gives its existing keys the whole CMS: revoke them first.
 To cut an agent off, delete its keys and then the account. An owner's delete,
 role change or password change wins over a sign-in, refresh or save already
-running, which gets a `409` (`src/access/guardAccounts.ts`). A form opened
-before the change is a new save: reload an account before you save it.
+running, which gets a `409` (an error in GraphQL's `200`, a `400` in an update by
+`where`; `src/access/guardAccounts.ts`). Logging an account out does not win:
+change its password. A form opened before the change is a new save: reload an
+account before you save it.
 
 **What the role does not cover:**
 
@@ -162,8 +164,8 @@ before the change is a new save: reload an account before you save it.
   back past account roles).
 - **Alt text of an agent's own upload** stays editable after a post that uses
   it is published, also when an owner has replaced the file since. The image
-  itself does not. To take that away, the owner uploads their own copy and
-  attaches that.
+  itself does not: an alt-text edit that a replacement overtakes gets a `409`.
+  To take that away, the owner uploads their own copy and attaches that.
 - **A draft can hold a slug or path** an owner wants; the owner renames or
   deletes it.
 - **Draft preview shows every draft on the site**, pages included, although
