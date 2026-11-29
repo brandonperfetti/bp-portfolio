@@ -93,6 +93,7 @@ describe.skipIf(!connectionString)(
           email: `${MARKER}@example.test`,
           name: MARKER,
           password: randomUUID(),
+          role: 'owner',
         },
       })
       await payload.create({
