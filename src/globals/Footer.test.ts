@@ -7,7 +7,7 @@ const { revalidateTag, revalidatePath } = vi.hoisted(() => ({
 vi.mock('next/cache', () => ({ revalidateTag, revalidatePath }))
 
 import { anyone } from '@/access/anyone'
-import { authenticated } from '@/access/authenticated'
+import { ownerOnly } from '@/access/roles'
 import { Footer } from '@/globals/Footer'
 import { CMS_TAGS } from '@/lib/cms/cache'
 
@@ -46,7 +46,7 @@ describe('Footer global', () => {
 
   it('stays readable by anyone and writable only when signed in', () => {
     expect(Footer.access?.read).toBe(anyone)
-    expect(Footer.access?.update).toBe(authenticated)
+    expect(Footer.access?.update).toBe(ownerOnly)
   })
 
   it('keeps the links field shape the reader maps (no schema change in #363)', () => {

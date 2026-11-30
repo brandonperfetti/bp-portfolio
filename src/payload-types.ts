@@ -478,6 +478,7 @@ export interface Post {
    * Computed from the parent page and this article’s slug. Empty for an unplaced article, which is served at /articles.
    */
   path?: string | null;
+  everPublished?: boolean | null;
   /**
    * slugLock true means this slug is not hand-edited. Before first publish the admin form fills it from the title; an API or MCP write that omits slug keeps the stored one. Once published it freezes. Freezing applies to Posts and Pages, whose slugs are public URLs. To rename a published one, send slugLock false with the new slug in the same write — the old path then redirects automatically.
    */
@@ -494,6 +495,7 @@ export interface Post {
 export interface Media {
   id: number;
   alt: string;
+  uploadedBy?: number | null;
   prefix?: string | null;
   _objectKey?: string | null;
   updatedAt: string;
@@ -1535,6 +1537,10 @@ export interface Use {
 export interface User {
   id: number;
   name?: string | null;
+  /**
+   * Owner: the whole CMS. Agent: drafts and its own uploads only, never publishing, and no admin panel. Empty means no access.
+   */
+  role?: ('owner' | 'agent') | null;
   updatedAt: string;
   createdAt: string;
   email: string;
@@ -2648,6 +2654,7 @@ export interface PostsSelect<T extends boolean = true> {
       };
   parent?: T;
   path?: T;
+  everPublished?: T;
   slug?: T;
   slugLock?: T;
   updatedAt?: T;
@@ -2734,6 +2741,7 @@ export interface TagsSelect<T extends boolean = true> {
  */
 export interface MediaSelect<T extends boolean = true> {
   alt?: T;
+  uploadedBy?: T;
   prefix?: T;
   _objectKey?: T;
   updatedAt?: T;
@@ -2754,6 +2762,7 @@ export interface MediaSelect<T extends boolean = true> {
  */
 export interface UsersSelect<T extends boolean = true> {
   name?: T;
+  role?: T;
   updatedAt?: T;
   createdAt?: T;
   email?: T;

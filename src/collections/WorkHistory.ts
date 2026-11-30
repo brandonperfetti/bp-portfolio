@@ -1,7 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { authenticated } from '@/access/authenticated'
+import { ownerOnly } from '@/access/roles'
 import { slugField } from '@/fields/slug'
 import {
   revalidateCollectionTag,
@@ -49,10 +49,10 @@ import {
 export const WorkHistory: CollectionConfig = {
   slug: 'work-history',
   access: {
-    create: authenticated,
-    delete: authenticated,
+    create: ownerOnly,
+    delete: ownerOnly,
     read: anyone,
-    update: authenticated,
+    update: ownerOnly,
   },
   admin: {
     defaultColumns: ['company', 'title', 'startDate', 'current'],

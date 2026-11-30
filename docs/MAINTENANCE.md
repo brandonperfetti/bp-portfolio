@@ -24,6 +24,14 @@
 
     After the deploy, re-create each one in the admin (the document's
     schedule menu); no migration is involved.
+
+  - **The agent role (#489) relies on Payload internals**: `payload.db.create`
+    is how `jobs.queue` inserts a job (`src/access/guardScheduling.ts`),
+    `db.sessions` holds a request's transaction
+    (`src/collections/Posts/hooks/neverPublished.ts`), and the built config's
+    access functions are the ones Payload calls
+    (`src/access/enforceRoleAccess.ts`). Run
+    `pnpm exec vitest run --root evals agent-role` on the new version.
 - **Next/React upgrades**: majors are deliberate events; check Payload's
   supported Next range first (Payload pins minimums).
 - **Node version policy (#69, #342)**: `engines` is
@@ -372,6 +380,24 @@ counts. Then: `pnpm migrate` (expect nothing to run) and `pnpm dev`.
   are pinned by `scripts/dev-db-restore.test.ts` (stubbed PATH, no network, no
   Docker); the real download/decrypt/restore is not covered by any test and is
   verified by running the command above.
+
+## Rolling back past account roles (#489)
+
+Code from before the role gives every Users account the whole CMS. So before
+an instant rollback, a promotion or a revert to a build from before it:
+
+1. Delete the MCP keys of every account that is not an owner, then those
+   accounts (an owner, in `/admin`). That includes accounts with an empty role,
+   which an earlier rollback can have left. Reload the Users and API Keys lists
+   and check that only owners are left before step 2.
+2. Roll back. The migration does not need reversing: its columns are nullable
+   or defaulted and the older code ignores them.
+
+`migrate:down` refuses to run while an account that is not an owner exists, for
+the same reason. Going forward again, nothing is lost: owners keep their role,
+and an account the older code created has none and so no access until an owner
+sets one. A post it published is still recognised as published; what it
+uploaded belongs to no agent.
 
 ## Watchpoints
 

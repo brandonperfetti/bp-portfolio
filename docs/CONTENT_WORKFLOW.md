@@ -55,7 +55,7 @@
 
 Admin Live Preview / Preview buttons hit `/next/preview?path=…` and render
 draft content; `/next/exit-preview` clears. The route turns draft mode on only
-for a signed-in Payload user (the admin's session cookie), and only for a path
+for a signed-in owner or agent account (its session, #489), and only for a path
 on this site. The URL carries no secret: it used to carry `PREVIEW_SECRET`,
 which put it in request logs and browser history (#275).
 
@@ -86,6 +86,94 @@ each write — see
 See `docs/PAYLOAD.md` → **Operating via MCP** for the invariants agents
 must respect (Lexical node set, locked slugs, live writes, home
 `photoStrip`) and the bulk-edit recipes.
+
+## Agent accounts (drafts only)
+
+A CMS account has a `role` (#489). An **owner** has the whole CMS, as every
+account did before. An **agent** writes drafts and uploads images, and cannot
+make anything public. An account with no role has no access at all.
+
+**An MCP key acts as the account it is linked to**, with that account's role at
+the moment of the call. A key linked to an owner publishes. So a key handed to
+an agent must be linked to an agent account: the key's own tool checkboxes
+narrow what it can call, and are not a substitute for the role.
+
+| An agent account               | Can                                                                                                                  | Cannot                                                                                                                                                                                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Posts                          | read all, drafts and gated bodies included; create a draft; edit a post that has never been published, one at a time | publish, unpublish, schedule, set `publishedAt`, delete, duplicate, read or restore a version, edit a post that is or ever was public, update by `where`, use a slug another post has, refer to an account or key |
+| Media                          | upload JPEG, PNG, WebP, AVIF or GIF; edit the alt text of its own uploads                                            | upload SVG or PDF, replace or re-crop a file, change anything else on a row, edit anyone else's upload, delete                                                                                                    |
+| Pages, taxonomy, globals, rest | read what a visitor reads                                                                                            | write anything, read a page draft or version by API                                                                                                                                                               |
+| Accounts and keys              | sign in and refresh its own session                                                                                  | read any account, its own included, change its own role, email or password, reset it by email, create, read or change a key                                                                                       |
+| `/admin`, jobs, search reindex | nothing                                                                                                              | enter, schedule, run                                                                                                                                                                                              |
+| Draft preview                  | open `/next/preview?path=/articles/<slug>` signed in (a login token or cookie; an MCP key cannot)                    |                                                                                                                                                                                                                   |
+
+Rules that surprise:
+
+- **"Never published" is for ever.** A hidden marker, `everPublished`, is set by
+  the first publish and survives an unpublish. A draft somebody put a publish
+  date on is closed to agents too, and so is one with a pending scheduled
+  publish, until the owner cancels it: the job publishes whatever the draft
+  says when it runs.
+- **`draft: false` does not publish.** `updatePosts` defaults to it. An agent's
+  write must end as a draft, whichever flags it used.
+- **An agent's save is always a complete, valid post.** `draft` and `autosave`
+  are ignored for it, so a post without a title or content is a `400`, not a
+  half-saved draft.
+- **Scheduling does not capture the text on the owner's screen.** `/admin`
+  sends only the post's id, and the job publishes whatever is stored when it
+  runs. Once it is scheduled, agents cannot edit the post; what an agent saved
+  before that goes out, seen or not. A bulk publish in the list and a publish
+  over MCP also use what is stored. Reload an agent's draft and read it before
+  any of these. The Publish button in an open post sends what is on screen.
+- **The MCP cannot upload a file**, for an agent as for anyone (§4). An agent
+  uploads over REST: log in (`POST /api/users/login`), then
+  `POST /api/media` as multipart with `file` and `_payload`, and attach the id
+  with `updatePosts`. The stored file name gets a random suffix, so an upload
+  never lands on an existing file.
+
+**Setting one up** (an owner, in `/admin`): create the user with role _Agent_,
+then create an MCP key and pick that account as its user. Use a mailbox the
+owner controls. Delete its keys before deleting the account. Giving an agent
+account the Owner role gives its existing keys the whole CMS: revoke them first.
+To cut an agent off, delete its keys and then the account. An owner's delete,
+role change or password change wins over a sign-in, refresh or save already
+running, which gets a `409` (an error in GraphQL's `200`, a `400` in an update by
+`where`; `src/access/guardAccounts.ts`). Logging an account out does not win:
+change its password. A form opened before the change is a new save: reload an
+account before you save it.
+
+**What the role does not cover:**
+
+- **`POST /api/media/ingest`** authenticates with the shared
+  `CMS_REVALIDATE_SECRET`, not an account, so whoever holds that secret can
+  create Media whatever their role. Narrowing it is
+  [#241](https://github.com/brandonperfetti/bp-portfolio/issues/241). Do not
+  give an agent on a drafts-only key that secret.
+- **Deployments built before the role** run the old rules on the same
+  database, where any account can do everything: an old production deployment,
+  a Preview of an older branch, or an alias still pinned to one. Vercel
+  Authentication covers generated URLs; it does not cover every alias.
+  **Gate: create no agent account or key in production until** every address
+  that reaches production without Vercel Authentication runs a build with the
+  role (list every alias and domain of the Vercel project, compare each one's
+  deployment with the current one, and request it signed out; remove or repoint
+  the rest; check again each time), and the agent holds no
+  `VERCEL_AUTOMATION_BYPASS_SECRET`. The same for staging and its Previews.
+  **Before rolling back or promoting a build from before the role, remove every
+  account that is not an owner, and its keys** (`docs/MAINTENANCE.md` § Rolling
+  back past account roles).
+- **Alt text of an agent's own upload** stays editable after a post that uses
+  it is published, also when an owner has replaced the file since. The image
+  itself does not: an alt-text edit that a replacement overtakes gets a `409`.
+  To take that away, the owner uploads their own copy and attaches that.
+- **A draft can hold a slug or path** an owner wants; the owner renames or
+  deletes it.
+- **Draft preview shows every draft on the site**, pages included, although
+  the API refuses an agent a page draft: draft mode is one cookie for the site.
+
+`evals/agent-role-integration.test.ts` pins all of it over REST, GraphQL and
+MCP, and `evals/agent-upload-blob-integration.test.ts` the upload with the Blob
+adapter on. How it is enforced: `docs/SECURITY.md` § Payload access control.
 
 ## The Content Run (agent SOP)
 
@@ -130,6 +218,8 @@ staging.
   keeps the value it was built with). Skip either later step and the route
   answers the script with its JSON 401 — the same response whichever side
   is stale; skip both and the pair stays matched only until the next deploy.
+  **Never give it to an agent that works on a drafts-only account** (see
+  [Agent accounts](#agent-accounts-drafts-only)).
 - `VERCEL_AUTOMATION_BYPASS_SECRET` (script-only, `.env.local`) — sent as
   the `x-vercel-protection-bypass` header. Vercel Authentication on this
   project is `prod_deployment_urls_and_all_previews` [measured
@@ -316,7 +406,8 @@ Cloudinary = archive of the original + the 16:9 derivation; Blob = serving copy.
    categories/tags.
 2. Publish now (`_status: "published"`) or schedule (future
    `publishedAt` — scheduled publish is native; no hidden-until-date
-   conventions needed).
+   conventions needed). An agent account can do neither (#489): it stops
+   here and asks the owner.
 3. **No hand purge needed** on a deployment that carries the
    [#274](https://github.com/brandonperfetti/bp-portfolio/issues/274) fix:
    the publish write purges like `/admin` does. On a deployment built

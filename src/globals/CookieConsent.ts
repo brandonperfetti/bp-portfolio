@@ -1,7 +1,7 @@
 import type { GlobalConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { authenticated } from '@/access/authenticated'
+import { ownerOnly } from '@/access/roles'
 import { DEFAULT_CONSENT_CONFIG } from '@/components/consent/consent-content'
 import { revalidateGlobal } from '@/hooks/revalidateGlobal'
 
@@ -36,7 +36,7 @@ export const CookieConsent: GlobalConfig = {
   slug: 'cookie-consent',
   access: {
     read: anyone,
-    update: authenticated,
+    update: ownerOnly,
   },
   admin: {
     description:

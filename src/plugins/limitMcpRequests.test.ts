@@ -330,7 +330,7 @@ const expectRefusal = async (response: Response, status = 413) => {
 describe('the limits', () => {
   it('are the documented values', () => {
     expect(MAX_MCP_BODY_BYTES).toBe(2 * 1024 * 1024)
-    expect(MAX_MCP_BATCH_MESSAGES).toBe(100)
+    expect(MAX_MCP_BATCH_MESSAGES).toBe(1)
     expect(MAX_MCP_JSON_ELEMENTS).toBe(200_000)
     expect(MAX_MCP_JSON_DEPTH).toBe(128)
     expect(Object.isFrozen(DEFAULT_MCP_REQUEST_LIMITS)).toBe(true)

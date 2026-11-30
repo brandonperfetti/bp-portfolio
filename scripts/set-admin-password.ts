@@ -30,7 +30,7 @@ const { docs } = await payload.find({
 if (!docs[0]) {
   const created = await payload.create({
     collection: 'users',
-    data: { email, password, name: email.split('@')[0] },
+    data: { email, password, name: email.split('@')[0], role: 'owner' },
   })
   console.log(`[reset] no user found — created admin ${created.email}`)
 } else {

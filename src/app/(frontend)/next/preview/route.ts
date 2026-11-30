@@ -7,6 +7,8 @@ import { NextRequest } from 'next/server'
 
 import configPromise from '@payload-config'
 
+import { isAgent, isOwner } from '@/access/roles'
+
 /** The one query parameter `/next/preview` reads. */
 export type PreviewSearchParams = {
   path: string
@@ -39,7 +41,7 @@ export function isSameOriginPath(path: string): boolean {
 }
 
 /**
- * Turn on Next draft mode for a signed-in Payload user and send them to the
+ * Turn on Next draft mode for a signed-in CMS account and send it to the
  * page they asked to preview.
  *
  * @remarks **Authenticated by the admin's Payload session, not a URL secret
@@ -49,7 +51,9 @@ export function isSameOriginPath(path: string): boolean {
  * and Preview button are same-origin requests that already carry the
  * `payload-token` cookie, and this route already required a Payload user, so
  * the secret added nothing the session does not prove. Now the session is
- * the whole check: no user, no draft mode.
+ * the whole check: no owner or agent account, no draft mode (#489; an account
+ * with no role is neither). Draft mode shows every draft on the site, pages included, so an agent sees those here
+ * although the API does not give it unpublished pages.
  *
  * A cross-site link to this route can at most put the admin's OWN browser
  * into draft mode on this site; it discloses nothing to whoever sent the
@@ -96,7 +100,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const draft = await draftMode()
 
-  if (!user) {
+  if (!isOwner(user) && !isAgent(user)) {
     draft.disable()
     return forbidden()
   }
