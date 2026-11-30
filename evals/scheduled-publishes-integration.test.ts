@@ -57,7 +57,7 @@ vi.mock('next/cache', () => ({
 }))
 
 const connectionString = process.env.DATABASE_URI
-const scratch = `bp_510_schedules_${process.pid}`
+const scratch = `bp_510_schedules_${randomUUID().replaceAll('-', '')}`
 const MINUTE = 60_000
 
 const CONTENT = {
@@ -750,9 +750,30 @@ describe.skipIf(!connectionString)(
           ).rows[0].n,
         )
 
-      const runs = await Promise.all([runOnce(), runOnce(), runOnce()])
-      expect(runs.filter(({ busy }) => busy)).toHaveLength(2)
-      expect(runs.reduce((sum, { succeeded }) => sum + succeeded, 0)).toBe(1)
+      // The first holds the lock until the other two have tried it.
+      let letGo = () => {}
+      const others = new Promise<void>((resolve) => (letGo = resolve))
+      const run1 = payload.jobs.run.bind(payload.jobs)
+      let started = () => {}
+      const holding = new Promise<void>((resolve) => (started = resolve))
+      vi.spyOn(payload.jobs, 'run').mockImplementationOnce((async (
+        args: never,
+      ) => {
+        started()
+        await others
+        return run1(args)
+      }) as never)
+      const first = runOnce()
+      await holding
+      try {
+        expect(await Promise.all([runOnce(), runOnce()])).toEqual([
+          { ...NOTHING, busy: true },
+          { ...NOTHING, busy: true },
+        ])
+      } finally {
+        letGo()
+      }
+      expect(await first).toEqual({ ...NOTHING, more: true, succeeded: 1 })
       expect(await versions()).toBe(1)
       await Promise.all([run(), run(), run()])
       await run()

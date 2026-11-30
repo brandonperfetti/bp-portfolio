@@ -61,6 +61,8 @@ schedule something that must be out at an exact minute. What starts it and how
 to stop it is in
 [`docs/MAINTENANCE.md`](MAINTENANCE.md) § Scheduled publishes.
 
+- **Check the type before you save.** For a post or page that was never
+  published, the menu preselects Unpublish, which would change nothing.
 - It publishes the draft as it is **stored when the job runs**, as the account
   that scheduled it, with that account's access at that moment.
 - Cancel before the time, not at it: one that has started publishes anyway.
@@ -430,8 +432,9 @@ Cloudinary = archive of the original + the 16:9 derivation; Blob = serving copy.
    categories/tags.
 2. Publish now (`_status: "published"`), or leave it a draft and have an
    owner schedule it in `/admin` ([Scheduling](#scheduling)). A future
-   `publishedAt` does not schedule anything: it publishes the page now. An agent account can do neither (#489): it stops
-   here and asks the owner.
+   `publishedAt` does not schedule anything: it publishes the page now. An
+   agent account can do neither (#489): it stops here and asks the owner.
+   Steps 3 and 4 wait for a scheduled publish until it has run.
 3. **No hand purge needed** on a deployment that carries the
    [#274](https://github.com/brandonperfetti/bp-portfolio/issues/274) fix:
    the publish write purges like `/admin` does. On a deployment built

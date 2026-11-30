@@ -469,8 +469,9 @@ delete from payload_jobs
 3. Set the same value as the Actions secret `SCHEDULE_RUNNER_SECRET`. From then
    on the workflow calls production; before that it does nothing.
 4. Run it by hand (Actions → scheduled-publishes → Run workflow, on `master`)
-   and read its counts. If step 1 found overdue schedules, this run is red once
-   and counts them.
+   and read its counts. If step 1 found overdue schedules, the first run after
+   step 3 is red once and counts them. That may be an automatic one before
+   yours, so look at that run when yours does not show them.
 
 **When a run is red**, list what is stored. `failed`, `missed`, `interrupted`
 and `invalid` count schedules that were not carried out. They are never retried.
@@ -494,7 +495,9 @@ Each says why in `error`; a failure's detail is in the server log.
 **Stopping it:** disable the workflow in the Actions tab. That takes effect at
 once and loses nothing; a schedule that is then more than six hours late is
 refused when it is enabled again. Removing the Actions secret does the same.
-Both stop the caller only. **To close the route as well**, remove the variable in
+Neither ends a run that is already going: cancel it in the Actions tab, or wait
+for it, at most ten minutes. A request the site has taken still finishes. Both
+stop the caller only. **To close the route as well**, remove the variable in
 Vercel and redeploy.
 
 **Rotating:** set the new value in Vercel, redeploy, then in Actions. Runs in
@@ -502,7 +505,8 @@ between are red with a 401 and run nothing. After a leak, do not roll back to a
 deployment from before the rotation: it was built with the old value.
 
 **Rolling back** the code needs nothing in the database: there is no migration,
-and the jobs wait. Disable the workflow first, or each run is red with a 404.
+and the jobs wait. Disable the workflow and let its last run end first, or each
+run is red with a 404.
 
 ## Watchpoints
 

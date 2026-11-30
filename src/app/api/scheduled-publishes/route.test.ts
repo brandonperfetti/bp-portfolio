@@ -104,13 +104,17 @@ describe('POST /api/scheduled-publishes', () => {
   })
 
   it('lets nothing in the request choose what runs', async () => {
+    const payload = {}
+    mocks.getPayload.mockResolvedValue(payload)
     await post(
       `Bearer ${SECRET}`,
       'https://example.test/api/scheduled-publishes?allQueues=true&limit=99',
       JSON.stringify({ task: 'other', where: {} }),
     )
 
-    expect(mocks.run.mock.calls).toEqual([[await mocks.getPayload()]])
+    expect(mocks.run).toHaveBeenCalledTimes(1)
+    expect(mocks.run.mock.calls[0]).toHaveLength(1)
+    expect(mocks.run.mock.calls[0][0]).toBe(payload)
   })
 
   it.each(['getPayload', 'run'] as const)(
