@@ -1,0 +1,103 @@
+# Runs the scheduled publishes and unpublishes that are due, on PRODUCTION (#510).
+#
+# "Schedule publish" in /admin only stores a job. This is the clock that has it
+# run: it posts to /api/scheduled-publishes, which runs the next one that is due
+# and answers in counts, until no more is due. What runs, and as whom, is
+# src/lib/jobs/scheduledPublishes.ts. How it is turned on and off is
+# docs/MAINTENANCE.md.
+#
+# Required repo secret (Settings → Secrets and variables → Actions):
+#   SCHEDULE_RUNNER_SECRET — the same value as the variable of that name in
+#                            Vercel's Production environment. Until it is set
+#                            this workflow does nothing and stays green.
+#
+# Notes:
+# - The repository and its logs are public: only counts are printed, never a
+#   title, a slug or the response itself.
+# - A run is red when a schedule was not carried out, or the site could not be
+#   reached. GitHub mails that to whoever last changed the schedule below, if
+#   their notification settings ask for it. A schedule that was not carried out
+#   is reported once and never retried.
+# - GitHub starts schedules late when it is busy, and can drop one; the next run
+#   takes what is due. Measured 2026-11-29 on this repo's scheduled workflows
+#   (184 runs since 2026-03-14): median 3 to 28 minutes late by workflow, the
+#   latest 233.
+# - It disables them after 60 days without repo activity.
+
+name: scheduled-publishes
+
+on:
+  schedule:
+    # Off the quarter hours, when GitHub's queue is longest.
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+# Nothing here reads the repository.
+permissions: {}
+
+# A second run would find the queue locked. Never cancel one half done.
+concurrency:
+  group: scheduled-publishes
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Run due schedules (production)
+    # Against a manual run from a branch by mistake. It is no barrier to someone
+    # who can push one: the line is in their copy.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Run what is due
+        env:
+          ENDPOINT: https://brandonperfetti.com/api/scheduled-publishes
+          SCHEDULE_RUNNER_SECRET: ${{ secrets.SCHEDULE_RUNNER_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SCHEDULE_RUNNER_SECRET}" ]; then
+            echo "SCHEDULE_RUNNER_SECRET is not set: nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          body=$(mktemp)
+          succeeded=0 failed=0 missed=0 interrupted=0 invalid=0 busy=false more=true
+          report() {
+            echo "succeeded=${succeeded} failed=${failed} missed=${missed} interrupted=${interrupted} invalid=${invalid} busy=${busy} more=${more}" |
+              tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          stop() {
+            report
+            echo "::error::$1 See docs/MAINTENANCE.md, Scheduled publishes."
+            exit 1
+          }
+
+          # What is left after six minutes is the next run's.
+          while [ "$more" = true ] && [ "$SECONDS" -lt 360 ]; do
+            # The secret goes in on stdin, so it is in no argument list. Redirects
+            # are not followed, so it goes to no other origin.
+            status=$(printf 'header = "Authorization: Bearer %s"\n' "$SCHEDULE_RUNNER_SECRET" |
+              curl --config - --silent --request POST --max-time 75 \
+                --output "$body" --write-out '%{http_code}' "$ENDPOINT") ||
+              stop "The site did not answer (curl exit $?)."
+            [ "$status" = 200 ] || stop "The site answered ${status}."
+
+            # Read only if it is exactly what the route answers.
+            counts=$(jq -er '
+              def count: type == "number" and . >= 0 and . == floor and . < 100000;
+              if .ok == true
+                and ([.succeeded, .failed, .missed, .interrupted, .invalid] | all(count))
+                and ([.busy, .more] | all(type == "boolean"))
+              then "\(.succeeded) \(.failed) \(.missed) \(.interrupted) \(.invalid) \(.busy) \(.more)"
+              else empty end' "$body" 2>/dev/null) ||
+              stop "The site did not answer with counts."
+            read -r s f m i v busy more <<< "$counts"
+            succeeded=$((succeeded + s)) failed=$((failed + f)) missed=$((missed + m))
+            interrupted=$((interrupted + i)) invalid=$((invalid + v))
+            # Runs of this workflow never overlap, so something else holds it.
+            [ "$busy" = false ] || stop "Another run is under way."
+          done
+
+          [ $((failed + missed + interrupted + invalid)) -eq 0 ] ||
+            stop "A schedule was not carried out."
+          report
