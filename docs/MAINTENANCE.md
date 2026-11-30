@@ -419,9 +419,10 @@ person should have the CMS, an owner makes a new account after the migration.
 
 On a deployment that has the roles, an owner deletes its keys and then the
 account in `/admin`. On one from before them nobody can: run this reviewed SQL on
-the one id, in one session (session-mode string), and `commit;` only if it
-returns that account. No row: `rollback;`, and look again. An error means a key
-was made meanwhile: `rollback;`, and run it again.
+the one id, in one session (session-mode string). `commit;` only if it returns
+exactly that account. No row: `rollback;`, and look again. An error: `rollback;`.
+If it names `payload_mcp_api_keys`, a key was made meanwhile: run it again.
+Otherwise stop.
 
 ```sql
 begin;
@@ -431,18 +432,26 @@ delete from users where id = <id> and role is distinct from 'owner'
   returning id, email;
 ```
 
-Either way, list the accounts again (`select id, email, role, created_at from
-users`): a request already running can bring the account back or add another,
-still not an owner. Repeat until every request from before the deletion has
-ended and none is left, then run the migration. List them once more after it: an
-account nobody meant to make is now an owner. Check its id, email and
-`created_at` with Brandon, then remove it the same way:
+Either way, list the accounts again (`select id, email, role from users`): a
+request already running can bring the account back or add another. Before the
+migration neither is an owner. Repeat until every request from before the
+deletion has ended and none is left. Keep that list of ids, then run the
+migration.
+
+**List them once more after it.** An account whose id is not on the kept list,
+and that nobody meant to make, is now an owner. Decide with Brandon, and delete
+it by its id alone, with the same rules for `commit;` and `rollback;`. Its email
+never goes into SQL: whoever made the account chose it.
 
 ```sql
 begin;
 delete from payload_mcp_api_keys where user_id = <id>;
-delete from users where id = <id> and email = '<email>' returning id, email;
+delete from users where id = <id> returning id, email;
 ```
+
+Then list them again. Until every request from before that deletion has ended, a
+build from before the roles can bring the account back, as an owner, or add
+another. Repeat until the list stays as it should be.
 
 **Rolling back** the code needs nothing in the database. A build that still has
 the roles sees every account as an owner, and cannot make an agent account.
