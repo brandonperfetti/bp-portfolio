@@ -23,7 +23,8 @@
     ```
 
     After the deploy, re-create each one in the admin (the document's
-    schedule menu); no migration is involved.
+    schedule menu); no migration is involved. Those with `has_error` have
+    already failed or been refused, and need nothing.
 
   - **The agent role (#489) relies on Payload internals**: `payload.db.create`
     is how `jobs.queue` inserts a job (`src/access/guardScheduling.ts`),
@@ -184,6 +185,16 @@
   under an unpublished ancestor — exit 1 for a violation, exit 2 for an audit
   that never completed, 0 for clean. The fix is editorial; see `docs/PAYLOAD.md`
   § "Where the audit runs, and what to do when it fires".
+- **Scheduled publishes (every 15 minutes, #510)**:
+  `.github/workflows/scheduled-publishes.yml` posts to
+  `/api/scheduled-publishes` on production, which runs the schedules that are
+  due (`src/lib/jobs/scheduledPublishes.ts`). It is a GitHub workflow and not a
+  Vercel cron because a cron's frequency depends on the Vercel plan (once a day
+  on Hobby) and one the plan does not allow fails the deployment; this works on
+  any plan and is stopped without a deploy. Cost of that choice: runs start
+  late (5 to 16 minutes, measured on the weekly job here) or are dropped now
+  and then, and the 60-days-of-inactivity disable applies. Setup, red runs and
+  stopping: § Scheduled publishes.
 - **Email deliverability (Resend domain auth)**: brandonperfetti.com is
   verified in Resend (us-east-1 — co-located with the iad1 functions,
   same logic as Upstash) via DNS records at Hover: an MX + SPF TXT on the
@@ -398,6 +409,65 @@ the same reason. Going forward again, nothing is lost: owners keep their role,
 and an account the older code created has none and so no access until an owner
 sets one. A post it published is still recognised as published; what it
 uploaded belongs to no agent.
+
+## Scheduled publishes (#510)
+
+**List what is stored**, on any database (session-mode string, read-only):
+
+```sql
+begin transaction read only;
+select j.id, j.wait_until, j.input->>'type' as type,
+       j.input#>>'{doc,relationTo}' as collection, j.input#>>'{doc,value}' as doc,
+       coalesce(p.title, g.title) as title, j.input->'user' as scheduled_by,
+       case when j.has_error then 'not carried out: ' || coalesce(j.error->>'message', 'failed')
+            when j.processing then 'running'
+            when j.wait_until <= now() - interval '6 hours' then 'overdue: will be refused'
+            when j.wait_until <= now() then 'due: will run'
+            else 'pending' end as state
+  from payload_jobs j
+  left join posts p on j.input#>>'{doc,relationTo}' = 'posts'
+                   and p.id::text = j.input#>>'{doc,value}'
+  left join pages g on j.input#>>'{doc,relationTo}' = 'pages'
+                   and g.id::text = j.input#>>'{doc,value}'
+ where j.task_slug = 'schedulePublish' and j.completed_at is null
+ order by j.wait_until;
+rollback;
+```
+
+**Turning it on.** Every step is the owner's, in this order:
+
+1. List what is stored on staging and on production, and read it. Nothing has
+   run there before, so old schedules are expected. Those more than six hours
+   late are refused on the first run, not fired; one that is **due** or
+   **pending** will run, so cancel it first if it should not (the document's
+   schedule menu in `/admin`, or delete its row).
+2. Make a secret of letters and digits (`openssl rand -hex 32`), set it as
+   `SCHEDULE_RUNNER_SECRET` in Vercel for **Production only**, and redeploy.
+3. Set the same value as the Actions secret `SCHEDULE_RUNNER_SECRET`. From then
+   on the workflow calls production; before that it does nothing.
+4. Run it by hand (Actions → scheduled-publishes → Run workflow, on `master`)
+   and read its counts. If step 1 found overdue schedules, this run is red once
+   and counts them as `missed`.
+
+**When a run is red**, list what is stored. `failed`, `missed`, `interrupted`
+and `noAccount` count schedules that were not carried out; each says why in
+`error`, and a failure's detail is in the server log. They are never retried.
+Check the document, schedule it again in `/admin` if it should still happen,
+then delete the old row
+(`delete from payload_jobs where id = … and has_error`): until then an agent
+account cannot edit that post. `interrupted` means the run died half way, so the
+document may already have changed. "The site answered 401" means the two values
+differ or the deployment predates the secret.
+
+**Stopping it:** disable the workflow in the Actions tab. That takes effect at
+once and loses nothing; a schedule that is then more than six hours late is
+refused when it is enabled again. Removing the Actions secret does the same.
+
+**Rotating:** set the new value in Vercel, redeploy, then in Actions. Runs in
+between are red with a 401 and run nothing.
+
+**Rolling back** the code needs nothing in the database: there is no migration,
+and the jobs wait. Disable the workflow first, or each run is red with a 404.
 
 ## Watchpoints
 
