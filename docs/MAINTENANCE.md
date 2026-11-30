@@ -404,14 +404,32 @@ before the new code serves, and the code that still serves then may read them.
 
 - **It refuses to run while an account is not an owner**, because the new code
   would give that account, and its keys, the whole CMS. Nothing is changed or
-  deleted. Decide about each account it counts (make it an owner, or delete its
-  keys and then the account), and run it again.
+  deleted. It also stops, unchanged, after waiting ten seconds for its lock.
+  Run it again when it has nothing to refuse (below).
 - From then on the database refuses any account that is not an owner, and a new
   account is stored as one. So neither a deployment from before this change nor
-  one from before the roles can leave an account the new code would promote.
+  one from before the roles can leave an account the new code would promote. On
+  a deployment that has the roles, making an account now fails unless Owner is
+  chosen.
+
+**When it refuses**, decide about each account it counts, with Brandon. An
+account that should not have the whole CMS: delete its MCP keys, then the
+account. One that should: delete the keys it was given while it was limited,
+then make it an owner. On a deployment that has the roles, an owner does both in
+`/admin`. On one from before the roles, nobody can: there is no role field, and
+an account deletes only itself. There, run reviewed SQL on the one id, in a
+transaction, and read the rows back before the commit:
+
+```sql
+delete from payload_mcp_api_keys where user_id = <id>;
+update users set role = 'owner' where id = <id>; -- or: delete from users where id = <id>
+```
 
 **Rolling back** the code needs nothing in the database. A build that still has
 the roles sees every account as an owner, and cannot make an agent account.
+**Never run `migrate:down` while a build without the roles can be reached**,
+Previews included: the database then takes limited accounts again, and that
+build gives them the whole CMS.
 
 **Dropping the columns** is a later, separate migration. `migrate:create` does
 not know them, so it is written by hand. Do it only when no deployment that can

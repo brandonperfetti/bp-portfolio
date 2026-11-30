@@ -7,7 +7,9 @@ import { MigrateUpArgs, MigrateDownArgs, sql } from '@payloadcms/db-postgres'
  * **Refuses while an account is not an owner.** Without roles every account has
  * the whole CMS, and an MCP key acts as its account. The migration does not
  * decide about such an account and deletes nothing: it stops the build. The lock
- * makes the check hold until the constraint does.
+ * makes the check hold until the constraint does. While it waits for that lock
+ * every sign-in waits behind it, so it gives up after ten seconds, with nothing
+ * changed, and the build can be run again.
  *
  * **Afterwards the database holds owners only.** The build runs this before the
  * new code is live, and Previews share a database with other branches, so code
@@ -24,6 +26,7 @@ import { MigrateUpArgs, MigrateDownArgs, sql } from '@payloadcms/db-postgres'
  */
 export async function up({ db }: MigrateUpArgs): Promise<void> {
   await db.execute(sql`
+   SET LOCAL lock_timeout = '10s';
    LOCK TABLE "users" IN ACCESS EXCLUSIVE MODE;
    DO $$
    DECLARE others integer;
