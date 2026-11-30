@@ -158,7 +158,7 @@ describe.skipIf(!connectionString)(
       lock: ReturnType<typeof sql>,
       write: () => Promise<T>,
       queue?: [number, number],
-      meanwhile?: (run: typeof rows) => Promise<unknown>,
+      meanwhile?: (run: typeof rows, waiters: number[]) => Promise<unknown>,
     ): Promise<{ blocked: boolean; queued: boolean; outcome: T }> => {
       const holder = (await payload.db.beginTransaction()) as string
       let answered = false
@@ -185,6 +185,7 @@ describe.skipIf(!connectionString)(
           await db.execute(sql`SET LOCAL lock_timeout = '2s'`)
           await meanwhile(
             async (query) => (await db.execute(query)).rows as Row[],
+            waiters,
           )
         }
       } finally {
@@ -826,13 +827,15 @@ describe.skipIf(!connectionString)(
       })
 
       it.each([
-        ['a draft save', 'draft', '?draft=true', {}],
-        ['an autosave', 'draft', '?draft=true&autosave=true', {}],
-        ['a publish', 'draft', '', { _status: 'published' }],
-        ['an unpublish', 'published', '', { _status: 'draft' }],
+        ['a draft save', 'draft', 'PATCH', '?draft=true', {}],
+        ['an autosave', 'draft', 'PATCH', '?draft=true&autosave=true', {}],
+        ['a publish', 'draft', 'PATCH', '', { _status: 'published' }],
+        ['an unpublish', 'published', 'PATCH', '', { _status: 'draft' }],
+        ['a bulk update', 'draft', 'PATCH', 'where', {}],
+        ['a restored version', 'draft', 'POST', 'restore', {}],
       ])(
         '%s waits for the post before it writes',
-        async (_, status, query, data) => {
+        async (_, status, method, query, data) => {
           const id = await draftPost()
           if (status === 'published') {
             await payload.update({
@@ -848,16 +851,31 @@ describe.skipIf(!connectionString)(
             await run(sql`SELECT * FROM posts WHERE id = ${id}`),
           ]
           const before = await stored(rows)
+          const [version] = before[0]
+          const path =
+            {
+              where: `/posts?where[id][equals]=${id}`,
+              restore: `/posts/versions/${version.id}`,
+            }[query] ?? `/posts/${id}${query}`
           const { blocked, outcome } = await holding(
             sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
             () =>
-              call('PATCH', `/posts/${id}${query}`, 'staff', {
+              call(method, path, 'staff', {
                 title: `${MARKER} waits`,
                 ...data,
               }),
             undefined,
-            async (run) => {
-              // Not waiting after its commit either, for the embeddings refresh.
+            async (run, waiters) => {
+              // Waits at the lock: not at its own write of the row, and not
+              // after its commit, for the embeddings refresh.
+              const waiting = await rows(
+                sql`SELECT query FROM pg_stat_activity WHERE pid = ANY(${`{${waiters.join(',')}}`}::int[])`,
+              )
+              expect(waiting).toEqual([
+                {
+                  query: 'SELECT id FROM posts WHERE id = $1 FOR NO KEY UPDATE',
+                },
+              ])
               expect(await stored(rows)).toEqual(before)
               // Free: it has locked nothing before the post.
               await run(
@@ -869,6 +887,21 @@ describe.skipIf(!connectionString)(
           expect(outcome.status, outcome.text).toBe(200)
         },
       )
+
+      it('a save leaves a post free for another that lists it as related', async () => {
+        const id = await draftPost()
+        const lock = (strength: string) =>
+          rows(
+            sql.raw(
+              `SELECT id FROM posts WHERE id = ${id} FOR ${strength} NOWAIT`,
+            ),
+          )
+        await inTransaction(async (transactionID) => {
+          await draftSave(id, transactionID)
+          await expect(lock('NO KEY UPDATE')).rejects.toThrow()
+          expect(await lock('KEY SHARE')).toEqual([{ id }])
+        })
+      })
 
       it('two saves at once leave one latest version', async () => {
         const id = await draftPost()
@@ -888,17 +921,21 @@ describe.skipIf(!connectionString)(
 
       it('a delete behind a draft save takes the version it wrote too', async () => {
         const id = await draftPost()
-        const marker = `${MARKER} saved before delete`
-        const reply = await race(
-          (transactionID) => draftSave(id, transactionID, marker),
-          () => call('DELETE', `/posts/${id}`, 'staff'),
-        )
-        expect(reply.status, reply.text).toBe(200)
-        expect(
-          await rows(
-            sql`SELECT parent_id FROM _posts_v WHERE version_title = ${marker}`,
-          ),
-        ).toEqual([])
+        const marker = slug('saved-before-delete')
+        try {
+          const reply = await race(
+            (transactionID) => draftSave(id, transactionID, marker),
+            () => call('DELETE', `/posts/${id}`, 'staff'),
+          )
+          expect(reply.status, reply.text).toBe(200)
+          expect(
+            await rows(
+              sql`SELECT parent_id FROM _posts_v WHERE version_title = ${marker}`,
+            ),
+          ).toEqual([])
+        } finally {
+          await rows(sql`DELETE FROM _posts_v WHERE version_title = ${marker}`)
+        }
       })
 
       it('an update without a transaction is refused', async () => {
@@ -1063,10 +1100,11 @@ describe.skipIf(!connectionString)(
           [['create', 'read', 'update', 'delete'], config.collections],
           [['read', 'update'], config.globals],
         ] as const) {
-          for (const { access, slug: name, versions } of configs) {
+          for (const collection of configs) {
+            const { access, slug: name, versions } = collection
             const all: string[] = [...operations]
             if (versions) all.push('readVersions')
-            if (name === 'users') all.push('unlock')
+            if ('auth' in collection && collection.auth) all.push('unlock')
             for (const operation of all) {
               const allows = (user: Row | null): unknown => {
                 const rule = (access as Row)[operation] as
@@ -1132,6 +1170,7 @@ describe.skipIf(!connectionString)(
           'read payload-kv false',
           `read payload-mcp-api-keys ${ownKey}`,
           `read payload-preferences ${ownPreference}`,
+          `unlock payload-mcp-api-keys ${ownKey}`,
           `unlock users ${ownId}`,
           'update payload-jobs false',
           'update payload-kv false',
