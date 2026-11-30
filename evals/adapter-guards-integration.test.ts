@@ -191,6 +191,8 @@ describe.skipIf(!connectionString)(
         }
       } finally {
         await payload.db.rollbackTransaction(holder)
+        // Also when a check above failed: nothing may write in the next test.
+        await pending
       }
       const result = await pending!
       if (result.status === 'rejected') throw result.reason
@@ -1094,7 +1096,9 @@ describe.skipIf(!connectionString)(
           const write = await call('PATCH', `/posts/${draft}`, as, {
             title: `${MARKER} ${String(as)}`,
           })
-          expect(write.status === 200, String(as)).toBe(seen)
+          expect(write.status, String(as)).toBe(seen ? 200 : 403)
+          // Staff writes first; nobody after it changes anything.
+          expect((await postRow(draft)).title).toBe(`${MARKER} staff`)
         }
       })
 
@@ -1250,7 +1254,7 @@ describe.skipIf(!connectionString)(
           )
           return [...own, ...nested]
         }
-        for (const collection of config.collections) {
+        for (const collection of [...config.collections, ...config.globals]) {
           if (
             collection.slug === 'users' ||
             collection.slug.startsWith('payload-')

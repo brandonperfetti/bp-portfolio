@@ -19,7 +19,8 @@ const lockPost = async (req: PayloadRequest, id: number): Promise<void> => {
  * @remarks A draft save or an autosave writes versions only, so two of them
  * could each leave a version marked as the latest, and the post would be listed
  * twice. A save and a delete could also lock the post and its versions in
- * opposite orders. With the row held first, they go one at a time.
+ * opposite orders. With the row held first, they go one at a time. Which version
+ * is the latest stays Payload's to decide, by its time.
  *
  * `FOR NO KEY UPDATE` is the lock a write of the row takes; `FOR UPDATE` would
  * deadlock two posts that list each other as related. Runs first in
