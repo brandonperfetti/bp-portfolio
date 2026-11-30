@@ -26,10 +26,13 @@ Release PR [#514](https://github.com/brandonperfetti/bp-portfolio/pull/514) ·
 
 **CMS operators and MCP users**
 
-- Schedule publish has a runner, and it is off: nothing scheduled runs until the
-  owner sets its secret, as before. Once on, it publishes and unpublishes what is
-  due, as the account that scheduled it, and refuses a schedule more than six
-  hours late. A future `publishedAt` is not a schedule (#512).
+- Schedule publish has a runner, and it is off: nothing scheduled runs by itself
+  until the owner sets its secret, as before. Once on, it publishes and
+  unpublishes what is due, as the account that scheduled it. It is called every
+  15 minutes, but can start hours late, does not retry a schedule that failed,
+  and refuses one more than six hours late. A future `publishedAt` is not a
+  schedule. Read what is stored before turning it on: `docs/MAINTENANCE.md`
+  § Scheduled publishes (#512).
 - Saves, schedules and deletes of the same post wait for each other. Scheduling
   a post that is gone is refused. A change to an account that was deleted, or
   whose email or password changed meanwhile, is refused with a 409 (#513).
@@ -46,14 +49,17 @@ Release PR [#514](https://github.com/brandonperfetti/bp-portfolio/pull/514) ·
   with every account an owner and a check that keeps it so. The second refuses
   while an account is not an owner. See `docs/MAINTENANCE.md` § Account-role
   columns (#497, #513).
-- Sentry events and spans leave out the request headers that hold a credential
-  (#512).
+- A post update or delete needs a transaction: with `disableTransaction: true`
+  and none of its own it is refused (#497, #513).
+- Sentry events and spans leave out a list of request headers that hold
+  credentials, the `Authorization` header and cookies among them (#512).
 
-**Known limits.** Deploy while nobody edits: the migrations lock the users, posts
-and media tables, and a save can collide with the first one. A migration that
-fails leaves nothing of itself behind, and the build can be run again. When two
-saves of one post overlap, the later one also stores the fields it read before
-the first, as in earlier releases.
+**Known limits.** Deploy while nobody edits: the migrations lock the users, posts,
+post versions and media tables. Reads of them wait too, and a save can collide
+with the first migration, which has no lock timeout. A migration that fails or is
+cancelled leaves nothing of itself behind, and the build can be run again. When
+two saves of one post overlap, the later one also stores the fields it read
+before the first, as in earlier releases.
 
 ## v2026.11.29
 
