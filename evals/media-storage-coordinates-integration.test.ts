@@ -377,7 +377,6 @@ describe.skipIf(!connectionString)(
       id: 1,
       collection: 'users',
       email: 'zz-editor@example.invalid',
-      role: 'owner',
     }
 
     it('access-enforced fileless updates: Payload drops the coordinates, the row stays flat', async () => {

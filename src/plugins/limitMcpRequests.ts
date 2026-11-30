@@ -35,10 +35,10 @@ export const MAX_MCP_BODY_BYTES = 2 * 1024 * 1024
 /**
  * Largest JSON-RPC batch accepted: one message (#489, was 100 for #312).
  *
- * @remarks Never raise it: `plugin-mcp` runs every call of a batch on one
- * `req`, so they share one transaction, and the row locks that hold an agent's
- * edit to what was checked no longer last until its write. MCP clients send
- * one message per POST, and the 2025-06-18 protocol dropped batching.
+ * @remarks `plugin-mcp` runs every call of a batch on one `req`, so they share
+ * one transaction: when one call fails, Payload ends it for the others, which
+ * carry on without one. MCP clients send one message per POST, and the
+ * 2025-06-18 protocol dropped batching.
  */
 export const MAX_MCP_BATCH_MESSAGES = 1
 

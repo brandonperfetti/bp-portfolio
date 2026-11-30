@@ -7,8 +7,8 @@ const USERS = 'users'
 export const ACCOUNT_CHANGED_ERROR =
   'This account was changed or removed while the request was running. Try again.'
 
-/** What decides who can sign in to an account, and what it may do. */
-const DECIDING = ['email', 'hash', 'role', 'salt'] as const
+/** What decides who can sign in to an account. */
+const DECIDING = ['email', 'hash', 'salt'] as const
 
 type Account = Partial<Record<(typeof DECIDING)[number], unknown>>
 
@@ -51,9 +51,9 @@ const locked = new WeakMap<object, Map<number, Account>>()
  * whole row and write the whole row back, and the adapter writes it with
  * `INSERT … ON CONFLICT DO UPDATE` (`payload/dist/auth/sessions.js`,
  * `@payloadcms/drizzle/dist/upsertRow/index.js`). So a request already running
- * when an owner deleted an account, emptied its role or changed its password
- * would undo it, and an account can keep such requests running by itself. Here
- * the row is locked and compared first with what the request had read.
+ * when an account was deleted or its password changed would undo it, and whoever
+ * holds a session can keep such requests running. Here the row is locked and
+ * compared first with what the request had read.
  *
  * The writers queue for an advisory lock before they take the row's. A row lock
  * alone is not fair: a waiter that wakes to a newer row starts over, so an
@@ -102,7 +102,7 @@ export const guardAccounts = (payload: Payload): void => {
         sql`SELECT pg_advisory_xact_lock(${ACCOUNT_WRITES}::int, ${key}::int)`,
       )
       const { rows } = await session.db.execute(
-        sql`SELECT email, hash, role, salt FROM users WHERE id = ${key} FOR UPDATE`,
+        sql`SELECT email, hash, salt FROM users WHERE id = ${key} FOR UPDATE`,
       )
       const stored = rows[0] as Account | undefined
       const found = locked.get(session) ?? new Map<number, Account>()

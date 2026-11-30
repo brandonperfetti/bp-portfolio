@@ -1,7 +1,7 @@
 import type { GlobalConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { ownerOnly } from '@/access/roles'
+import { authenticated } from '@/access/authenticated'
 import { revalidateGlobal } from '@/hooks/revalidateGlobal'
 
 /**
@@ -25,7 +25,7 @@ export const Footer: GlobalConfig = {
   slug: 'footer',
   access: {
     read: anyone,
-    update: ownerOnly,
+    update: authenticated,
   },
   fields: [
     {

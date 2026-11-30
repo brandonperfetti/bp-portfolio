@@ -7,30 +7,6 @@ import type {
 
 import { transactionDb } from '@/access/transactionDb'
 
-/** The advisory lock class of post writes, one after the account writes' 489. */
-const POST_WRITES = 490
-
-type Db = Awaited<ReturnType<typeof transactionDb>>
-
-/**
- * Queue for a post before taking its row lock (#489).
- *
- * @remarks A row lock is not fair: a waiter that wakes to a newer row starts
- * over, so an agent that keeps saving a draft could hold off the owner's
- * delete or schedule of it. Every write that locks a post's row takes this
- * transaction lock first, so they go one at a time and each meets at most one
- * competitor for the row. Run it on the write's own transaction: anywhere else
- * it is released at once.
- *
- * @param db - The write transaction's database, from `transactionDb`.
- * @param id - The post.
- */
-export const queuePostWrite = async (db: Db, id: number): Promise<void> => {
-  await db.execute(
-    sql`SELECT pg_advisory_xact_lock(${POST_WRITES}::int, ${id}::int)`,
-  )
-}
-
 /** The posts each request is deleting, from `markPostDelete` to the delete. */
 const deleting = new WeakMap<object, Set<number>>()
 
@@ -61,13 +37,17 @@ const guarded = new WeakSet<Payload['db']>()
 /**
  * Lock a post the moment its delete starts writing (#489).
  *
- * @remarks Payload deletes the versions first and the post last, the other way
- * round from `enforceNeverPublished`, which holds the post while its save
- * writes a version. Without this lock an owner's delete would deadlock with an
- * agent that keeps saving the draft, and fail each time. Deleting the versions
- * is the first write to the post's own rows, after the edit-lock check
- * (`payload/dist/collections/operations/deleteByID.js`). A save's old-version
- * cleanup calls the same method: only a delete marked by `markPostDelete` locks.
+ * @remarks Payload deletes the versions first, then the post's scheduled jobs
+ * and the post last (`payload/dist/collections/operations/deleteByID.js`). A
+ * schedule queued in between would be left behind for a post that is gone. With
+ * the row held from the first of those writes, `guardScheduling` either queued
+ * before it, and its job is deleted too, or waits and is refused. It also puts a
+ * delete in the order of a save, which writes the post before its version, so
+ * the two wait for each other and do not deadlock.
+ *
+ * Deleting the versions is the first write to the post's own rows, after the
+ * edit-lock check. A save's old-version cleanup calls the same method: only a
+ * delete marked by `markPostDelete` locks.
  *
  * @param payload - The initialised Payload instance.
  */
@@ -87,7 +67,6 @@ export const guardPostDeletes = (payload: Payload): void => {
       deleting.get(args.req)?.delete(id)
     ) {
       const write = await transactionDb(args.req as PayloadRequest)
-      await queuePostWrite(write, id)
       await write.execute(
         sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
       )

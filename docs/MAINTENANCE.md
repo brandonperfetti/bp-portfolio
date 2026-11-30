@@ -26,13 +26,11 @@
     schedule menu); no migration is involved. Leave out those with `has_error`:
     they have already failed or been refused (§ Scheduled publishes).
 
-  - **The agent role (#489) relies on Payload internals**: `payload.db.create`
-    is how `jobs.queue` inserts a job (`src/access/guardScheduling.ts`),
-    `db.sessions` holds a request's transaction
-    (`src/collections/Posts/hooks/neverPublished.ts`), and the built config's
-    access functions are the ones Payload calls
-    (`src/access/enforceRoleAccess.ts`). Run
-    `pnpm exec vitest run --root evals agent-role` on the new version.
+  - **The adapter guards rely on Payload internals** (`src/access/guards.ts`):
+    `payload.db.create` is how `jobs.queue` inserts a job, `payload.db.updateOne`
+    is how a login or a logout writes an account, `payload.db.deleteVersions`
+    is how a delete starts, and `db.sessions` holds a request's transaction. Run
+    `pnpm exec vitest run --root evals adapter-guards` on the new version.
 - **Next/React upgrades**: majors are deliberate events; check Payload's
   supported Next range first (Payload pins minimums).
 - **Node version policy (#69, #342)**: `engines` is
@@ -394,23 +392,30 @@ counts. Then: `pnpm migrate` (expect nothing to run) and `pnpm dev`.
   Docker); the real download/decrypt/restore is not covered by any test and is
   verified by running the command above.
 
-## Rolling back past account roles (#489)
+## Account-role columns (#489)
 
-Code from before the role gives every Users account the whole CMS. So before
-an instant rollback, a promotion or a revert to a build from before it:
+Every CMS account has the whole CMS; there are no roles. An earlier change added
+them, and its columns are still in the database: `users.role`,
+`posts.ever_published`, `_posts_v.version_ever_published` and
+`media.uploaded_by`. No code reads them. They stay because a migration runs
+before the new code serves, and the code that still serves then may read them.
 
-1. Delete the MCP keys of every account that is not an owner, then those
-   accounts (an owner, in `/admin`). That includes accounts with an empty role,
-   which an earlier rollback can have left. Reload the Users and API Keys lists
-   and check that only owners are left before step 2.
-2. Roll back. The migration does not need reversing: its columns are nullable
-   or defaulted and the older code ignores them.
+`20261130_*_issue_489_retire_roles` makes them safe to leave:
 
-`migrate:down` refuses to run while an account that is not an owner exists, for
-the same reason. Going forward again, nothing is lost: owners keep their role,
-and an account the older code created has none and so no access until an owner
-sets one. A post it published is still recognised as published; what it
-uploaded belongs to no agent.
+- **It refuses to run while an account is not an owner**, because the new code
+  would give that account, and its keys, the whole CMS. Nothing is changed or
+  deleted. Decide about each account it counts (make it an owner, or delete its
+  keys and then the account), and run it again.
+- From then on the database refuses any account that is not an owner, and a new
+  account is stored as one. So neither a deployment from before this change nor
+  one from before the roles can leave an account the new code would promote.
+
+**Rolling back** the code needs nothing in the database. A build that still has
+the roles sees every account as an owner, and cannot make an agent account.
+
+**Dropping the columns** is a later, separate migration. `migrate:create` does
+not know them, so it is written by hand. Do it only when no deployment that can
+still be served or promoted, Previews included, reads them.
 
 ## Scheduled publishes (#510)
 
@@ -480,8 +485,7 @@ and `invalid` count schedules that were not carried out. They are never retried.
 Each says why in `error`; a failure's detail is in the server log.
 
 - Check the document, and schedule it again in `/admin` if it should still
-  happen. Then delete the old row: until it is gone, no agent account can edit
-  that post.
+  happen. Then delete the old row.
 - `interrupted`, a 5xx or no answer means a run died half way, so the document
   may already have changed while its cached page has not. Compare the two; if
   they differ, purge (`/api/revalidate`). If no row is left, the server log

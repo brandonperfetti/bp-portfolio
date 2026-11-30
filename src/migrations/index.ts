@@ -53,6 +53,7 @@ import * as migration_20261114_194612_issue_257_payload_3_90 from './20261114_19
 import * as migration_20261119_211457_issue_372_analytics_subtitle_default from './20261119_211457_issue_372_analytics_subtitle_default'
 import * as migration_20261126_124657_issue_476_essential_subtitle_default from './20261126_124657_issue_476_essential_subtitle_default'
 import * as migration_20261128_224439_issue_489_user_roles from './20261128_224439_issue_489_user_roles'
+import * as migration_20261130_173932_issue_489_retire_roles from './20261130_173932_issue_489_retire_roles'
 
 export const migrations = [
   {
@@ -329,5 +330,10 @@ export const migrations = [
     up: migration_20261128_224439_issue_489_user_roles.up,
     down: migration_20261128_224439_issue_489_user_roles.down,
     name: '20261128_224439_issue_489_user_roles',
+  },
+  {
+    up: migration_20261130_173932_issue_489_retire_roles.up,
+    down: migration_20261130_173932_issue_489_retire_roles.down,
+    name: '20261130_173932_issue_489_retire_roles',
   },
 ]
