@@ -23,8 +23,8 @@
     ```
 
     After the deploy, re-create each one in the admin (the document's
-    schedule menu); no migration is involved. Those with `has_error` have
-    already failed or been refused, and need nothing.
+    schedule menu); no migration is involved. Leave out those with `has_error`:
+    they have already failed or been refused (§ Scheduled publishes).
 
   - **The agent role (#489) relies on Payload internals**: `payload.db.create`
     is how `jobs.queue` inserts a job (`src/access/guardScheduling.ts`),
@@ -192,8 +192,9 @@
   Vercel cron because a cron's frequency depends on the Vercel plan (once a day
   on Hobby) and one the plan does not allow fails the deployment; this works on
   any plan and is stopped without a deploy. Cost of that choice: runs start
-  late (5 to 16 minutes, measured on the weekly job here) or are dropped now
-  and then, and the 60-days-of-inactivity disable applies. Setup, red runs and
+  late (measured 2026-11-29 on the five scheduled jobs here: median 3 to 31
+  minutes by job, the latest 117) or are dropped now and then, and the
+  60-days-of-inactivity disable applies. Setup, red runs and
   stopping: § Scheduled publishes.
 - **Email deliverability (Resend domain auth)**: brandonperfetti.com is
   verified in Resend (us-east-1 — co-located with the iad1 functions,
@@ -420,9 +421,12 @@ select j.id, j.wait_until, j.input->>'type' as type,
        j.input#>>'{doc,relationTo}' as collection, j.input#>>'{doc,value}' as doc,
        coalesce(p.title, g.title) as title, j.input->'user' as scheduled_by,
        case when j.has_error then 'not carried out: ' || coalesce(j.error->>'message', 'failed')
+            when j.processing and j.updated_at < now() - interval '30 minutes' then 'interrupted: will be refused'
             when j.processing then 'running'
-            when j.wait_until <= now() - interval '6 hours' then 'overdue: will be refused'
-            when j.wait_until <= now() then 'due: will run'
+            when j.wait_until is null then 'no date: never runs'
+            when j.wait_until < now() - interval '6 hours' then 'overdue: will be refused'
+            when jsonb_typeof(j.input->'user') is distinct from 'object' then 'invalid: will be refused when due'
+            when j.wait_until <= now() then 'due: WILL RUN'
             else 'pending' end as state
   from payload_jobs j
   left join posts p on j.input#>>'{doc,relationTo}' = 'posts'
@@ -434,37 +438,56 @@ select j.id, j.wait_until, j.input->>'type' as type,
 rollback;
 ```
 
+It shows the stored title. What a schedule publishes is the document's latest
+draft: open it in `/admin` to read that.
+
+**Deleting one**, when the schedule menu does not show it (the menu shows only
+those still in the future):
+
+```sql
+delete from payload_jobs
+ where id = … and task_slug = 'schedulePublish' and processing is not true;
+```
+
 **Turning it on.** Every step is the owner's, in this order:
 
 1. List what is stored on staging and on production, and read it. Nothing has
    run there before, so old schedules are expected. Those more than six hours
-   late are refused on the first run, not fired; one that is **due** or
-   **pending** will run, so cancel it first if it should not (the document's
-   schedule menu in `/admin`, or delete its row).
+   late are refused on the first run, not fired. One that is **due** will run:
+   delete it first if it should not. One that is **pending** will run at its
+   time: cancel it in the document's schedule menu in `/admin`.
 2. Make a secret of letters and digits (`openssl rand -hex 32`), set it as
    `SCHEDULE_RUNNER_SECRET` in Vercel for **Production only**, and redeploy.
 3. Set the same value as the Actions secret `SCHEDULE_RUNNER_SECRET`. From then
    on the workflow calls production; before that it does nothing.
 4. Run it by hand (Actions → scheduled-publishes → Run workflow, on `master`)
    and read its counts. If step 1 found overdue schedules, this run is red once
-   and counts them as `missed`.
+   and counts them.
 
 **When a run is red**, list what is stored. `failed`, `missed`, `interrupted`
-and `noAccount` count schedules that were not carried out; each says why in
-`error`, and a failure's detail is in the server log. They are never retried.
-Check the document, schedule it again in `/admin` if it should still happen,
-then delete the old row
-(`delete from payload_jobs where id = … and has_error`): until then an agent
-account cannot edit that post. `interrupted` means the run died half way, so the
-document may already have changed. "The site answered 401" means the two values
-differ or the deployment predates the secret.
+and `invalid` count schedules that were not carried out. They are never retried.
+Each says why in `error`; a failure's detail is in the server log.
+
+- Check the document, and schedule it again in `/admin` if it should still
+  happen. Then delete the old row: until it is gone, no agent account can edit
+  that post.
+- `interrupted`, a 5xx or no answer means a run died half way, so the document
+  may already have changed while its cached page has not. Compare the two; if
+  they differ, purge (`/api/revalidate`).
+- "The site answered 401" means the two values differ, or the deployment
+  predates the secret.
+- "Another run is under way" clears by itself within minutes. If it repeats,
+  something else holds the queue's lock: look for the connection in Supabase.
 
 **Stopping it:** disable the workflow in the Actions tab. That takes effect at
 once and loses nothing; a schedule that is then more than six hours late is
 refused when it is enabled again. Removing the Actions secret does the same.
+Both stop the caller only. **To close the route as well**, remove the variable in
+Vercel and redeploy.
 
 **Rotating:** set the new value in Vercel, redeploy, then in Actions. Runs in
-between are red with a 401 and run nothing.
+between are red with a 401 and run nothing. After a leak, do not roll back to a
+deployment from before the rotation: it was built with the old value.
 
 **Rolling back** the code needs nothing in the database: there is no migration,
 and the jobs wait. Disable the workflow first, or each run is red with a 404.
