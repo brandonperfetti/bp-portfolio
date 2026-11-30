@@ -158,7 +158,7 @@ describe.skipIf(!connectionString)(
       lock: ReturnType<typeof sql>,
       write: () => Promise<T>,
       queue?: [number, number],
-      meanwhile?: ReturnType<typeof sql>,
+      meanwhile?: (run: typeof rows) => Promise<unknown>,
     ): Promise<{ blocked: boolean; queued: boolean; outcome: T }> => {
       const holder = (await payload.db.beginTransaction()) as string
       let answered = false
@@ -183,7 +183,9 @@ describe.skipIf(!connectionString)(
         if (waiters && meanwhile) {
           const { db } = adapter().sessions[holder]
           await db.execute(sql`SET LOCAL lock_timeout = '2s'`)
-          await db.execute(meanwhile)
+          await meanwhile(
+            async (query) => (await db.execute(query)).rows as Row[],
+          )
         }
       } finally {
         await payload.db.rollbackTransaction(holder)
@@ -785,7 +787,10 @@ describe.skipIf(!connectionString)(
           () => call('DELETE', `/posts/${id}`, 'staff'),
           undefined,
           // What a save does next, with the post already its own.
-          sql`UPDATE _posts_v SET latest = latest WHERE parent_id = ${id}`,
+          (run) =>
+            run(
+              sql`UPDATE _posts_v SET latest = latest WHERE parent_id = ${id}`,
+            ),
         )
         expect(blocked).toBe(true)
         expect(outcome.status, outcome.text).toBe(200)
@@ -821,26 +826,49 @@ describe.skipIf(!connectionString)(
       })
 
       it.each([
-        ['a draft save', '?draft=true', {}],
-        ['an autosave', '?draft=true&autosave=true', {}],
-        ['a publish', '', { _status: 'published' }],
-        ['an unpublish', '', { _status: 'draft' }],
-      ])('%s waits for the post before it writes', async (_, query, data) => {
-        const id = await draftPost()
-        const { blocked, outcome } = await holding(
-          sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
-          () =>
-            call('PATCH', `/posts/${id}${query}`, 'staff', {
-              title: `${MARKER} waits`,
-              ...data,
-            }),
-          undefined,
-          // Free while the save waits: it has locked nothing after the post.
-          sql`UPDATE _posts_v SET latest = latest WHERE parent_id = ${id}`,
-        )
-        expect(blocked).toBe(true)
-        expect(outcome.status, outcome.text).toBe(200)
-      })
+        ['a draft save', 'draft', '?draft=true', {}],
+        ['an autosave', 'draft', '?draft=true&autosave=true', {}],
+        ['a publish', 'draft', '', { _status: 'published' }],
+        ['an unpublish', 'published', '', { _status: 'draft' }],
+      ])(
+        '%s waits for the post before it writes',
+        async (_, status, query, data) => {
+          const id = await draftPost()
+          if (status === 'published') {
+            await payload.update({
+              collection: 'posts',
+              id,
+              data: { _status: 'published' },
+            })
+          }
+          const stored = async (run: typeof rows) => [
+            await run(
+              sql`SELECT * FROM _posts_v WHERE parent_id = ${id} ORDER BY id`,
+            ),
+            await run(sql`SELECT * FROM posts WHERE id = ${id}`),
+          ]
+          const before = await stored(rows)
+          const { blocked, outcome } = await holding(
+            sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
+            () =>
+              call('PATCH', `/posts/${id}${query}`, 'staff', {
+                title: `${MARKER} waits`,
+                ...data,
+              }),
+            undefined,
+            async (run) => {
+              // Not waiting after its commit either, for the embeddings refresh.
+              expect(await stored(rows)).toEqual(before)
+              // Free: it has locked nothing before the post.
+              await run(
+                sql`UPDATE _posts_v SET latest = latest WHERE parent_id = ${id}`,
+              )
+            },
+          )
+          expect(blocked).toBe(true)
+          expect(outcome.status, outcome.text).toBe(200)
+        },
+      )
 
       it('two saves at once leave one latest version', async () => {
         const id = await draftPost()
@@ -1029,7 +1057,7 @@ describe.skipIf(!connectionString)(
 
       it('the built config gives a visitor these reads only, staff the rest, and a key row no write of ours', async () => {
         const visitor: string[] = []
-        const notStaff: string[] = []
+        const staff: string[] = []
         const keyWrites: string[] = []
         for (const [operations, configs] of [
           [['create', 'read', 'update', 'delete'], config.collections],
@@ -1050,9 +1078,8 @@ describe.skipIf(!connectionString)(
               const open = await allows(null)
               if (open === true) visitor.push(line)
               else if (open) visitor.push(`${line} ${JSON.stringify(open)}`)
-              if (!(await allows({ id: 1, collection: 'users' }))) {
-                notStaff.push(line)
-              }
+              const full = await allows({ id: 1, collection: 'users' })
+              if (full !== true) staff.push(`${line} ${JSON.stringify(full)}`)
               // Payload's and the plugins' own collections ask for any user. No
               // request signs in as a key (below).
               const ours = !/^(payload-|redirects$|search$)/.test(name)
@@ -1083,16 +1110,34 @@ describe.skipIf(!connectionString)(
           'read uses',
           'read work-history',
         ])
-        expect(notStaff.sort()).toEqual([
-          'create payload-jobs',
-          'create payload-kv',
-          'create search',
-          'delete payload-jobs',
-          'delete payload-kv',
-          'read payload-jobs',
-          'read payload-kv',
-          'update payload-jobs',
-          'update payload-kv',
+        const ownId = JSON.stringify({ id: { equals: 1 } })
+        const ownKey = JSON.stringify({ user: { equals: 1 } })
+        const ownPreference = JSON.stringify({
+          and: [
+            { 'user.value': { equals: 1 } },
+            { 'user.relationTo': { equals: 'users' } },
+          ],
+        })
+        // Everything else answers staff with true, not with a filter.
+        expect(staff.sort()).toEqual([
+          'create payload-jobs false',
+          'create payload-kv false',
+          'create search false',
+          'delete payload-jobs false',
+          'delete payload-kv false',
+          `delete payload-mcp-api-keys ${ownKey}`,
+          `delete payload-preferences ${ownPreference}`,
+          `delete users ${ownId}`,
+          'read payload-jobs false',
+          'read payload-kv false',
+          `read payload-mcp-api-keys ${ownKey}`,
+          `read payload-preferences ${ownPreference}`,
+          `unlock users ${ownId}`,
+          'update payload-jobs false',
+          'update payload-kv false',
+          `update payload-mcp-api-keys ${ownKey}`,
+          `update payload-preferences ${ownPreference}`,
+          `update users ${ownId}`,
         ])
         expect(keyWrites).toEqual([])
         refused(
