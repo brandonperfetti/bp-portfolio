@@ -8,6 +8,7 @@ import type { Payload } from 'payload'
 
 import { ACCOUNT_CHANGED_ERROR } from '../src/access/guardAccounts'
 import { POST_GONE_ERROR } from '../src/access/guardScheduling'
+import { lockPostUpdate } from '../src/access/postWrites'
 import { createFixturePost } from './fixtures/payload-fixtures'
 
 /**
@@ -901,6 +902,11 @@ describe.skipIf(!connectionString)(
           await expect(lock('NO KEY UPDATE')).rejects.toThrow()
           expect(await lock('KEY SHARE')).toEqual([{ id }])
         })
+      })
+
+      it('a save takes the lock before any other hook of the change', () => {
+        const posts = config.collections.find(({ slug }) => slug === 'posts')!
+        expect(posts.hooks.beforeChange[0]).toBe(lockPostUpdate)
       })
 
       it('two saves at once leave one latest version', async () => {
