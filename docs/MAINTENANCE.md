@@ -412,17 +412,12 @@ before the new code serves, and the code that still serves then may read them.
   a deployment that has the roles, making an account now fails unless Owner is
   chosen.
 
-**When it refuses**, decide about each account it counts, with Brandon. On a
-deployment that has the roles, an owner carries it out in `/admin`:
+**When it refuses**, decide about each account it counts, with Brandon. Run
+reviewed SQL on the one id, read the rows it returns, and only then `commit;`.
 
-- An account that should not have the whole CMS: delete its MCP keys, then the
-  account.
-- One that should: delete its MCP keys, set it a new password, then make it an
-  owner. What was handed out while it was limited must not get the whole CMS.
-
-On a deployment from before the roles nobody can: there is no role field, and an
-account deletes only itself. There, run reviewed SQL on the one id, read the rows
-it returns, and only then `commit;`. To delete the account:
+An account that should not have the whole CMS is deleted, its MCP keys first. On
+a deployment that has the roles an owner can do it in `/admin`; on one from
+before them nobody can.
 
 ```sql
 begin;
@@ -431,8 +426,10 @@ delete from users where id = <id> and role is distinct from 'owner'
   returning id, email;
 ```
 
-To make it an owner, which also ends its sessions and any password reset under
-way (it sets a new password with "Forgot password?"):
+An account that should have it becomes an owner with SQL, not in `/admin`. What
+was handed out while it was limited must not get the whole CMS, so this deletes
+its keys, ends its sessions and clears its password and any reset under way.
+The account then sets a new password with "Forgot password?".
 
 ```sql
 begin;
