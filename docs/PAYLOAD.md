@@ -184,9 +184,9 @@ seed, test or MCP write.
   in `src/hooks/draftSaveIntent.ts`, which the Pages unpublish guard reads to
   let a Local-API draft save through when it does not move the page (#197).
   `[source: payload 3.88.0; beforeOperation/afterOperation at 3.94.2]`
-- **A post delete requires an active request transaction, whoever deletes;
-  `disableTransaction: true` without one is refused.** The lock that keeps a
-  schedule from outliving its post holds only inside it
+- **Post updates and deletes require an active request transaction, whoever
+  writes; `disableTransaction: true` without one is refused.** The row lock that
+  puts a post's saves, schedules and deletes in order holds only inside it
   (`src/access/postWrites.ts`).
 
 ## Database connections

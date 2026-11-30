@@ -1,11 +1,39 @@
 import { sql } from '@payloadcms/db-postgres'
 import type {
+  CollectionBeforeChangeHook,
   CollectionBeforeDeleteHook,
   Payload,
   PayloadRequest,
 } from 'payload'
 
 import { transactionDb } from '@/access/transactionDb'
+
+const lockPost = async (req: PayloadRequest, id: number): Promise<void> => {
+  const db = await transactionDb(req)
+  await db.execute(sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`)
+}
+
+/**
+ * Hold a post's row before anything of an update is written (#489).
+ *
+ * @remarks A draft save or an autosave writes versions only, so two of them
+ * could each leave a version marked as the latest, and the post would be listed
+ * twice. A save and a delete could also lock the post and its versions in
+ * opposite orders. With the row held first, they go one at a time.
+ *
+ * `FOR NO KEY UPDATE` is the lock a write of the row takes; `FOR UPDATE` would
+ * deadlock two posts that list each other as related. Runs first in
+ * `beforeChange`.
+ */
+export const lockPostUpdate: CollectionBeforeChangeHook = async ({
+  data,
+  operation,
+  originalDoc,
+  req,
+}) => {
+  if (operation === 'update') await lockPost(req, Number(originalDoc?.id))
+  return data
+}
 
 /** The posts each request is deleting, from `markPostDelete` to the delete. */
 const deleting = new WeakMap<object, Set<number>>()
@@ -42,8 +70,7 @@ const guarded = new WeakSet<Payload['db']>()
  * schedule queued in between would be left behind for a post that is gone. With
  * the row held from the first of those writes, `guardScheduling` either queued
  * before it, and its job is deleted too, or waits and is refused. It also puts a
- * delete in the order of a save, which writes the post before its version, so
- * the two wait for each other and do not deadlock.
+ * delete in the order of a save (`lockPostUpdate`): the post, then its versions.
  *
  * Deleting the versions is the first write to the post's own rows, after the
  * edit-lock check. A save's old-version cleanup calls the same method: only a
@@ -66,10 +93,7 @@ export const guardPostDeletes = (payload: Payload): void => {
       args.req &&
       deleting.get(args.req)?.delete(id)
     ) {
-      const write = await transactionDb(args.req as PayloadRequest)
-      await write.execute(
-        sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
-      )
+      await lockPost(args.req as PayloadRequest, id)
     }
     return deleteVersions(args)
   }

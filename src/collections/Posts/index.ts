@@ -40,7 +40,7 @@ import {
   deleteCorvusEmbeddings,
   refreshCorvusEmbeddings,
 } from '@/hooks/corvusEmbeddings'
-import { markPostDelete } from '@/access/postWrites'
+import { lockPostUpdate, markPostDelete } from '@/access/postWrites'
 import { revalidateDelete, revalidatePost } from './hooks/revalidatePost'
 import { computePostPath, validatePostPlacement } from './hooks/postPlacement'
 import { ROOT_PAGE_SLUG } from '@/fields/slug/slugPaths'
@@ -431,7 +431,8 @@ export const Posts: CollectionConfig = {
     // `capturePublishedSlug` must run before the write: it reads the main-table
     // row, which is the only place the currently-served slug survives an
     // autosaved draft (see createPathRedirect).
-    beforeChange: [capturePublishedSlug, computePostPath],
+    // `lockPostUpdate` runs first: it holds the row for the rest of the write.
+    beforeChange: [lockPostUpdate, capturePublishedSlug, computePostPath],
     afterChange: [
       revalidatePost,
       createPathRedirect,

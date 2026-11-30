@@ -205,6 +205,24 @@ describe.skipIf(!connectionString)(
         }
       })
 
+      it('gives up when it cannot have its lock, so sign-ins do not wait behind it', async () => {
+        const other = new PgClient({
+          connectionString: Object.assign(new URL(connectionString!), {
+            pathname: `/${scratch}`,
+          }).href,
+        })
+        await other.connect()
+        try {
+          await client.query("UPDATE users SET role = 'owner'")
+          const before = await state()
+          await other.query('BEGIN; SELECT 1 FROM users')
+          expect(await refusal()).toContain('lock timeout')
+          expect(await state()).toBe(before)
+        } finally {
+          await other.end()
+        }
+      }, 30_000)
+
       it('goes through when every account is an owner, and drops no column or row', async () => {
         await client.query("UPDATE users SET role = 'owner'")
         const before = await rows('SELECT * FROM users ORDER BY id')

@@ -151,12 +151,14 @@ describe.skipIf(!connectionString)(
     /**
      * Hold `lock` in a transaction of its own and start `write`. Reports whether
      * `write` waited for it, whether it held the advisory lock `queue` while it
-     * waited, and what it answered once the lock was let go.
+     * waited, and what it answered once the lock was let go. `meanwhile` is
+     * run by the holder while `write` waits: it fails if `write` is in its way.
      */
     const holding = async <T>(
       lock: ReturnType<typeof sql>,
       write: () => Promise<T>,
       queue?: [number, number],
+      meanwhile?: ReturnType<typeof sql>,
     ): Promise<{ blocked: boolean; queued: boolean; outcome: T }> => {
       const holder = (await payload.db.beginTransaction()) as string
       let answered = false
@@ -177,6 +179,11 @@ describe.skipIf(!connectionString)(
               AND classid = ${queue[0]} AND objid = ${queue[1]}
               AND pid = ANY(${`{${waiters.join(',')}}`}::int[])`)
           queued = held.length > 0
+        }
+        if (waiters && meanwhile) {
+          const { db } = adapter().sessions[holder]
+          await db.execute(sql`SET LOCAL lock_timeout = '2s'`)
+          await db.execute(meanwhile)
         }
       } finally {
         await payload.db.rollbackTransaction(holder)
@@ -280,6 +287,18 @@ describe.skipIf(!connectionString)(
           sql`SELECT title, _status AS status FROM posts WHERE id = ${id}`,
         )
       )[0]
+    const draftSave = (
+      id: number,
+      transactionID: string,
+      title = `${MARKER} saved`,
+    ) =>
+      payload.update({
+        collection: 'posts',
+        id,
+        draft: true,
+        data: { title },
+        req: { transactionID } as never,
+      })
     const schedule = (id: number, req?: never) =>
       payload.jobs.queue({
         task: 'schedulePublish',
@@ -290,9 +309,11 @@ describe.skipIf(!connectionString)(
         } as never,
         req,
       })
+    /** The scheduled publishes of posts: a page can have the same id. */
+    const ofPosts = sql`task_slug = 'schedulePublish' AND input->'doc'->>'relationTo' = 'posts'`
     const jobs = (id: number) =>
       rows(
-        sql`SELECT id FROM payload_jobs WHERE input->'doc'->>'value' = ${String(id)}`,
+        sql`SELECT id FROM payload_jobs WHERE ${ofPosts} AND input->'doc'->>'value' = ${String(id)}`,
       )
 
     const account = async (name: string) => {
@@ -734,7 +755,7 @@ describe.skipIf(!connectionString)(
           expect(await jobs(own)).toEqual([])
         } finally {
           await rows(
-            sql`DELETE FROM payload_jobs WHERE input->'doc'->>'value' IN (${String(deleted)}, ${String(own)})`,
+            sql`DELETE FROM payload_jobs WHERE ${ofPosts} AND input->'doc'->>'value' IN (${String(deleted)}, ${String(own)})`,
           )
         }
         const kept = await draftPost()
@@ -762,6 +783,9 @@ describe.skipIf(!connectionString)(
         const { blocked, outcome } = await holding(
           sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
           () => call('DELETE', `/posts/${id}`, 'staff'),
+          undefined,
+          // What a save does next, with the post already its own.
+          sql`UPDATE _posts_v SET latest = latest WHERE parent_id = ${id}`,
         )
         expect(blocked).toBe(true)
         expect(outcome.status, outcome.text).toBe(200)
@@ -796,21 +820,70 @@ describe.skipIf(!connectionString)(
         ).not.toEqual([])
       })
 
-      it('a publish that prunes old versions does not lock the post like a delete', async () => {
+      it.each([
+        ['a draft save', '?draft=true', {}],
+        ['an autosave', '?draft=true&autosave=true', {}],
+        ['a publish', '', { _status: 'published' }],
+        ['an unpublish', '', { _status: 'draft' }],
+      ])('%s waits for the post before it writes', async (_, query, data) => {
         const id = await draftPost()
-        await rows(sql`
-          INSERT INTO _posts_v (parent_id, version_title, version__status, created_at, updated_at)
-          SELECT ${id}, 'old', 'draft', '2000-01-01', '2000-01-01'
-            FROM generate_series(1, 60)`)
-        const reply = await call('PATCH', `/posts/${id}`, 'staff', {
-          _status: 'published',
-          title: `${MARKER} pruned`,
-        })
-        expect(reply.status, reply.text).toBe(200)
-        const [{ n }] = await rows(
-          sql`SELECT count(*)::int AS n FROM _posts_v WHERE parent_id = ${id} AND version_title = 'old'`,
+        const { blocked, outcome } = await holding(
+          sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
+          () =>
+            call('PATCH', `/posts/${id}${query}`, 'staff', {
+              title: `${MARKER} waits`,
+              ...data,
+            }),
+          undefined,
+          // Free while the save waits: it has locked nothing after the post.
+          sql`UPDATE _posts_v SET latest = latest WHERE parent_id = ${id}`,
         )
-        expect(n).toBeLessThan(60)
+        expect(blocked).toBe(true)
+        expect(outcome.status, outcome.text).toBe(200)
+      })
+
+      it('two saves at once leave one latest version', async () => {
+        const id = await draftPost()
+        const reply = await race(
+          (transactionID) => draftSave(id, transactionID),
+          () =>
+            call('PATCH', `/posts/${id}?draft=true&autosave=true`, 'staff', {
+              title: `${MARKER} second`,
+            }),
+        )
+        expect(reply.status, reply.text).toBe(200)
+        const latest = await rows(
+          sql`SELECT version_title AS title FROM _posts_v WHERE parent_id = ${id} AND latest`,
+        )
+        expect(latest).toEqual([{ title: `${MARKER} second` }])
+      })
+
+      it('a delete behind a draft save takes the version it wrote too', async () => {
+        const id = await draftPost()
+        const marker = `${MARKER} saved before delete`
+        const reply = await race(
+          (transactionID) => draftSave(id, transactionID, marker),
+          () => call('DELETE', `/posts/${id}`, 'staff'),
+        )
+        expect(reply.status, reply.text).toBe(200)
+        expect(
+          await rows(
+            sql`SELECT parent_id FROM _posts_v WHERE version_title = ${marker}`,
+          ),
+        ).toEqual([])
+      })
+
+      it('an update without a transaction is refused', async () => {
+        const id = await draftPost()
+        await expect(
+          payload.update({
+            collection: 'posts',
+            id,
+            data: { title: `${MARKER} no transaction` },
+            disableTransaction: true,
+          }),
+        ).rejects.toThrow('no longer active')
+        expect((await postRow(id)).title).toBe(`${MARKER} draft`)
       })
 
       it('a schedule whose commit fails says so', async () => {
@@ -831,13 +904,7 @@ describe.skipIf(!connectionString)(
         const id = await draftPost()
         await inTransaction(async (transactionID) => {
           const req = { transactionID } as never
-          await payload.update({
-            collection: 'posts',
-            id,
-            draft: true,
-            data: { title: `${MARKER} same transaction` },
-            req,
-          })
+          await draftSave(id, transactionID)
           await schedule(id, req)
         })
         expect(await jobs(id)).toHaveLength(1)
@@ -958,6 +1025,81 @@ describe.skipIf(!connectionString)(
           })
           expect(write.status === 200, String(as)).toBe(seen)
         }
+      })
+
+      it('the built config gives a visitor these reads only, staff the rest, and a key row no write of ours', async () => {
+        const visitor: string[] = []
+        const notStaff: string[] = []
+        const keyWrites: string[] = []
+        for (const [operations, configs] of [
+          [['create', 'read', 'update', 'delete'], config.collections],
+          [['read', 'update'], config.globals],
+        ] as const) {
+          for (const { access, slug: name, versions } of configs) {
+            const all: string[] = [...operations]
+            if (versions) all.push('readVersions')
+            if (name === 'users') all.push('unlock')
+            for (const operation of all) {
+              const allows = (user: Row | null): unknown => {
+                const rule = (access as Row)[operation] as
+                  ((args: unknown) => unknown) | undefined
+                const req = { payload, query: {}, user }
+                return rule ? rule({ req }) : Boolean(user)
+              }
+              const line = `${operation} ${name}`
+              const open = await allows(null)
+              if (open === true) visitor.push(line)
+              else if (open) visitor.push(`${line} ${JSON.stringify(open)}`)
+              if (!(await allows({ id: 1, collection: 'users' }))) {
+                notStaff.push(line)
+              }
+              // Payload's and the plugins' own collections ask for any user. No
+              // request signs in as a key (below).
+              const ours = !/^(payload-|redirects$|search$)/.test(name)
+              const key = { id: 1, collection: 'payload-mcp-api-keys' }
+              if (ours && !/^read/.test(operation) && (await allows(key))) {
+                keyWrites.push(line)
+              }
+            }
+          }
+        }
+        const published = JSON.stringify({ _status: { equals: 'published' } })
+        expect(visitor.sort()).toEqual([
+          'read authors',
+          'read categories',
+          'read cookie-consent',
+          'read footer',
+          'read identity',
+          'read media',
+          'read navigation',
+          `read pages ${published}`,
+          `read posts ${published}`,
+          'read projects',
+          'read redirects',
+          'read search',
+          'read site-settings',
+          'read tags',
+          'read tech-stack',
+          'read uses',
+          'read work-history',
+        ])
+        expect(notStaff.sort()).toEqual([
+          'create payload-jobs',
+          'create payload-kv',
+          'create search',
+          'delete payload-jobs',
+          'delete payload-kv',
+          'read payload-jobs',
+          'read payload-kv',
+          'update payload-jobs',
+          'update payload-kv',
+        ])
+        expect(keyWrites).toEqual([])
+        refused(
+          await call('POST', '/search/reindex', null, {
+            collections: ['posts'],
+          }),
+        )
       })
 
       it.each([
