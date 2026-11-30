@@ -549,8 +549,42 @@ describe.skipIf(!connectionString)(
       })
       await schedule(id)
 
+      const locks = async () =>
+        (
+          await payload.count({
+            collection: 'payload-locked-documents',
+            overrideAccess: true,
+            where: {
+              and: [
+                { 'document.relationTo': { equals: 'posts' } },
+                { 'document.value': { equals: id } },
+              ],
+            },
+          })
+        ).totalDocs
+      expect(await locks()).toBe(1)
+
       expect(await run()).toEqual({ ...NOTHING, succeeded: 1 })
       expect(await statusOf('posts', id)).toBe('published')
+      expect(await locks()).toBe(0)
+    })
+
+    it('names the document in the server log before it runs the job', async () => {
+      const id = await post('draft')
+      const jobID = await schedule(id)
+      const logged = vi.spyOn(payload.logger, 'info')
+      vi.spyOn(payload.jobs, 'run').mockImplementationOnce(async () => {
+        expect(logged).toHaveBeenCalledWith({
+          doc: `posts/${id}`,
+          jobID,
+          msg: '[schedules] running a schedule',
+          wanted: 'published',
+        })
+        throw new Error('the run died')
+      })
+
+      await expect(runOnce()).rejects.toThrow('the run died')
+      logged.mockRestore()
     })
 
     it('says so when a job that is due cannot be claimed, and does not take it for ever', async () => {

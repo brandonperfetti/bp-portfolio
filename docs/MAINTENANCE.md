@@ -483,6 +483,9 @@ Each says why in `error`; a failure's detail is in the server log.
   may already have changed while its cached page has not. Compare the two; if
   they differ, purge (`/api/revalidate`). If no row is left, the server log
   names the document (`[schedules] running a schedule`).
+- A 500 with `could not be claimed` in the server log ran nothing. Every call
+  stops at that job, the earliest due, until it is six hours late: delete its
+  row and schedule it again.
 - "The site answered 401" means the two values differ, or the deployment
   predates the secret.
 - "Another run is under way" clears by itself within minutes. If it repeats,

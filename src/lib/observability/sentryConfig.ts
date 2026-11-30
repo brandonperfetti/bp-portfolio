@@ -753,7 +753,7 @@ export function sentryRedactBreadcrumb<B extends SentryBreadcrumbLike>(
 
 /** The request headers a credential of this project or its host arrives in. */
 const CREDENTIAL_HEADERS =
-  'authorization|cookie|proxy-authorization|x-vercel-(oidc-token|protection-bypass|proxy-signature|sc-headers)'
+  'authorization|cookie|proxy-authorization|x-clerk-auth-(signature|token)|x-vercel-(oidc-token|protection-bypass|proxy-signature|sc-headers)'
 const CREDENTIAL_HEADER = new RegExp(`^(${CREDENTIAL_HEADERS})$`, 'i')
 /** The same headers as a span attribute, which spells `-` as `_`. */
 const CREDENTIAL_ATTRIBUTE = new RegExp(
