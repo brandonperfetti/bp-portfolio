@@ -146,7 +146,7 @@ const targetOf = (input: Input) => {
  * off, because the publish may have been stored before the run died. Payload
  * reports a lost commit as done and deletes the job, so the run looks for the
  * version the publish makes as well as the document's status, and a job that
- * left neither is stored again as failed. The status alone would not tell: a
+ * did not leave both is stored again as failed. The status alone would not tell: a
  * live post with a newer draft is published before the job as well as after it.
  *
  * @param payload - The Payload instance.
