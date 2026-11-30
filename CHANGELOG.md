@@ -57,9 +57,11 @@ Release PR [#514](https://github.com/brandonperfetti/bp-portfolio/pull/514) ·
 **Known limits.** Deploy while nobody edits: the migrations lock the users, posts,
 post versions and media tables. Reads of them wait too, and a save can collide
 with the first migration, which has no lock timeout. A migration that fails or is
-cancelled leaves nothing of itself behind, and the build can be run again. When
-two saves of one post overlap, the later one also stores the fields it read
-before the first, as in earlier releases.
+cancelled before its commit leaves nothing of itself behind. If the connection is
+lost during the commit, it may have been applied, together with its record.
+Either way the build can be run again. When two saves of one post overlap, the
+later one also stores the fields it read before the first, as in earlier
+releases.
 
 ## v2026.11.29
 
