@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -50,6 +50,11 @@ describe('the scheduled-publishes step', () => {
   let seen: { authorization?: string; method?: string; url?: string }[]
 
   beforeAll(async () => {
+    // GitHub's runners have it. Without it the step answers as it does to a bad
+    // reply, so the cases for those would pass without it.
+    if (spawnSync('jq', ['--version']).status !== 0) {
+      throw new Error('these tests need jq on PATH (brew install jq)')
+    }
     dir = mkdtempSync(path.join(os.tmpdir(), 'scheduled-publishes-'))
     server = createServer((req, res) => {
       seen.push({
