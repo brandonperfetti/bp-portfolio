@@ -55,14 +55,18 @@
 
 **Schedule publish** in `/admin` (the menu beside Publish, on a post or a page)
 stores a job that publishes or unpublishes it at a time you pick. A GitHub
-workflow has production run what is due every 15 minutes (#510), so allow up to
-about half an hour. What starts it and how to stop it is in
+workflow has production run what is due every 15 minutes (#510), but GitHub
+starts it late: usually within the hour, sometimes two. Do not schedule
+something that must be out at an exact minute. What starts it and how to stop it is in
 [`docs/MAINTENANCE.md`](MAINTENANCE.md) § Scheduled publishes.
 
 - It publishes the draft as it is **stored when the job runs**, as the account
   that scheduled it, with that account's access at that moment.
+- Cancel before the time, not at it: one that has started publishes anyway.
 - A schedule that did not run within **six hours** of its time never runs. One
-  that failed is not retried. Schedule it again in either case.
+  that failed is not retried. Schedule it again in either case. It also fails
+  while another owner account has the document open and has edited it in the
+  last five minutes.
 - Staging has no clock: nothing scheduled there runs by itself.
 
 **A future `publishedAt` is not a schedule.** A published post with one is kept

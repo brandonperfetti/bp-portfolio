@@ -38,7 +38,9 @@ What a reader or editor can do with it, and which tests prove it, is
   (palette index), `contact` (contact form via Resend), `newsletter`
   and `newsletter/confirm` (Newsletter Signup block → confirmation email →
   Resend list, double opt-in), `clerk/webhook` (email capture),
-  `revalidate` (secret-gated ISR).
+  `revalidate` (secret-gated ISR), `scheduled-publishes` (secret-gated clock
+  for Payload's scheduled publishes, `src/lib/jobs/scheduledPublishes.ts`,
+  #510).
 - `src/collections/`, `src/globals/`, `src/blocks/`, `src/fields/`,
   `src/access/` — Payload schema. `src/payload.config.ts` is the single
   config entry.

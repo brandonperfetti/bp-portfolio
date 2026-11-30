@@ -212,6 +212,9 @@ a statement runs.
 - `releaseRequestTransaction` covers one Users operation over REST and GraphQL,
   which then holds one connection at a time. Others can still hold one while
   waiting for another, and end with the timeout's error.
+- `runScheduledPublishes` (`src/lib/jobs/scheduledPublishes.ts`) holds one for
+  its lock while the job uses others. Only one run holds it at a time, and
+  Postgres ends the transaction if it sits idle for two minutes.
 
 `evals/pool-waits-integration.test.ts` pins these.
 
