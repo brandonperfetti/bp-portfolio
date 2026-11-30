@@ -1,0 +1,89 @@
+# Runs the scheduled publishes and unpublishes that are due, on PRODUCTION (#510).
+#
+# "Schedule publish" in /admin only stores a job. This is the clock that has it
+# run: it posts to /api/scheduled-publishes, which runs what is due and answers
+# in counts. What runs, and as whom, is src/lib/jobs/scheduledPublishes.ts. How
+# it is turned on and off is docs/MAINTENANCE.md.
+#
+# Required repo secret (Settings → Secrets and variables → Actions):
+#   SCHEDULE_RUNNER_SECRET — the same value as the variable of that name in
+#                            Vercel's Production environment. Until it is set
+#                            this workflow does nothing and stays green.
+#
+# Notes:
+# - The repository and its logs are public: only counts are printed, never a
+#   title, a slug or the response itself.
+# - A run is red when a schedule was not carried out, or the site could not be
+#   reached. GitHub mails that to whoever last changed the schedule below. A
+#   schedule that was not carried out is reported once and never retried.
+# - GitHub starts schedules late when it is busy (5 to 16 minutes, measured on
+#   this repo's weekly job) and can drop one; the next run takes what is due.
+# - It disables them after 60 days without repo activity.
+
+name: scheduled-publishes
+
+on:
+  schedule:
+    # Off the quarter hours, when GitHub's queue is longest.
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+# Nothing here reads the repository.
+permissions: {}
+
+# A second run would find the queue locked. Never cancel one half done.
+concurrency:
+  group: scheduled-publishes
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Run due schedules (production)
+    # A manual run takes this file from the branch it names.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Run what is due
+        env:
+          ENDPOINT: https://brandonperfetti.com/api/scheduled-publishes
+          SCHEDULE_RUNNER_SECRET: ${{ secrets.SCHEDULE_RUNNER_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SCHEDULE_RUNNER_SECRET}" ]; then
+            echo "SCHEDULE_RUNNER_SECRET is not set: nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # The secret goes in on stdin, so it is in no argument list. Redirects
+          # are not followed, so it goes to no other origin.
+          body=$(mktemp)
+          status=$(printf 'header = "Authorization: Bearer %s"\n' "$SCHEDULE_RUNNER_SECRET" |
+            curl --config - --silent --request POST --max-time 330 \
+              --output "$body" --write-out '%{http_code}' "$ENDPOINT") || {
+            echo "::error::The site could not be reached (curl exit $?)."
+            exit 1
+          }
+          if [ "$status" != 200 ]; then
+            echo "::error::The site answered ${status}."
+            exit 1
+          fi
+
+          # Printed only if it is exactly what the route answers.
+          if ! counts=$(jq -er '
+            [.succeeded, .failed, .missed, .interrupted, .noAccount] as $n
+            | if .ok == true and ($n | all(type == "number"))
+                and ([.busy, .finished] | all(type == "boolean"))
+              then "\($n[0]) \($n[1]) \($n[2]) \($n[3]) \($n[4]) \(.busy) \(.finished)"
+              else empty end' "$body" 2>/dev/null); then
+            echo "::error::The site did not answer with counts."
+            exit 1
+          fi
+          read -r succeeded failed missed interrupted no_account busy finished <<< "$counts"
+          echo "succeeded=${succeeded} failed=${failed} missed=${missed} interrupted=${interrupted} noAccount=${no_account} busy=${busy} finished=${finished}" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [ $((failed + missed + interrupted + no_account)) -gt 0 ]; then
+            echo "::error::A schedule was not carried out. See docs/MAINTENANCE.md, Scheduled publishes."
+            exit 1
+          fi
