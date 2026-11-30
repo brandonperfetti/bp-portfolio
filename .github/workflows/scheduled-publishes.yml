@@ -15,8 +15,9 @@
 # - The repository and its logs are public: only counts are printed, never a
 #   title, a slug or the response itself.
 # - A run is red when a schedule was not carried out, or the site could not be
-#   reached. GitHub mails that to whoever last changed the schedule below. A
-#   schedule that was not carried out is reported once and never retried.
+#   reached. GitHub mails that to whoever last changed the schedule below, if
+#   their notification settings ask for it. A schedule that was not carried out
+#   is reported once and never retried.
 # - GitHub starts schedules late when it is busy, and can drop one; the next run
 #   takes what is due. Measured 2026-11-29 on this repo's scheduled workflows
 #   (184 runs since 2026-03-14): median 3 to 28 minutes late by workflow, the

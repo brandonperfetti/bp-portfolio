@@ -8,10 +8,11 @@ const TASK = 'schedulePublish'
  * How late a schedule may still run: six hours.
  *
  * @remarks Something scheduled for this morning should not appear days later,
- * when an owner has long stopped expecting it. That is also what makes the
- * first run safe: every schedule stored before anything ran them is older than
- * this, and is refused instead of fired (#510). Long enough to outlast a late
- * or dropped run of the caller.
+ * when an owner has long stopped expecting it. It also keeps the first run from
+ * firing what was stored long before anything ran schedules (#510). One that is
+ * less late than this does run then, so the owner reads the list of stored
+ * schedules first (`docs/MAINTENANCE.md` § Scheduled publishes). Long enough to
+ * outlast a late or dropped run of the caller.
  */
 export const GRACE_MS = 6 * 60 * 60 * 1000
 
