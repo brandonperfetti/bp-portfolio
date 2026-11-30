@@ -412,33 +412,25 @@ before the new code serves, and the code that still serves then may read them.
   a deployment that has the roles, making an account now fails unless Owner is
   chosen.
 
-**When it refuses**, decide about each account it counts, with Brandon. Run
-reviewed SQL on the one id, read the rows it returns, and only then `commit;`.
+**When it refuses**, decide about each account it counts, with Brandon. Never
+promote one: its sessions, keys and password were handed out while it was
+limited, and a request already running can put them back. Delete it, and if its
+person should have the CMS, an owner makes a new account after the migration.
 
-An account that should not have the whole CMS is deleted, its MCP keys first. On
-a deployment that has the roles an owner can do it in `/admin`; on one from
-before them nobody can.
+On a deployment that has the roles, an owner deletes its keys and then the
+account in `/admin`. On one from before them nobody can: run this reviewed SQL on
+the one id, and `commit;` only if it returns that account (no row: `rollback;`).
 
 ```sql
 begin;
-delete from payload_mcp_api_keys where user_id = <id>;
+delete from payload_mcp_api_keys where user_id = (
+  select id from users where id = <id> and role is distinct from 'owner');
 delete from users where id = <id> and role is distinct from 'owner'
   returning id, email;
 ```
 
-An account that should have it becomes an owner with SQL, not in `/admin`. What
-was handed out while it was limited must not get the whole CMS, so this deletes
-its keys, ends its sessions and clears its password and any reset under way.
-The account then sets a new password with "Forgot password?".
-
-```sql
-begin;
-delete from payload_mcp_api_keys where user_id = <id>;
-delete from users_sessions where _parent_id = <id>;
-update users set role = 'owner', reset_password_token = null,
-       reset_password_expiration = null, hash = null, salt = null
- where id = <id> and role is distinct from 'owner' returning id, email;
-```
+Either way, look again afterwards: a request already running can bring the
+account back, still not an owner. Repeat until it stays gone.
 
 **Rolling back** the code needs nothing in the database. A build that still has
 the roles sees every account as an owner, and cannot make an agent account.
