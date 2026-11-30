@@ -223,10 +223,10 @@ stay where they are:
     `src/payload.config.ts` holds them to staff.
 - **What access functions cannot see is guarded around `payload.db`**
   (`src/access/guards.ts`), installed on every connect and not in `onInit`.
-  `guardAccounts` refuses a write of an account row that was changed or deleted
-  since the request read it (a `409`): Payload's login, refresh and logout write
-  the whole row back, and would undo a password change or bring a deleted
-  account back. Its writers queue for an advisory lock, so an account's own
+  `guardAccounts` refuses a write of an account row that was deleted, or whose
+  email or password changed, since the request read it (a `409`): Payload's
+  login, refresh and logout write the whole row back, and would undo a password
+  change or bring a deleted account back. Its writers queue for an advisory lock, so an account's own
   requests cannot hold off its deletion. Logging an account out does not end a
   request that is running: change its password. `guardScheduling` and
   `guardPostDeletes` order a schedule and a delete of the same post, and report

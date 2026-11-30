@@ -1047,6 +1047,7 @@ describe.skipIf(!connectionString)(
         const both = await mcp([publish(one), publish(two)])
         expect(both.status, both.text).toBe(413)
         expect((await postRow(one)).status).toBe('draft')
+        expect((await postRow(two)).status).toBe('draft')
         const reply = await mcp([publish(one)])
         expect(reply.text).toContain('updated successfully')
         expect((await postRow(one)).status).toBe('published')
@@ -1058,17 +1059,23 @@ describe.skipIf(!connectionString)(
         refused(await keys(null))
       })
 
-      it('cannot make a key that acts as a colleague', async () => {
+      it('makes keys that act as itself, whichever account it names', async () => {
+        const label = `${MARKER} foreign`
         const reply = await call('POST', '/payload-mcp-api-keys', 'staff', {
           apiKey: randomUUID(),
           enableAPIKey: true,
-          label: `${MARKER} foreign`,
+          label,
           user: ids.colleague,
         })
+        expect(reply.status, reply.text).toBe(201)
+        const made = await rows(
+          sql`SELECT user_id::int AS user FROM payload_mcp_api_keys WHERE label = ${label}`,
+        )
+        expect(made).toEqual([{ user: ids.staff }])
         const found = await rows(
           sql`SELECT user_id FROM payload_mcp_api_keys WHERE user_id = ${ids.colleague}`,
         )
-        expect(found, reply.text).toEqual([])
+        expect(found).toEqual([])
       })
 
       it('reads gated bodies and drafts; a visitor and a key sent as a session read neither', async () => {
