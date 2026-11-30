@@ -412,17 +412,35 @@ before the new code serves, and the code that still serves then may read them.
   a deployment that has the roles, making an account now fails unless Owner is
   chosen.
 
-**When it refuses**, decide about each account it counts, with Brandon. An
-account that should not have the whole CMS: delete its MCP keys, then the
-account. One that should: delete the keys it was given while it was limited,
-then make it an owner. On a deployment that has the roles, an owner does both in
-`/admin`. On one from before the roles, nobody can: there is no role field, and
-an account deletes only itself. There, run reviewed SQL on the one id, in a
-transaction, and read the rows back before the commit:
+**When it refuses**, decide about each account it counts, with Brandon. On a
+deployment that has the roles, an owner carries it out in `/admin`:
+
+- An account that should not have the whole CMS: delete its MCP keys, then the
+  account.
+- One that should: delete its MCP keys, set it a new password, then make it an
+  owner. What was handed out while it was limited must not get the whole CMS.
+
+On a deployment from before the roles nobody can: there is no role field, and an
+account deletes only itself. There, run reviewed SQL on the one id, read the rows
+it returns, and only then `commit;`. To delete the account:
 
 ```sql
+begin;
 delete from payload_mcp_api_keys where user_id = <id>;
-update users set role = 'owner' where id = <id>; -- or: delete from users where id = <id>
+delete from users where id = <id> and role is distinct from 'owner'
+  returning id, email;
+```
+
+To make it an owner, which also ends its sessions and any password reset under
+way (it sets a new password with "Forgot password?"):
+
+```sql
+begin;
+delete from payload_mcp_api_keys where user_id = <id>;
+delete from users_sessions where _parent_id = <id>;
+update users set role = 'owner', reset_password_token = null,
+       reset_password_expiration = null, hash = null, salt = null
+ where id = <id> and role is distinct from 'owner' returning id, email;
 ```
 
 **Rolling back** the code needs nothing in the database. A build that still has
