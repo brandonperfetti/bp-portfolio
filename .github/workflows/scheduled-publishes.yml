@@ -1,9 +1,10 @@
 # Runs the scheduled publishes and unpublishes that are due, on PRODUCTION (#510).
 #
 # "Schedule publish" in /admin only stores a job. This is the clock that has it
-# run: it posts to /api/scheduled-publishes, which runs what is due and answers
-# in counts. What runs, and as whom, is src/lib/jobs/scheduledPublishes.ts. How
-# it is turned on and off is docs/MAINTENANCE.md.
+# run: it posts to /api/scheduled-publishes, which runs the next one that is due
+# and answers in counts, until no more is due. What runs, and as whom, is
+# src/lib/jobs/scheduledPublishes.ts. How it is turned on and off is
+# docs/MAINTENANCE.md.
 #
 # Required repo secret (Settings → Secrets and variables → Actions):
 #   SCHEDULE_RUNNER_SECRET — the same value as the variable of that name in
@@ -16,8 +17,9 @@
 # - A run is red when a schedule was not carried out, or the site could not be
 #   reached. GitHub mails that to whoever last changed the schedule below. A
 #   schedule that was not carried out is reported once and never retried.
-# - GitHub starts schedules late when it is busy (5 to 16 minutes, measured on
-#   this repo's weekly job) and can drop one; the next run takes what is due.
+# - GitHub starts schedules late when it is busy, and can drop one; the next run
+#   takes what is due. Measured 2026-11-29 on this repo's five scheduled jobs:
+#   median 3 to 31 minutes late by job, the latest 117.
 # - It disables them after 60 days without repo activity.
 
 name: scheduled-publishes
@@ -39,7 +41,8 @@ concurrency:
 jobs:
   run:
     name: Run due schedules (production)
-    # A manual run takes this file from the branch it names.
+    # Against a manual run from a branch by mistake. It is no barrier to someone
+    # who can push one: the line is in their copy.
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -55,35 +58,44 @@ jobs:
             exit 0
           fi
 
-          # The secret goes in on stdin, so it is in no argument list. Redirects
-          # are not followed, so it goes to no other origin.
           body=$(mktemp)
-          status=$(printf 'header = "Authorization: Bearer %s"\n' "$SCHEDULE_RUNNER_SECRET" |
-            curl --config - --silent --request POST --max-time 330 \
-              --output "$body" --write-out '%{http_code}' "$ENDPOINT") || {
-            echo "::error::The site could not be reached (curl exit $?)."
+          succeeded=0 failed=0 missed=0 interrupted=0 invalid=0 busy=false more=true
+          report() {
+            echo "succeeded=${succeeded} failed=${failed} missed=${missed} interrupted=${interrupted} invalid=${invalid} busy=${busy} more=${more}" |
+              tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          stop() {
+            report
+            echo "::error::$1 See docs/MAINTENANCE.md, Scheduled publishes."
             exit 1
           }
-          if [ "$status" != 200 ]; then
-            echo "::error::The site answered ${status}."
-            exit 1
-          fi
 
-          # Printed only if it is exactly what the route answers.
-          if ! counts=$(jq -er '
-            [.succeeded, .failed, .missed, .interrupted, .noAccount] as $n
-            | if .ok == true and ($n | all(type == "number"))
-                and ([.busy, .finished] | all(type == "boolean"))
-              then "\($n[0]) \($n[1]) \($n[2]) \($n[3]) \($n[4]) \(.busy) \(.finished)"
-              else empty end' "$body" 2>/dev/null); then
-            echo "::error::The site did not answer with counts."
-            exit 1
-          fi
-          read -r succeeded failed missed interrupted no_account busy finished <<< "$counts"
-          echo "succeeded=${succeeded} failed=${failed} missed=${missed} interrupted=${interrupted} noAccount=${no_account} busy=${busy} finished=${finished}" |
-            tee -a "$GITHUB_STEP_SUMMARY"
+          # What is left after six minutes is the next run's.
+          while [ "$more" = true ] && [ "$SECONDS" -lt 360 ]; do
+            # The secret goes in on stdin, so it is in no argument list. Redirects
+            # are not followed, so it goes to no other origin.
+            status=$(printf 'header = "Authorization: Bearer %s"\n' "$SCHEDULE_RUNNER_SECRET" |
+              curl --config - --silent --request POST --max-time 75 \
+                --output "$body" --write-out '%{http_code}' "$ENDPOINT") ||
+              stop "The site did not answer (curl exit $?)."
+            [ "$status" = 200 ] || stop "The site answered ${status}."
 
-          if [ $((failed + missed + interrupted + no_account)) -gt 0 ]; then
-            echo "::error::A schedule was not carried out. See docs/MAINTENANCE.md, Scheduled publishes."
-            exit 1
-          fi
+            # Read only if it is exactly what the route answers.
+            counts=$(jq -er '
+              def count: type == "number" and . >= 0 and . == floor and . < 100000;
+              if .ok == true
+                and ([.succeeded, .failed, .missed, .interrupted, .invalid] | all(count))
+                and ([.busy, .more] | all(type == "boolean"))
+              then "\(.succeeded) \(.failed) \(.missed) \(.interrupted) \(.invalid) \(.busy) \(.more)"
+              else empty end' "$body" 2>/dev/null) ||
+              stop "The site did not answer with counts."
+            read -r s f m i v busy more <<< "$counts"
+            succeeded=$((succeeded + s)) failed=$((failed + f)) missed=$((missed + m))
+            interrupted=$((interrupted + i)) invalid=$((invalid + v))
+            # Runs of this workflow never overlap, so something else holds it.
+            [ "$busy" = false ] || stop "Another run is under way."
+          done
+
+          [ $((failed + missed + interrupted + invalid)) -eq 0 ] ||
+            stop "A schedule was not carried out."
+          report

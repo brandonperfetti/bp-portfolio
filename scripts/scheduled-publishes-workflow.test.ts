@@ -29,17 +29,24 @@ const NOTHING = {
   ok: true,
   busy: false,
   failed: 0,
-  finished: true,
   interrupted: 0,
+  invalid: 0,
   missed: 0,
-  noAccount: 0,
+  more: false,
   succeeded: 0,
 }
 
 describe('the scheduled-publishes step', () => {
   let server: Server
   let dir: string
-  let reply: { body: string; headers?: Record<string, string>; status: number }
+  type Answer = {
+    body: string
+    headers?: Record<string, string>
+    status: number
+  }
+  let reply: Answer
+  /** Given first, one per call. */
+  let replies: Answer[]
   let seen: { authorization?: string; method?: string; url?: string }[]
 
   beforeAll(async () => {
@@ -50,7 +57,8 @@ describe('the scheduled-publishes step', () => {
         method: req.method,
         url: req.url,
       })
-      res.writeHead(reply.status, reply.headers).end(reply.body)
+      const { body, headers, status } = replies.shift() ?? reply
+      res.writeHead(status, headers).end(body)
     })
     await new Promise<void>((resolve) =>
       server.listen(0, '127.0.0.1', () => resolve()),
@@ -64,6 +72,7 @@ describe('the scheduled-publishes step', () => {
 
   beforeEach(() => {
     seen = []
+    replies = []
     reply = { body: JSON.stringify(NOTHING), status: 200 }
   })
 
@@ -102,8 +111,44 @@ describe('the scheduled-publishes step', () => {
     ])
     expect(code).toBe(0)
     expect(output).toBe(
-      'succeeded=2 failed=0 missed=0 interrupted=0 noAccount=0 busy=false finished=true\n',
+      'succeeded=2 failed=0 missed=0 interrupted=0 invalid=0 busy=false more=false\n',
     )
+  })
+
+  it('calls again while more is due, and adds the counts up', async () => {
+    const answer = (counts: object) => ({
+      body: JSON.stringify({ ...NOTHING, ...counts }),
+      status: 200,
+    })
+    replies = [
+      answer({ missed: 1, more: true, succeeded: 1 }),
+      answer({ invalid: 1, more: true }),
+      answer({ more: true, succeeded: 1 }),
+    ]
+
+    const { code, output } = await step()
+
+    expect(seen).toHaveLength(4)
+    expect(code).toBe(1)
+    expect(output).toContain(
+      'succeeded=2 failed=0 missed=1 interrupted=0 invalid=1 busy=false more=false\n',
+    )
+  })
+
+  it('keeps its counts when a later call fails', async () => {
+    replies = [
+      {
+        body: JSON.stringify({ ...NOTHING, more: true, succeeded: 1 }),
+        status: 200,
+      },
+    ]
+    reply = { body: '', status: 504 }
+
+    const { code, output } = await step()
+
+    expect(code).toBe(1)
+    expect(output).toContain('succeeded=1')
+    expect(output).toContain('The site answered 504.')
   })
 
   it('does nothing, and stays green, while the secret is unset', async () => {
@@ -114,7 +159,7 @@ describe('the scheduled-publishes step', () => {
     expect(output).toContain('not set')
   })
 
-  it.each(['failed', 'missed', 'interrupted', 'noAccount'])(
+  it.each(['failed', 'missed', 'interrupted', 'invalid'])(
     'is red when a schedule was not carried out (%s)',
     async (count) => {
       reply.body = JSON.stringify({ ...NOTHING, [count]: 1, succeeded: 3 })
@@ -126,14 +171,15 @@ describe('the scheduled-publishes step', () => {
     },
   )
 
-  it.each([{ busy: true, finished: false }, { finished: false }])(
-    'is green when the rest waits for the next run (%j)',
-    async (state) => {
-      reply.body = JSON.stringify({ ...NOTHING, ...state })
+  it('is red when something else holds the queue: runs never overlap', async () => {
+    reply.body = JSON.stringify({ ...NOTHING, busy: true })
 
-      expect((await step()).code).toBe(0)
-    },
-  )
+    const { code, output } = await step()
+
+    expect(code).toBe(1)
+    expect(output).toContain('Another run is under way.')
+    expect(seen).toHaveLength(1)
+  })
 
   it.each([
     [401, '{"ok":false,"error":"Unauthorized"}'],
@@ -142,6 +188,11 @@ describe('the scheduled-publishes step', () => {
     [200, '{"ok":false,"error":"a title"}'],
     [200, JSON.stringify({ ...NOTHING, failed: 'a title' })],
     [200, JSON.stringify({ ...NOTHING, busy: 'a title' })],
+    [200, JSON.stringify({ ...NOTHING, more: 'a title' })],
+    [200, JSON.stringify({ ...NOTHING, failed: -1, missed: 1 })],
+    [200, JSON.stringify({ ...NOTHING, failed: 0.5 })],
+    [200, JSON.stringify({ ...NOTHING, failed: 'a[$(echo a title)]' })],
+    [200, JSON.stringify(NOTHING).replace('"failed":0', '"failed":1e1000')],
     [200, '{"ok":true}'],
     [200, ''],
   ])(
@@ -171,9 +222,7 @@ describe('the scheduled-publishes step', () => {
     const { code, output } = await step({ ENDPOINT: 'http://127.0.0.1:1/' })
 
     expect(code).toBe(1)
-    expect(output).toContain(
-      '::error::The site could not be reached (curl exit 7)',
-    )
+    expect(output).toContain('The site did not answer (curl exit 7)')
     expect(output).not.toContain(SECRET)
   })
 })
@@ -194,7 +243,7 @@ describe('the scheduled-publishes workflow', () => {
     expect(on).toContain("cron: '7,22,37,52 * * * *'")
   })
 
-  it('runs from master only, so a branch’s own copy never gets the secret', () => {
+  it('does not run by hand from a branch by mistake', () => {
     expect(workflow).toMatch(/^ {4}if: github\.ref == 'refs\/heads\/master'$/m)
   })
 
