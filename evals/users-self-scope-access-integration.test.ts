@@ -67,8 +67,7 @@ describe.skipIf(!connectionString)(
       const email = `${MARKER}-${label}@example.test`
       const doc = await payload.create({
         collection: 'users',
-        // Owners: the rule under test is the one between two of them (#489).
-        data: { email, password: PASSWORD, name: label, role: 'owner' },
+        data: { email, password: PASSWORD, name: label },
         overrideAccess: true,
       })
       return { ...doc, collection: 'users' as const }

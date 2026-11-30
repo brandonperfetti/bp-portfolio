@@ -1,8 +1,6 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 
-import { queuePostWrite } from '@/access/postWrites'
-
 /** What scheduling a deleted post throws, exported so tests pin the wording. */
 export const POST_GONE_ERROR = '[jobs] the post to schedule no longer exists'
 
@@ -26,17 +24,12 @@ const scheduledPost = (args: {
 }
 
 /**
- * Put scheduling a post and saving it in a strict order (#489).
+ * Put scheduling a post and deleting it in a strict order, and report a
+ * schedule that was not stored (#489).
  *
- * @remarks A scheduled publish publishes whatever the latest version says when
- * it runs. `enforceNeverPublished` refuses an agent's edit once a job exists,
- * but an edit whose check ran just before the job was queued could still
- * commit after it, and the owner's click would publish text that did not
- * exist yet. So queueing takes the same locks as a write does, the queue in
- * `queuePostWrite` and then the row: an edit
- * either commits first, or waits and is refused. What the owner schedules is
- * the post as stored at that moment, and only a post that is gone by then is
- * refused to them: a job queued after the delete would never publish anything.
+ * @remarks A job queued after its post was deleted would never publish
+ * anything, and whoever scheduled it would believe it will. So queueing locks the
+ * post's row, as a delete does (`guardPostDeletes`), and refuses when it is gone.
  *
  * The job is queued through `payload.db.create` (`payload/dist/queues/localAPI.js`),
  * which no access function or hook sees.
@@ -66,7 +59,6 @@ export const guardScheduling = (payload: Payload): void => {
       if (!transactionID || !session) {
         throw new Error('[jobs] scheduling a post needs a transaction')
       }
-      await queuePostWrite(session.db, id)
       const { rows } = await session.db.execute(
         sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
       )
@@ -77,8 +69,8 @@ export const guardScheduling = (payload: Payload): void => {
       })
       if (!callers) {
         await db.commitTransaction(transactionID)
-        // Payload swallows a failed commit, and the owner would believe the
-        // post is scheduled.
+        // Payload swallows a failed commit, and whoever scheduled the
+        // post would believe it is.
         const stored = await adapter.drizzle.execute(
           sql`SELECT 1 FROM payload_jobs WHERE id = ${job.id}`,
         )

@@ -99,8 +99,7 @@ const refuse = async (
  * not name one document, what to do with it and an account to run as.
  *
  * @remarks Payload runs a job without an account with access overridden. The id
- * must be written the one way the agent rules look it up
- * (`readPublicationState`): `Number` would also read `0x10` as a document.
+ * must be written as a plain id: `Number` would also read `0x10` as a document.
  */
 const targetOf = (input: Input) => {
   const { relationTo, value } = input?.doc ?? {}
