@@ -68,6 +68,7 @@ type Db = PostgresAdapter['drizzle']
 /** The input `/admin` stores. Nothing here trusts that a job has it. */
 type Input = {
   doc?: { relationTo?: unknown; value?: unknown } | null
+  global?: unknown
   type?: unknown
   user?: unknown
 } | null
@@ -94,7 +95,7 @@ const refuse = async (
 
 /**
  * The document a job is for and the status it asks for, or null when it does
- * not name one document and an account to run as.
+ * not name one document, what to do with it and an account to run as.
  *
  * @remarks Payload runs a job without an account with access overridden. The id
  * must be written the one way the agent rules look it up
@@ -102,10 +103,14 @@ const refuse = async (
  */
 const targetOf = (input: Input) => {
   const { relationTo, value } = input?.doc ?? {}
-  const { user } = input ?? {}
+  const { global, type = 'publish', user } = input ?? {}
   if (
     (relationTo !== 'posts' && relationTo !== 'pages') ||
+    // A list of one id reads as that id.
+    (typeof value !== 'string' && typeof value !== 'number') ||
     !/^[1-9]\d*$/.test(String(value)) ||
+    (type !== 'publish' && type !== 'unpublish') ||
+    (global !== undefined && global !== null) ||
     typeof user !== 'object' ||
     user === null ||
     Array.isArray(user)
@@ -114,8 +119,10 @@ const targetOf = (input: Input) => {
   }
   return {
     id: Number(value),
-    status: input?.type === 'unpublish' ? 'draft' : 'published',
+    relationTo,
+    status: type === 'unpublish' ? 'draft' : 'published',
     table: sql.identifier(relationTo),
+    versions: sql.identifier(`_${relationTo}_v`),
   }
 }
 
@@ -137,8 +144,10 @@ const targetOf = (input: Input) => {
  *
  * A job that fails keeps its error and is not retried; nor is one that was cut
  * off, because the publish may have been stored before the run died. Payload
- * reports a lost commit as done and deletes the job, so the document is read
- * back, and a job it does not show is stored again as failed.
+ * reports a lost commit as done and deletes the job, so the run looks for the
+ * version the publish makes as well as the document's status, and a job that
+ * left neither is stored again as failed. The status alone would not tell: a
+ * live post with a newer draft is published before the job as well as after it.
  *
  * @param payload - The Payload instance.
  * @param now - The time, for tests.
@@ -154,7 +163,7 @@ export const runScheduledPublishes = async (
     task_slug = ${TASK}
       AND completed_at IS NULL
       AND has_error IS NOT TRUE
-      AND processing IS NOT TRUE
+      AND processing IS FALSE
       AND wait_until >= ${ago(GRACE_MS)}::timestamptz
       AND wait_until <= ${ago(0)}::timestamptz`
   const summary: RunSummary = {
@@ -203,6 +212,14 @@ export const runScheduledPublishes = async (
         sql`processing IS NOT TRUE AND id = ${job.id}`,
       )
     } else {
+      // Only here: Payload deletes a job that is done, and a run that dies after
+      // that leaves nothing else to find the document by.
+      const { relationTo, id, status: wanted } = target
+      const log = { doc: `${relationTo}/${id}`, jobID: job.id, wanted }
+      payload.logger.info({ ...log, msg: '[schedules] running a schedule' })
+      const { rows: before } = await db.execute(
+        sql`SELECT coalesce(max(id), 0) AS version FROM ${target.versions}`,
+      )
       const { jobStatus } = await payload.jobs.run({
         allQueues: true,
         limit: 1,
@@ -211,25 +228,36 @@ export const runScheduledPublishes = async (
       const status = jobStatus?.[String(job.id)]?.status
       if (status === 'success') {
         const { rows: shown } = await db.execute(sql`
-          SELECT 1 FROM ${target.table}
-           WHERE id = ${target.id} AND _status = ${target.status}`)
-        if (shown.length === 1) {
+          SELECT 1 FROM ${target.versions} v
+            JOIN ${target.table} d ON d.id = v.parent_id
+           WHERE d.id = ${id} AND d._status = ${wanted}
+             AND v.version__status = ${wanted}
+             AND v.id > ${before[0].version} LIMIT 1`)
+        if (shown.length > 0) {
           summary.succeeded = 1
         } else {
           summary.failed = 1
+          payload.logger.error({
+            ...log,
+            msg: `[schedules] ${REFUSALS.unconfirmed}`,
+          })
           await db.execute(sql`
             INSERT INTO payload_jobs (input, queue, task_slug, wait_until, has_error, error)
             VALUES (${JSON.stringify(job.input)}::jsonb, ${job.queue}, ${TASK},
                     ${job.wait_until}, true, ${errorOf('unconfirmed')}::jsonb)`)
-          payload.logger.error({
-            jobID: job.id,
-            msg: `[schedules] ${REFUSALS.unconfirmed}`,
-          })
         }
       } else if (status) {
         summary.failed = 1
+      } else {
+        // Somebody else took or cancelled it. If not, the next call would pick it
+        // again, and so would every other.
+        const { rows: stuck } = await db.execute(
+          sql`SELECT 1 FROM payload_jobs WHERE id = ${job.id} AND ${due}`,
+        )
+        if (stuck.length > 0) {
+          throw new Error('A schedule that is due could not be claimed.')
+        }
       }
-      // Without a status somebody else took or cancelled it: nothing was run.
     }
 
     const { rows: left } = await db.execute(

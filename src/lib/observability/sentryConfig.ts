@@ -751,6 +751,16 @@ export function sentryRedactBreadcrumb<B extends SentryBreadcrumbLike>(
   }
 }
 
+/** The request headers a credential of this project or its host arrives in. */
+const CREDENTIAL_HEADERS =
+  'authorization|cookie|proxy-authorization|x-vercel-(oidc-token|protection-bypass|proxy-signature|sc-headers)'
+const CREDENTIAL_HEADER = new RegExp(`^(${CREDENTIAL_HEADERS})$`, 'i')
+/** The same headers as a span attribute, which spells `-` as `_`. */
+const CREDENTIAL_ATTRIBUTE = new RegExp(
+  `^http\\.request\\.header\\.(${CREDENTIAL_HEADERS.replaceAll('-', '[-_]')})(\\.|$)`,
+  'i',
+)
+
 /** The span fields an address can reach. */
 type SentrySpanLike = {
   description?: string
@@ -759,7 +769,8 @@ type SentrySpanLike = {
 
 /**
  * Each runtime's `beforeSendSpan`: redact email addresses from a span's
- * description and attributes.
+ * description and attributes, and remove the request headers among them that
+ * hold a credential (the SDK filters by name, and passes some of them).
  *
  * @param span - The span Sentry is about to send.
  * @returns The same span with addresses replaced by `[email]`.
@@ -774,7 +785,15 @@ export function sentryRedactSpan<S extends SentrySpanLike>(span: S): S {
     ...(span.description !== undefined
       ? { description: redactEmailAddresses(span.description) }
       : {}),
-    ...(span.data ? { data: redactRecord(span.data) } : {}),
+    ...(span.data
+      ? {
+          data: Object.fromEntries(
+            Object.entries(redactRecord(span.data)).filter(
+              ([name]) => !CREDENTIAL_ATTRIBUTE.test(name),
+            ),
+          ),
+        }
+      : {}),
   }
 }
 
@@ -788,10 +807,6 @@ type SentryEventRequestLike = {
     url?: string
   }
 }
-
-/** Request headers that hold a credential, whatever it is for. */
-const CREDENTIAL_HEADER =
-  /^(authorization|cookie|proxy-authorization|x-vercel-protection-bypass)$/i
 
 /**
  * Part of each runtime's `beforeSend`, and its `beforeSendTransaction`:

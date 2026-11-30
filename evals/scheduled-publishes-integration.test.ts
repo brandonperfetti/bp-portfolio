@@ -439,6 +439,16 @@ describe.skipIf(!connectionString)(
       ],
       ['a padded id', `jsonb_set(input, '{doc,value}', '" 16"')`],
       [
+        'a list of one id',
+        `jsonb_set(input, '{doc,value}', jsonb_build_array(input#>'{doc,value}'))`,
+      ],
+      ['an unknown type', `jsonb_set(input, '{type}', '"Publish"')`],
+      ['an empty type', `jsonb_set(input, '{type}', 'null')`],
+      [
+        'a global as well as a document',
+        `jsonb_set(input, '{global}', '"footer"')`,
+      ],
+      [
         'a document of another collection',
         `jsonb_set(input, '{doc,relationTo}', '"media"')`,
       ],
@@ -464,12 +474,31 @@ describe.skipIf(!connectionString)(
       expect(await statusOf('posts', other)).toBe('published')
     })
 
-    it('reports a publish that Payload calls done and the document does not show', async () => {
-      const id = await post('draft')
-      const lost = await schedule(id)
+    /** Save a draft of a post, as autosave does or as a version of its own. */
+    const unfinished = (id: number, title: string, autosave = true) =>
+      payload.update({
+        collection: 'posts',
+        id,
+        autosave,
+        data: { title },
+        draft: true,
+        overrideAccess: true,
+      })
+
+    it.each([
+      ['a draft', 'draft', 'publish'],
+      ['a live post with a newer draft', 'published', 'publish'],
+      ['a live post', 'published', 'unpublish'],
+    ] as const)('reports a lost commit on %s', async (name, status, type) => {
+      const id = await post(status)
+      if (name.includes('newer')) await unfinished(id, 'Newer')
+      const lost = await schedule(id, { type })
       // What a lost commit looks like: the job is deleted, nothing is stored.
       vi.spyOn(payload.jobs, 'run').mockImplementationOnce(async () => {
         await client.query('DELETE FROM payload_jobs WHERE id = $1', [lost])
+        // Nor do a save of it or another document's publish pass for it.
+        await unfinished(id, 'Saved meanwhile', false)
+        await post(type === 'publish' ? 'published' : 'draft')
         return { jobStatus: { [lost]: { status: 'success' } } } as never
       })
 
@@ -483,12 +512,76 @@ describe.skipIf(!connectionString)(
       expect(await job(rows[0].id as number)).toEqual(refused('unconfirmed'))
       // Reported once, and never run.
       expect(await run()).toEqual(NOTHING)
-      expect(await statusOf('posts', id)).toBe('draft')
+      expect(await statusOf('posts', id)).toBe(status)
+    })
+
+    it('publishes the newer draft of a live post, and an editor who saves at that moment raises no alarm', async () => {
+      const id = await post('published')
+      await unfinished(id, 'Newer')
+      await schedule(id)
+      const run = payload.jobs.run.bind(payload.jobs)
+      vi.spyOn(payload.jobs, 'run').mockImplementationOnce((async (
+        args: never,
+      ) => {
+        const result = await run(args)
+        await unfinished(id, 'Newer still')
+        return result
+      }) as never)
+
+      expect(await runOnce()).toEqual({ ...NOTHING, succeeded: 1 })
+      const { rows } = await client.query(
+        'SELECT title, _status FROM posts WHERE id = $1',
+        [id],
+      )
+      expect(rows).toEqual([{ _status: 'published', title: 'Newer' }])
+    })
+
+    it('does not wait for an owner who has the document open', async () => {
+      const id = await post('draft')
+      const other = await account('owner')
+      await payload.create({
+        collection: 'payload-locked-documents',
+        data: {
+          document: { relationTo: 'posts', value: id },
+          user: { relationTo: 'users', value: other },
+        },
+        overrideAccess: true,
+      })
+      await schedule(id)
+
+      expect(await run()).toEqual({ ...NOTHING, succeeded: 1 })
+      expect(await statusOf('posts', id)).toBe('published')
+    })
+
+    it('says so when a job that is due cannot be claimed, and does not take it for ever', async () => {
+      const id = await post('draft')
+      const other = await post('draft')
+      const stuck = await schedule(id, { late: 2 * MINUTE })
+      await schedule(other)
+      vi.spyOn(payload.jobs, 'run').mockImplementationOnce(
+        async () => ({ noJobsRemaining: true }) as never,
+      )
+      await expect(runOnce()).rejects.toThrow('could not be claimed')
+
+      // What Payload does not claim is not due, so it holds nothing up.
+      await client.query(
+        'UPDATE payload_jobs SET processing = NULL WHERE id = $1',
+        [stuck],
+      )
+      expect(await run()).toEqual({ ...NOTHING, succeeded: 1 })
+      expect(await statusOf('posts', other)).toBe('published')
+      await client.query(
+        `UPDATE payload_jobs SET wait_until = now() - interval '7 hours' WHERE id = $1`,
+        [stuck],
+      )
+      expect(await run()).toEqual({ ...NOTHING, missed: 1 })
+      expect(await job(stuck)).toEqual(refused('missed'))
     })
 
     it('counts nothing for a job that was cancelled before it could be claimed', async () => {
       const id = await post('draft')
-      const cancelled = await schedule(id)
+      const cancelled = await schedule(id, { late: 2 * MINUTE })
+      await schedule(id)
       vi.spyOn(payload.jobs, 'run').mockImplementationOnce(async () => {
         await client.query('DELETE FROM payload_jobs WHERE id = $1', [
           cancelled,
@@ -496,7 +589,7 @@ describe.skipIf(!connectionString)(
         return { noJobsRemaining: true } as never
       })
 
-      expect(await runOnce()).toEqual(NOTHING)
+      expect(await runOnce()).toEqual({ ...NOTHING, more: true })
     })
 
     it('lets Postgres end a lock that nobody is working under', async () => {
