@@ -226,10 +226,11 @@ describe.skipIf(!connectionString)(
       it('goes through when every account is an owner, and drops no column or row', async () => {
         await client.query("UPDATE users SET role = 'owner'")
         const before = await rows('SELECT * FROM users ORDER BY id')
+        const timeout = await rows('SHOW lock_timeout')
         await retire.up(args)
         expect(await rows('SELECT * FROM users ORDER BY id')).toEqual(before)
         // The timeout was the migration's own, not its pooled connection's.
-        expect(await rows('SHOW lock_timeout')).toEqual([{ lock_timeout: '0' }])
+        expect(await rows('SHOW lock_timeout')).toEqual(timeout)
         expect(
           await rows(
             "SELECT table_name || '.' || column_name AS name FROM information_schema.columns WHERE table_name || '.' || column_name IN ('users.role', 'posts.ever_published', '_posts_v.version_ever_published', 'media.uploaded_by') ORDER BY 1",
