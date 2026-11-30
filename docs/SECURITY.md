@@ -95,7 +95,9 @@ another doc carried in passing lives here instead, and that doc points back.
   expected secret is unset or empty. `[measured 2026-09-27]` the
   shared-secret routes use it (`/api/revalidate`, `/api/media/ingest`;
   `/next/preview` was the third until #275 moved it to the admin's Payload
-  session), and nothing in `src` or `scripts` compares a
+  session; since #510 also `/api/scheduled-publishes`, with a secret of its
+  own that opens nothing else, in a header Sentry events leave out:
+  `sentryRedactEventRequest`), and nothing in `src` or `scripts` compares a
   `*SECRET`/`*TOKEN`/`*KEY` variable with `===` or `!==`.
 - **Inbound webhooks verify before they act.** `/api/clerk/webhook`
   verifies the svix signature over the raw body with
