@@ -466,8 +466,10 @@ delete from payload_jobs
    time: cancel it in the document's schedule menu in `/admin`.
 2. Make a secret of letters and digits (`openssl rand -hex 32`), set it as
    `SCHEDULE_RUNNER_SECRET` in Vercel for **Production only**, and redeploy.
-3. Set the same value as the Actions secret `SCHEDULE_RUNNER_SECRET`. From then
-   on the workflow calls production; before that it does nothing.
+3. Check that a red run will reach you (GitHub → Settings → Notifications →
+   Actions, email on): a schedule that failed is reported once. Then set the same
+   value as the Actions secret `SCHEDULE_RUNNER_SECRET`. From then on the
+   workflow calls production; before that it does nothing.
 4. Run it by hand (Actions → scheduled-publishes → Run workflow, on `master`)
    and read its counts. If step 1 found overdue schedules, the first run after
    step 3 is red once and counts them. That may be an automatic one before
