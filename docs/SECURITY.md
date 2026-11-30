@@ -226,13 +226,14 @@ stay where they are:
   `guardAccounts` refuses a write of an account row that was deleted, or whose
   email or password changed, since the request read it (a `409`): Payload's
   login, refresh and logout write the whole row back, and would undo a password
-  change or bring a deleted account back. Its writers queue for an advisory lock, so an account's own
-  requests cannot hold off its deletion. Logging an account out does not end a
-  request that is running: change its password. `guardScheduling` and
-  `guardPostDeletes` order a schedule and a delete of the same post, and report
-  a schedule that was not stored. **A new write path that goes around Payload's
-  operations goes around the access functions and hooks:** `payload.db` meets
-  only the methods the guards wrap, and direct SQL none of them.
+  change or bring a deleted account back. Its writers queue for an advisory
+  lock, so an account's own requests cannot hold off its deletion. Logging an
+  account out does not end a request that is running: change its password.
+  `guardScheduling` and `guardPostDeletes` order a schedule and a delete of the
+  same post, and report a schedule that was not stored. **A new write path that
+  goes around Payload's operations goes around the access functions and hooks:**
+  `payload.db` meets only the methods the guards wrap, and direct SQL none of
+  them.
 - **Clerk identity never grants CMS access.** Payload Users are the only
   principals for `/admin`, REST, GraphQL and `/api/mcp`; Clerk guards none
   of them [source: `src/access/authenticated.ts`, `docs/AUTH.md` § Setup].
