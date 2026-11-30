@@ -18,8 +18,9 @@
 #   reached. GitHub mails that to whoever last changed the schedule below. A
 #   schedule that was not carried out is reported once and never retried.
 # - GitHub starts schedules late when it is busy, and can drop one; the next run
-#   takes what is due. Measured 2026-11-29 on this repo's five scheduled jobs:
-#   median 3 to 31 minutes late by job, the latest 117.
+#   takes what is due. Measured 2026-11-29 on this repo's scheduled workflows
+#   (184 runs since 2026-03-14): median 3 to 28 minutes late by workflow, the
+#   latest 233.
 # - It disables them after 60 days without repo activity.
 
 name: scheduled-publishes

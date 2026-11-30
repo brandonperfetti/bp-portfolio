@@ -192,8 +192,9 @@
   Vercel cron because a cron's frequency depends on the Vercel plan (once a day
   on Hobby) and one the plan does not allow fails the deployment; this works on
   any plan and is stopped without a deploy. Cost of that choice: runs start
-  late (measured 2026-11-29 on the five scheduled jobs here: median 3 to 31
-  minutes by job, the latest 117) or are dropped now and then, and the
+  late (measured 2026-11-29 on the six scheduled workflows here, 184 runs since
+  2026-03-14: median 3 to 28 minutes by workflow, the latest 233) or are dropped
+  now and then, and the
   60-days-of-inactivity disable applies. Setup, red runs and
   stopping: § Scheduled publishes.
 - **Email deliverability (Resend domain auth)**: brandonperfetti.com is
@@ -425,7 +426,14 @@ select j.id, j.wait_until, j.input->>'type' as type,
             when j.processing then 'running'
             when j.wait_until is null then 'no date: never runs'
             when j.wait_until < now() - interval '6 hours' then 'overdue: will be refused'
-            when jsonb_typeof(j.input->'user') is distinct from 'object' then 'invalid: will be refused when due'
+            when j.processing is null then 'not claimable: will be refused when overdue'
+            when jsonb_typeof(j.input->'user') is distinct from 'object'
+              or coalesce(j.input#>>'{doc,relationTo}', '') not in ('posts', 'pages')
+              or jsonb_typeof(j.input#>'{doc,value}') not in ('string', 'number')
+              or coalesce(j.input#>>'{doc,value}', '') !~ '^[1-9][0-9]*$'
+              or coalesce(j.input->>'type', case when j.input ? 'type' then '' else 'publish' end)
+                 not in ('publish', 'unpublish')
+              or j.input->>'global' is not null then 'invalid: will be refused when due'
             when j.wait_until <= now() then 'due: WILL RUN'
             else 'pending' end as state
   from payload_jobs j
@@ -473,7 +481,8 @@ Each says why in `error`; a failure's detail is in the server log.
   that post.
 - `interrupted`, a 5xx or no answer means a run died half way, so the document
   may already have changed while its cached page has not. Compare the two; if
-  they differ, purge (`/api/revalidate`).
+  they differ, purge (`/api/revalidate`). If no row is left, the server log
+  names the document (`[schedules] running a schedule`).
 - "The site answered 401" means the two values differ, or the deployment
   predates the secret.
 - "Another run is under way" clears by itself within minutes. If it repeats,
