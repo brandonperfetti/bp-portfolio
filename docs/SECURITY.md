@@ -148,7 +148,7 @@ held by the root `.gitignore` and pinned by a test (below); the second is held b
   closed: staging and production use one Vercel Blob store, so a
   `BLOB_READ_WRITE_TOKEN` for it writes to production media from either
   (#328; `docs/WORKFLOW.md` § Local database).
-- **MCP API keys** (an admin-equivalent secret, `docs/PAYLOAD.md`
+- **MCP API keys** (an owner's is an admin-equivalent secret, `docs/PAYLOAD.md`
   § Operating via MCP): Scope keys with the plugin's
   per-collection/per-operation permission checkboxes (adding a collection
   to the plugin config adds permission COLUMNS — a schema change requiring
@@ -188,32 +188,96 @@ stay where they are:
   `[measured 2026-09-27]` all 11 collections in `src/collections/` and all
   5 globals in `src/globals/` do. The posture (helpers in `src/access/`):
   - **Writes** — `create`, `update`, `delete`, and a global's `update` —
-    are `authenticated`: a signed-in Payload admin user. The one exception
-    is Users: `update` and `delete` are restricted to the caller's own
-    account (#255), so one staff account cannot change another's email or
-    password, or delete it.
+    are `ownerOnly`: a Users account whose `role` is `owner` (#489). The
+    exceptions are Users, Posts and Media. On Users, an owner's `update`,
+    `delete` and `unlock` reach their own account and accounts that are not
+    owners, so one owner cannot change another's email or password, or delete
+    them (#255). Posts and Media also let an agent account in, as below.
+  - **A missing or unknown role is nobody.** `isOwner` and `isAgent`
+    (`src/access/roles.ts`) test the collection and the role, so an account
+    with no role is treated as a visitor, and so would be a row of any other
+    auth collection. Payload 3.94 registers no strategy for the MCP key
+    collection [source: `payload/dist/index.js:426`], so a key acts only as
+    its linked account, on `/api/mcp`; a test pins the registered strategies.
+    Never test `Boolean(user)`.
   - **Reads** are `anyone` for public reference content (Authors,
     Categories, Media, Projects, Tags, TechStack, Uses, WorkHistory, every
-    global); `authenticatedOrPublished` for the drafts-enabled Posts and
-    Pages, which gives an anonymous reader only `_status: 'published'`; and
-    `authenticated` for Users, whose `unlock` is restricted to the user's
-    own account.
-  - **Plugin collections keep their plugins' defaults**: `redirects` and
-    `search` read publicly, `search` refuses `create`, and the MCP
-    plugin's API-key collection lets a user manage only their own keys
+    global); `editorsOrPublished` for Posts (owners and agents) and
+    `ownerOrPublished` for Pages, which give everyone else only
+    `_status: 'published'`; and `ownerOnly` for Users, so an agent cannot
+    read even its own row. Versions are read by owners only.
+  - **Plugin collections** (#489): writes to `redirects` and `search` are
+    owner only, and an owner manages their own MCP keys and those of accounts
+    that are not owners, and may link a new key to themselves or to an agent
+    (`src/plugins/mcpApiKeys.ts`). The plugins' defaults underneath:
+    `redirects` and `search` read publicly, `search` refuses `create`, and the
+    MCP plugin's API-key collection lets a user manage only their own keys
     [source, `node_modules/@payloadcms/*` 3.88.0:
     `plugin-redirects/dist/index.js:91-94`,
     `plugin-search/dist/Search/index.js:54-58`,
     `plugin-mcp/dist/collections/createApiKeysCollection.js:49-56`]. An
     operation a plugin leaves unset falls back to Payload's default, a
-    signed-in user [source: `payload/dist/auth/defaultAccess.js:1`,
-    `payload/dist/collections/config/defaults.js:6-9`].
+    signed-in user [source: `payload/dist/auth/defaultAccess.js:4`,
+    `payload/dist/collections/config/defaults.js:6-9`], which the gate below
+    replaces.
+- **A gate on the built config makes a new collection owner only** (#489).
+  `enforceRoleAccess` (`src/access/enforceRoleAccess.ts`) runs on the result
+  of `buildConfig`, so it also covers what plugins and Payload add, and wraps
+  every access function: an owner gets the configured answer, an agent only
+  for the operations in `AGENT_GRANTS`, and everyone else reads as a visitor
+  and writes nothing. **Widening the agent role is a row in that list**; the
+  enumeration in `evals/agent-role-integration.test.ts` fails on anything
+  else. Two surfaces have no access function to wrap: the preferences
+  endpoints, held by `guardPreferences`, and the jobs endpoints, by
+  `jobs.access` in `src/payload.config.ts`. `/admin` and its server functions
+  (scheduled publishing included) follow `access.admin` on Users; never add
+  `access.admin` to another auth collection.
+- **What access functions cannot see is enforced in hooks** (#489), for any
+  request whose user is an agent, with access overridden or not.
+  `src/collections/Posts/hooks/neverPublished.ts`: an agent's write must
+  result in a draft with no publish date, on a post that is not, never was and
+  is not scheduled to be published, read from Postgres with the live row
+  locked. An access `Where` cannot say that: Payload tests it against the
+  latest version, which says `draft` while the post is public. An agent's save
+  also drops `draft` and `autosave`, so it is always validated; an update by
+  `where` and the locale flags are refused. `src/access/guardScheduling.ts` queues a
+  publish under the same row lock, so an agent's edit either commits before
+  the job exists or is refused. Every write that locks a post's row (a save, a
+  schedule, a delete) first queues for an advisory lock
+  (`src/access/postWrites.ts`), so a save that keeps coming back cannot hold
+  off the owner. `src/access/checkedWrites.ts` refuses an agent's post or media
+  write on any transaction but the one that checked it, and `POST /api/mcp`
+  takes one message at a time.
+  `src/access/agentMedia.ts`: raster images only, no replacement, refused
+  before Payload deletes the stored file, and only alt text
+  editable on its own upload. **`media.uploadedBy` is a plain number, not a
+  relationship**, because a public read can sort and filter through one, and
+  which fields that reaches is Payload's to decide: never relate a publicly
+  readable collection to `users` or an auth collection (a test enumerates
+  them). `src/collections/Users/hooks/`: no
+  token password reset for an agent. `src/access/guardAccounts.ts` refuses a
+  write of an account row that changed or went away since the request read it:
+  Payload's login, refresh and logout write the whole row back, and would bring
+  a deleted account back. Its writers queue for an advisory lock, so an account's
+  own requests cannot hold off its deletion. **A new write path that goes around
+  Payload's operations goes around the access functions and hooks:** `payload.db`
+  meets only the methods the guards wrap, and direct SQL none of them.
+- **Without the guards, only owners are let in** (#489). The guards around
+  `payload.db` are installed on every connect (`installGuards`,
+  `src/access/guards.ts`), not in `onInit`, and the adapter is marked when all
+  of them are. Wherever the mark is missing (`guardsInstalled`), an account that
+  is not an owner cannot log in or use a session or an MCP key, an agent's
+  grants count for nothing, nobody can reset a password, and `/admin` is shut
+  to owners too, because a publish scheduled there would not wait for an
+  agent's save. An owner keeps the API and can sign in, and what
+  `guardAccounts` orders is not ordered between owners there. A new guard goes
+  into `installGuards`.
 - **Clerk identity never grants CMS access.** Payload Users are the only
   principals for `/admin`, REST, GraphQL and `/api/mcp`; Clerk guards none
-  of them [source: `src/access/authenticated.ts`, `docs/AUTH.md` § Setup].
+  of them [source: `src/access/roles.ts`, `docs/AUTH.md` § Setup].
 - **A gated body is hidden at the field, not only in the app.**
   `Posts.content` carries field-level `read` access that returns it only to
-  a Payload user or when the post is not `gated`, so an anonymous REST,
+  an owner or agent account or when the post is not `gated`, so an anonymous REST,
   GraphQL or MCP read omits it
   [source: `src/collections/Posts/index.ts`, the `content` field]. A new
   field that holds gated text needs the same rule.
@@ -225,8 +289,8 @@ stay where they are:
   published read in `articlesRepo`, `pagesRepo` and `content/posts` passes
   `false`. The deliberate `true` reads are Payload hooks and sync jobs that
   must see every row; the draft readers, reached only in Next draft mode,
-  which `/next/preview` enables only for a signed-in Payload user (the
-  admin's session; no URL secret since #275); and `getGatedPostContent()`, called only after
+  which `/next/preview` enables only for a signed-in owner or agent account
+  (its session; no URL secret since #275); and `getGatedPostContent()`, called only after
   `canAccess()` passes (next section).
 - **Database: default-deny RLS on every table in `public`.** A migration
   that creates a table enables Row Level Security on it and on its `_v` /

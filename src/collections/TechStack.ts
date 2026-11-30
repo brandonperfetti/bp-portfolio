@@ -1,7 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { authenticated } from '@/access/authenticated'
+import { ownerOnly } from '@/access/roles'
 import {
   revalidateCollectionTag,
   revalidateCollectionTagDelete,
@@ -20,10 +20,10 @@ import {
 export const TechStack: CollectionConfig = {
   slug: 'tech-stack',
   access: {
-    create: authenticated,
-    delete: authenticated,
+    create: ownerOnly,
+    delete: ownerOnly,
     read: anyone,
-    update: authenticated,
+    update: ownerOnly,
   },
   admin: {
     defaultColumns: ['name', 'category', 'proficiency'],

@@ -26,7 +26,10 @@
   persistent header entry by design; gated-article CTAs are the door.
   "Manage account" navigates to `/account`, the one profile surface.
 - Payload admin auth is **separate** (Payload Users) — Clerk never guards
-  `/admin`.
+  `/admin`. A Users account has a `role`, `owner` or `agent` (#489): only an
+  owner enters `/admin`, and an agent writes drafts over the API
+  (`docs/CONTENT_WORKFLOW.md` § Agent accounts). A new account with no role
+  becomes an agent, except the first account of an empty site.
 
 ## Gating model (server-side, §12)
 
