@@ -408,7 +408,7 @@ before the new code serves, and the code that still serves then may read them.
   Run it again when it has nothing to refuse (below).
 - From then on the database refuses any account that is not an owner, and a new
   account is stored as one. So neither a deployment from before this change nor
-  one from before the roles can leave an account the new code would promote. On
+  one from before the roles can leave a limited account for the new code. On
   a deployment that has the roles, making an account now fails unless Owner is
   chosen.
 
@@ -419,7 +419,8 @@ person should have the CMS, an owner makes a new account after the migration.
 
 On a deployment that has the roles, an owner deletes its keys and then the
 account in `/admin`. On one from before them nobody can: run this reviewed SQL on
-the one id, and `commit;` only if it returns that account (no row: `rollback;`).
+the one id, in one session (session-mode string), and `commit;` only if it
+returns that account. No row, or an error: `rollback;`, and look again.
 
 ```sql
 begin;
@@ -429,8 +430,12 @@ delete from users where id = <id> and role is distinct from 'owner'
   returning id, email;
 ```
 
-Either way, look again afterwards: a request already running can bring the
-account back, still not an owner. Repeat until it stays gone.
+Either way, list the accounts again (`select id, email, role, created_at from
+users`): a request already running can bring the account back or add another,
+still not an owner. Repeat until every request from before the deletion has
+ended and none is left, then run the migration. List them once more afterwards:
+an account nobody meant to make is now an owner, and only reviewed SQL on its id
+removes it.
 
 **Rolling back** the code needs nothing in the database. A build that still has
 the roles sees every account as an owner, and cannot make an agent account.
