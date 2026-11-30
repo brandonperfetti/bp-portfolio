@@ -102,19 +102,17 @@ describe.skipIf(!connectionString)(
     let client: Client
     let payload: Payload
     let owner: number
-    let agent: number
     const url = new URL(connectionString ?? 'postgres://unset')
     url.pathname = `/${scratch}`
 
-    const account = async (role: 'agent' | 'owner') =>
+    const account = async (name = 'staff') =>
       (
         await payload.create({
           collection: 'users',
           data: {
             email: `${randomUUID()}@example.test`,
-            name: role,
+            name,
             password: randomUUID(),
-            role,
           },
           overrideAccess: true,
         })
@@ -236,8 +234,7 @@ describe.skipIf(!connectionString)(
 
       client = new PgClient({ connectionString: url.href })
       await client.connect()
-      owner = await account('owner')
-      agent = await account('agent')
+      owner = await account()
     }, 240_000)
 
     beforeEach(async () => {
@@ -356,22 +353,17 @@ describe.skipIf(!connectionString)(
     })
 
     it('runs each as the account that scheduled it, and a failure blocks nothing', async () => {
-      const [byAgent, byDeleted, byOwner, live] = [
-        await post('draft'),
+      const [byDeleted, byOwner, live] = [
         await post('draft'),
         await post('draft'),
         await post('published'),
       ]
-      const gone = await account('owner')
+      const gone = await account()
       const jobs = {
-        agent: await schedule(byAgent, {
-          late: 5 * MINUTE,
-          user: { relationTo: 'users', value: agent },
-        }),
-        agentDown: await schedule(live, {
+        deletedDown: await schedule(live, {
           late: 4 * MINUTE,
           type: 'unpublish',
-          user: { relationTo: 'users', value: agent },
+          user: { relationTo: 'users', value: gone },
         }),
         deleted: await schedule(byDeleted, {
           late: 3 * MINUTE,
@@ -390,17 +382,11 @@ describe.skipIf(!connectionString)(
         overrideAccess: true,
       })
 
-      expect(await run()).toEqual({ ...NOTHING, failed: 4, succeeded: 1 })
-      expect(await statusOf('posts', byAgent)).toBe('draft')
+      expect(await run()).toEqual({ ...NOTHING, failed: 3, succeeded: 1 })
       expect(await statusOf('posts', live)).toBe('published')
       expect(await statusOf('posts', byDeleted)).toBe('draft')
       expect(await statusOf('posts', byOwner)).toBe('published')
-      for (const id of [
-        jobs.agent,
-        jobs.agentDown,
-        jobs.deleted,
-        jobs.noPost,
-      ]) {
+      for (const id of [jobs.deletedDown, jobs.deleted, jobs.noPost]) {
         expect(await job(id)).toMatchObject({
           error: expect.anything(),
           has_error: true,
@@ -410,21 +396,6 @@ describe.skipIf(!connectionString)(
       expect(await job(jobs.owner)).toBeUndefined()
       // Not retried.
       expect(await run()).toEqual(NOTHING)
-    })
-
-    it('judges the account as it is now, not as it was', async () => {
-      const demoted = await account('owner')
-      const id = await post('draft')
-      await schedule(id, { user: { relationTo: 'users', value: demoted } })
-      await payload.update({
-        collection: 'users',
-        id: demoted,
-        data: { role: 'agent' },
-        overrideAccess: true,
-      })
-
-      expect(await run()).toEqual({ ...NOTHING, failed: 1 })
-      expect(await statusOf('posts', id)).toBe('draft')
     })
 
     it.each([
@@ -538,7 +509,7 @@ describe.skipIf(!connectionString)(
 
     it('does not wait for an owner who has the document open', async () => {
       const id = await post('draft')
-      const other = await account('owner')
+      const other = await account()
       await payload.create({
         collection: 'payload-locked-documents',
         data: {

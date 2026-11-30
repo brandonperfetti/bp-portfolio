@@ -1,7 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { ownerOnly } from '@/access/roles'
+import { authenticated } from '@/access/authenticated'
 import {
   revalidateCollectionTag,
   revalidateCollectionTagDelete,
@@ -15,10 +15,10 @@ import {
 export const Uses: CollectionConfig = {
   slug: 'uses',
   access: {
-    create: ownerOnly,
-    delete: ownerOnly,
+    create: authenticated,
+    delete: authenticated,
     read: anyone,
-    update: ownerOnly,
+    update: authenticated,
   },
   admin: {
     defaultColumns: ['title', 'category'],

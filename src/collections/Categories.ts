@@ -1,7 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { ownerOnly } from '@/access/roles'
+import { authenticated } from '@/access/authenticated'
 import { slugField } from '@/fields/slug'
 import {
   revalidateCollectionTag,
@@ -59,10 +59,10 @@ export const Categories: CollectionConfig = {
     plural: 'Topics',
   },
   access: {
-    create: ownerOnly,
-    delete: ownerOnly,
+    create: authenticated,
+    delete: authenticated,
     read: anyone,
-    update: ownerOnly,
+    update: authenticated,
   },
   admin: {
     useAsTitle: 'title',

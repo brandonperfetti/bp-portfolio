@@ -1,5 +1,6 @@
 import { sql } from '@payloadcms/db-postgres'
 import type {
+  CollectionBeforeChangeHook,
   CollectionBeforeDeleteHook,
   Payload,
   PayloadRequest,
@@ -7,28 +8,32 @@ import type {
 
 import { transactionDb } from '@/access/transactionDb'
 
-/** The advisory lock class of post writes, one after the account writes' 489. */
-const POST_WRITES = 490
-
-type Db = Awaited<ReturnType<typeof transactionDb>>
+const lockPost = async (req: PayloadRequest, id: number): Promise<void> => {
+  const db = await transactionDb(req)
+  await db.execute(sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`)
+}
 
 /**
- * Queue for a post before taking its row lock (#489).
+ * Hold a post's row before anything of an update is written (#489).
  *
- * @remarks A row lock is not fair: a waiter that wakes to a newer row starts
- * over, so an agent that keeps saving a draft could hold off the owner's
- * delete or schedule of it. Every write that locks a post's row takes this
- * transaction lock first, so they go one at a time and each meets at most one
- * competitor for the row. Run it on the write's own transaction: anywhere else
- * it is released at once.
+ * @remarks A draft save or an autosave writes versions only, so two of them
+ * could each leave a version marked as the latest, and the post would be listed
+ * twice. A save and a delete could also lock the post and its versions in
+ * opposite orders. With the row held first, they go one at a time. Which version
+ * is the latest stays Payload's to decide, by its time.
  *
- * @param db - The write transaction's database, from `transactionDb`.
- * @param id - The post.
+ * `FOR NO KEY UPDATE` is the lock a write of the row takes; `FOR UPDATE` would
+ * deadlock two posts that list each other as related. Runs first in
+ * `beforeChange`.
  */
-export const queuePostWrite = async (db: Db, id: number): Promise<void> => {
-  await db.execute(
-    sql`SELECT pg_advisory_xact_lock(${POST_WRITES}::int, ${id}::int)`,
-  )
+export const lockPostUpdate: CollectionBeforeChangeHook = async ({
+  data,
+  operation,
+  originalDoc,
+  req,
+}) => {
+  if (operation === 'update') await lockPost(req, Number(originalDoc?.id))
+  return data
 }
 
 /** The posts each request is deleting, from `markPostDelete` to the delete. */
@@ -61,13 +66,16 @@ const guarded = new WeakSet<Payload['db']>()
 /**
  * Lock a post the moment its delete starts writing (#489).
  *
- * @remarks Payload deletes the versions first and the post last, the other way
- * round from `enforceNeverPublished`, which holds the post while its save
- * writes a version. Without this lock an owner's delete would deadlock with an
- * agent that keeps saving the draft, and fail each time. Deleting the versions
- * is the first write to the post's own rows, after the edit-lock check
- * (`payload/dist/collections/operations/deleteByID.js`). A save's old-version
- * cleanup calls the same method: only a delete marked by `markPostDelete` locks.
+ * @remarks Payload deletes the versions first, then the post's scheduled jobs
+ * and the post last (`payload/dist/collections/operations/deleteByID.js`). A
+ * schedule queued in between would be left behind for a post that is gone. With
+ * the row held from the first of those writes, `guardScheduling` either queued
+ * before it, and its job is deleted too, or waits and is refused. It also puts a
+ * delete in the order of a save (`lockPostUpdate`): the post, then its versions.
+ *
+ * Deleting the versions is the first write to the post's own rows, after the
+ * edit-lock check. A save's old-version cleanup calls the same method: only a
+ * delete marked by `markPostDelete` locks.
  *
  * @param payload - The initialised Payload instance.
  */
@@ -86,11 +94,7 @@ export const guardPostDeletes = (payload: Payload): void => {
       args.req &&
       deleting.get(args.req)?.delete(id)
     ) {
-      const write = await transactionDb(args.req as PayloadRequest)
-      await queuePostWrite(write, id)
-      await write.execute(
-        sql`SELECT id FROM posts WHERE id = ${id} FOR NO KEY UPDATE`,
-      )
+      await lockPost(args.req as PayloadRequest, id)
     }
     return deleteVersions(args)
   }
