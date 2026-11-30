@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 
-import type { PostgresAdapter } from '@payloadcms/db-postgres'
+import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import { revalidatePath, revalidateTag } from 'next/cache'
 import type { Payload } from 'payload'
 import {
@@ -18,6 +18,7 @@ import {
 import {
   GRACE_MS,
   INTERRUPTED_MS,
+  LOCK_IDLE_MS,
   REFUSALS,
   type RunSummary,
   runScheduledPublishes,
@@ -58,8 +59,6 @@ vi.mock('next/cache', () => ({
 const connectionString = process.env.DATABASE_URI
 const scratch = `bp_510_schedules_${process.pid}`
 const MINUTE = 60_000
-/** Leave the account out of the job. */
-const NO_ACCOUNT = Symbol('no account')
 
 const CONTENT = {
   root: {
@@ -82,10 +81,10 @@ const CONTENT = {
 const NOTHING: RunSummary = {
   busy: false,
   failed: 0,
-  finished: true,
   interrupted: 0,
+  invalid: 0,
   missed: 0,
-  noAccount: 0,
+  more: false,
   succeeded: 0,
 }
 
@@ -178,7 +177,7 @@ describe.skipIf(!connectionString)(
             type,
             // `/admin` stores the id as a string.
             doc: { relationTo, value: String(value) },
-            ...(user === NO_ACCOUNT ? {} : { user }),
+            user,
           } as never,
           waitUntil: new Date(Date.now() - late),
         })
@@ -200,7 +199,22 @@ describe.skipIf(!connectionString)(
       processing: false,
     })
 
-    const run = () => runScheduledPublishes(payload)
+    const runOnce = () => runScheduledPublishes(payload)
+    /** Call as the workflow does, until nothing more is due. */
+    const run = async () => {
+      const total = { ...NOTHING }
+      for (let calls = 0; calls < 20; calls += 1) {
+        const { more, ...counts } = await runOnce()
+        if (counts.busy) return { ...total, busy: true }
+        for (const [name, count] of Object.entries(counts)) {
+          if (typeof count === 'number') {
+            total[name as 'succeeded'] += count
+          }
+        }
+        if (!more) return total
+      }
+      throw new Error('the runs never ended')
+    }
 
     beforeAll(async () => {
       admin = new PgClient({ connectionString: connectionString! })
@@ -250,34 +264,59 @@ describe.skipIf(!connectionString)(
       expect(await run()).toEqual(NOTHING)
     })
 
-    it.each(['posts', 'pages'] as const)(
-      'publishes and unpublishes %s that are due, and clears their jobs',
-      async (relationTo) => {
+    it.each([
+      ['posts', 'publish'],
+      ['posts', 'unpublish'],
+      ['pages', 'publish'],
+      ['pages', 'unpublish'],
+    ] as const)(
+      '%s: %ses one that is due, purges its page and clears the job',
+      async (relationTo, type) => {
         const make = relationTo === 'posts' ? post : page
-        const [up, down] = [await make('draft'), await make('published')]
-        const jobs = [
-          await schedule(up, { relationTo }),
-          await schedule(down, { relationTo, type: 'unpublish' }),
-        ]
-
+        const id = await make(type === 'publish' ? 'draft' : 'published')
+        const { slug } = await payload.findByID({
+          collection: relationTo,
+          id,
+          depth: 0,
+          overrideAccess: true,
+        })
+        const due = await schedule(id, { relationTo, type })
         vi.mocked(revalidatePath).mockClear()
         vi.mocked(revalidateTag).mockClear()
-        expect(await run()).toEqual({ ...NOTHING, succeeded: 2 })
-        expect(revalidatePath).toHaveBeenCalled()
+
+        expect(await runOnce()).toEqual({ ...NOTHING, succeeded: 1 })
+        expect(await statusOf(relationTo, id)).toBe(
+          type === 'publish' ? 'published' : 'draft',
+        )
+        expect(vi.mocked(revalidatePath).mock.calls.flat()).toContain(
+          relationTo === 'posts' ? `/articles/${slug}` : `/${slug}`,
+        )
         expect(revalidateTag).toHaveBeenCalledWith(relationTo, { expire: 0 })
-        expect(await statusOf(relationTo, up)).toBe('published')
-        expect(await statusOf(relationTo, down)).toBe('draft')
-        for (const id of jobs) expect(await job(id)).toBeUndefined()
+        expect(await job(due)).toBeUndefined()
       },
     )
 
-    it('takes the earliest first, whatever order they were scheduled in', async () => {
+    it('takes one per call, the earliest first, whatever order they were scheduled in', async () => {
       const id = await post('draft')
       await schedule(id, { late: MINUTE, type: 'unpublish' })
       await schedule(id, { late: 2 * MINUTE })
 
-      expect(await run()).toEqual({ ...NOTHING, succeeded: 2 })
+      expect(await runOnce()).toEqual({ ...NOTHING, more: true, succeeded: 1 })
+      expect(await statusOf('posts', id)).toBe('published')
+      expect(await runOnce()).toEqual({ ...NOTHING, succeeded: 1 })
       expect(await statusOf('posts', id)).toBe('draft')
+    })
+
+    it('runs one of any queue: it would be due for ever otherwise', async () => {
+      const id = await post('draft')
+      const due = await schedule(id)
+      await client.query(
+        `UPDATE payload_jobs SET queue = 'nightly' WHERE id = $1`,
+        [due],
+      )
+
+      expect(await run()).toEqual({ ...NOTHING, succeeded: 1 })
+      expect(await statusOf('posts', id)).toBe('published')
     })
 
     it('leaves what is not due yet', async () => {
@@ -389,22 +428,105 @@ describe.skipIf(!connectionString)(
     })
 
     it.each([
-      ['no account', NO_ACCOUNT],
-      ['an empty account', null],
-      ['an account by bare id', 1],
-    ])('refuses a job with %s instead of running it', async (_, user) => {
+      ['no account', `input - 'user'`],
+      ['an empty account', `jsonb_set(input, '{user}', 'null')`],
+      ['an account by bare id', `jsonb_set(input, '{user}', '1')`],
+      ['a list of accounts', `jsonb_set(input, '{user}', '[{}]')`],
+      ['no document', `input - 'doc'`],
+      [
+        'an id in another notation',
+        `jsonb_set(input, '{doc,value}', '"0x10"')`,
+      ],
+      ['a padded id', `jsonb_set(input, '{doc,value}', '" 16"')`],
+      [
+        'a document of another collection',
+        `jsonb_set(input, '{doc,relationTo}', '"media"')`,
+      ],
+      ['no input', 'NULL'],
+    ])('refuses a job with %s instead of running it', async (_, input) => {
       const id = await post('draft')
-      const refusedJob = await schedule(id, { user })
-      if (user === null) {
-        await client.query(
-          `UPDATE payload_jobs SET input = jsonb_set(input, '{user}', 'null') WHERE id = $1`,
-          [refusedJob],
-        )
-      }
+      const other = await post('draft')
+      const refusedJob = await schedule(id, { late: 2 * MINUTE })
+      await schedule(other)
+      await client.query(
+        `UPDATE payload_jobs SET input = ${input} WHERE id = $1`,
+        [refusedJob],
+      )
+      const ran = vi.spyOn(payload.jobs, 'run')
 
-      expect(await run()).toEqual({ ...NOTHING, noAccount: 1 })
+      expect(await runOnce()).toEqual({ ...NOTHING, invalid: 1, more: true })
+      expect(ran).not.toHaveBeenCalled()
+      ran.mockRestore()
+      expect(await job(refusedJob)).toEqual(refused('invalid'))
+      // And it holds up nothing.
+      expect(await run()).toEqual({ ...NOTHING, succeeded: 1 })
       expect(await statusOf('posts', id)).toBe('draft')
-      expect(await job(refusedJob)).toEqual(refused('noAccount'))
+      expect(await statusOf('posts', other)).toBe('published')
+    })
+
+    it('reports a publish that Payload calls done and the document does not show', async () => {
+      const id = await post('draft')
+      const lost = await schedule(id)
+      // What a lost commit looks like: the job is deleted, nothing is stored.
+      vi.spyOn(payload.jobs, 'run').mockImplementationOnce(async () => {
+        await client.query('DELETE FROM payload_jobs WHERE id = $1', [lost])
+        return { jobStatus: { [lost]: { status: 'success' } } } as never
+      })
+
+      expect(await runOnce()).toEqual({ ...NOTHING, failed: 1 })
+      const { rows } = await client.query(
+        `SELECT id, input#>>'{doc,value}' AS doc, wait_until <= now() AS due FROM payload_jobs`,
+      )
+      expect(rows).toEqual([
+        { id: expect.any(Number), doc: String(id), due: true },
+      ])
+      expect(await job(rows[0].id as number)).toEqual(refused('unconfirmed'))
+      // Reported once, and never run.
+      expect(await run()).toEqual(NOTHING)
+      expect(await statusOf('posts', id)).toBe('draft')
+    })
+
+    it('counts nothing for a job that was cancelled before it could be claimed', async () => {
+      const id = await post('draft')
+      const cancelled = await schedule(id)
+      vi.spyOn(payload.jobs, 'run').mockImplementationOnce(async () => {
+        await client.query('DELETE FROM payload_jobs WHERE id = $1', [
+          cancelled,
+        ])
+        return { noJobsRemaining: true } as never
+      })
+
+      expect(await runOnce()).toEqual(NOTHING)
+    })
+
+    it('lets Postgres end a lock that nobody is working under', async () => {
+      const { drizzle } = payload.db as unknown as PostgresAdapter
+      const begin = drizzle.transaction.bind(drizzle)
+      let shown: unknown
+      const spy = vi.spyOn(drizzle, 'transaction').mockImplementationOnce(((
+        work: (tx: never) => Promise<unknown>,
+      ) =>
+        begin(async (tx) => {
+          const result = await work(tx as never)
+          shown = (
+            await tx.execute(
+              sql`SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'`,
+            )
+          ).rows[0].setting
+          return result
+        })) as never)
+
+      expect(await runOnce()).toEqual(NOTHING)
+      spy.mockRestore()
+      expect(shown).toBe(String(LOCK_IDLE_MS))
+      // The transaction's own: the connection goes back to the pool without it.
+      expect(
+        (
+          await drizzle.execute(
+            sql`SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'`,
+          )
+        ).rows[0].setting,
+      ).toBe('0')
     })
 
     it('reports a job an earlier run left half done, and does not repeat it', async () => {
@@ -433,7 +555,7 @@ describe.skipIf(!connectionString)(
       const others = [
         await schedule(id),
         await schedule(id, { late: GRACE_MS + MINUTE }),
-        await schedule(id, { user: NO_ACCOUNT }),
+        await schedule(id, { user: 1 }),
         await schedule(id),
       ]
       const dateless = await schedule(id)
@@ -457,14 +579,12 @@ describe.skipIf(!connectionString)(
       expect(await statusOf('posts', id)).toBe('draft')
     })
 
-    it('leaves what became due after it started: it has not been looked at', async () => {
+    it('leaves what is not due by its own clock', async () => {
       const id = await post('draft')
-      await schedule(id, { user: NO_ACCOUNT })
+      await schedule(id)
       const started = new Date(Date.now() - 10 * MINUTE)
 
-      expect(await runScheduledPublishes(payload, () => started)).toEqual(
-        NOTHING,
-      )
+      expect(await runScheduledPublishes(payload, started)).toEqual(NOTHING)
       expect(await statusOf('posts', id)).toBe('draft')
     })
 
@@ -476,7 +596,7 @@ describe.skipIf(!connectionString)(
       await client.query('BEGIN')
       try {
         await client.query('SELECT pg_advisory_xact_lock(510, 0)')
-        expect(await run()).toEqual({ ...NOTHING, busy: true, finished: false })
+        expect(await run()).toEqual({ ...NOTHING, busy: true })
       } finally {
         await client.query('ROLLBACK')
       }
@@ -503,9 +623,12 @@ describe.skipIf(!connectionString)(
           ).rows[0].n,
         )
 
-      const runs = await Promise.all([run(), run(), run(), run()])
-      expect(runs.filter(({ busy }) => busy)).toHaveLength(3)
-      expect(runs.reduce((sum, { succeeded }) => sum + succeeded, 0)).toBe(3)
+      const runs = await Promise.all([runOnce(), runOnce(), runOnce()])
+      expect(runs.filter(({ busy }) => busy)).toHaveLength(2)
+      expect(runs.reduce((sum, { succeeded }) => sum + succeeded, 0)).toBe(1)
+      expect(await versions()).toBe(1)
+      await Promise.all([run(), run(), run()])
+      await run()
       expect(await versions()).toBe(3)
     })
 
@@ -520,22 +643,6 @@ describe.skipIf(!connectionString)(
       await expect(run()).rejects.toThrow('queue unavailable')
       broken.mockRestore()
       expect(await job(missed)).toEqual(refused('missed'))
-      expect(await run()).toEqual({ ...NOTHING, succeeded: 1 })
-    })
-
-    it('stops taking jobs when its time is up, and the next run takes the rest', async () => {
-      const ids = [await post('draft'), await post('draft')]
-      for (const id of ids) await schedule(id)
-      // The clock jumps past the budget once the first job has been taken.
-      let reads = 0
-      const start = Date.now()
-      const clock = () => new Date(reads++ < 2 ? start : start + 60 * MINUTE)
-
-      expect(await runScheduledPublishes(payload, clock)).toEqual({
-        ...NOTHING,
-        finished: false,
-        succeeded: 1,
-      })
       expect(await run()).toEqual({ ...NOTHING, succeeded: 1 })
     })
   },

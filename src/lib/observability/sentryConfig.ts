@@ -781,15 +781,22 @@ export function sentryRedactSpan<S extends SentrySpanLike>(span: S): S {
 /** The request fields of an error event an address can reach. */
 type SentryEventRequestLike = {
   request?: {
+    cookies?: unknown
     data?: unknown
+    headers?: Record<string, string | undefined>
     query_string?: unknown
     url?: string
   }
 }
 
+/** Request headers that hold a credential, whatever it is for. */
+const CREDENTIAL_HEADER =
+  /^(authorization|cookie|proxy-authorization|x-vercel-protection-bypass)$/i
+
 /**
  * Part of each runtime's `beforeSend`, and its `beforeSendTransaction`:
- * redact email addresses from the request an event carries.
+ * redact email addresses from the request an event carries, and remove its
+ * credentials.
  *
  * @param event - The event Sentry is about to send.
  * @returns The same event with addresses in its request replaced.
@@ -803,12 +810,23 @@ type SentryEventRequestLike = {
  * handling one, such as `NewsletterCaptureError` (#409), would carry it. A
  * body that is a JSON string is parsed, redacted on its decoded values and
  * serialized again, so JSON escapes cannot hide an address.
+ *
+ * The request-data integration attaches the headers as well, so the ones that
+ * carry a credential are removed, with the parsed cookies (#510).
  */
 export function sentryRedactEventRequest<E extends SentryEventRequestLike>(
   event: E,
 ): E {
   if (!event.request) return event
   const request = redactRecord(event.request as Record<string, unknown>)
+  delete request.cookies
+  if (request.headers) {
+    request.headers = Object.fromEntries(
+      Object.entries(request.headers).filter(
+        ([name]) => !CREDENTIAL_HEADER.test(name),
+      ),
+    )
+  }
   const raw = (event.request as { data?: unknown }).data
   const parsed = typeof raw === 'string' ? parseJsonContainer(raw) : undefined
   if (parsed !== undefined) {
