@@ -1,7 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
-import { ownerOnly } from '@/access/roles'
+import { authenticated } from '@/access/authenticated'
 import { slugField } from '@/fields/slug'
 import {
   revalidateCollectionTag,
@@ -16,16 +16,16 @@ import {
  * collection, whereas authors are PUBLIC byline data and a guest author must
  * be addable without a Payload login. `read` is therefore public so anonymous
  * article reads populate the byline and the Article JSON-LD `author.sameAs`;
- * create/update/delete are owner only. `socials` URLs surface as the
+ * create/update/delete stay authenticated. `socials` URLs surface as the
  * schema.org `author.sameAs` array.
  */
 export const Authors: CollectionConfig = {
   slug: 'authors',
   access: {
-    create: ownerOnly,
-    delete: ownerOnly,
+    create: authenticated,
+    delete: authenticated,
     read: anyone,
-    update: ownerOnly,
+    update: authenticated,
   },
   admin: {
     defaultColumns: ['name', 'role', 'slug'],

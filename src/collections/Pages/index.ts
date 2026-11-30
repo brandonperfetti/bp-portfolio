@@ -8,9 +8,9 @@ import {
   PreviewField,
 } from '@payloadcms/plugin-seo/fields'
 
-import { ownerOnly } from '@/access/roles'
+import { authenticated } from '@/access/authenticated'
 import { slugField } from '@/fields/slug'
-import { ownerOrPublished } from '@/access/editorsOrPublished'
+import { authenticatedOrPublished } from '@/access/authenticatedOrPublished'
 import { pageBuilderBlocks } from '@/blocks/library'
 import { SHARE_TARGET_OPTIONS } from '@/globals/SiteSettings'
 import { hero } from '@/heros/config'
@@ -46,11 +46,10 @@ import {
 export const Pages: CollectionConfig = {
   slug: 'pages',
   access: {
-    create: ownerOnly,
-    delete: ownerOnly,
-    read: ownerOrPublished,
-    readVersions: ownerOnly,
-    update: ownerOnly,
+    create: authenticated,
+    delete: authenticated,
+    read: authenticatedOrPublished,
+    update: authenticated,
   },
   defaultPopulate: {
     title: true,

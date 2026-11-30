@@ -71,7 +71,7 @@ describe.skipIf(!connectionString)(
     const createUser = async (email: string) => {
       const doc = await payload.create({
         collection: 'users',
-        data: { email, password: PASSWORD, name: email, role: 'owner' },
+        data: { email, password: PASSWORD, name: email },
         overrideAccess: true,
       })
       return { ...doc, collection: 'users' as const }

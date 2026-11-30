@@ -5,7 +5,6 @@ import { seoPlugin } from '@payloadcms/plugin-seo'
 import { GenerateTitle, GenerateURL } from '@payloadcms/plugin-seo/types'
 import { Plugin } from 'payload'
 
-import { ownerOnly } from '@/access/roles'
 import { publicPathFor } from '@/fields/slug/slugPaths'
 import { revalidateRedirects } from '@/hooks/revalidateRedirects'
 import { Page, Post } from '@/payload-types'
@@ -14,7 +13,6 @@ import { searchFields } from '@/search/fieldOverrides'
 import { getServerSideURL } from '@/utilities/getURL'
 
 import { bufferMcpResponses } from './bufferMcpResponses'
-import { ownerManagedApiKeys } from './mcpApiKeys'
 import { createMcpRequestLimits } from './limitMcpRequests'
 
 // #312: one kit, two halves. `overrideAuth` bounds the body after the
@@ -76,9 +74,6 @@ export const plugins: Plugin[] = [
       defaultValue: '301',
     },
     overrides: {
-      // Writes are owner only (#489); unset, the plugin leaves them to any
-      // signed-in account. Reads keep the plugin's own rule.
-      access: { create: ownerOnly, delete: ownerOnly, update: ownerOnly },
       // @ts-expect-error - valid override; mapped fields don't resolve to the same type
       fields: ({ defaultFields }) => {
         return [
@@ -197,8 +192,6 @@ export const plugins: Plugin[] = [
     collections: ['posts'],
     beforeSync: beforeSyncWithSearch,
     searchOverrides: {
-      // `POST /api/search/reindex` follows these two (#489).
-      access: { delete: ownerOnly, update: ownerOnly },
       fields: ({ defaultFields }) => {
         return [...defaultFields, ...searchFields]
       },
@@ -227,8 +220,6 @@ export const plugins: Plugin[] = [
     // Calls the plugin's default API-key resolver unchanged, then bounds the
     // body before mcp-handler is created (#312).
     overrideAuth: mcpRequestLimits.overrideAuth,
-    // Who may hold and issue keys (#489).
-    overrideApiKeyCollection: ownerManagedApiKeys,
   }),
   // Runs after mcpPlugin and before the buffer (by `order`): answers 413 for
   // a refused body (#312).
