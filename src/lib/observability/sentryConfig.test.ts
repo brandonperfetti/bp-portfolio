@@ -957,6 +957,31 @@ describe('email redaction, the rest (#409)', () => {
   })
 })
 
+describe('credentials in a captured request (#510)', () => {
+  it('removes them, whatever their case, and keeps the rest', () => {
+    const out = sentryRedactEventRequest({
+      request: {
+        cookies: { 'payload-token': 'secret' },
+        headers: {
+          authorization: 'Bearer secret',
+          Authorization: 'Bearer secret',
+          Cookie: 'payload-token=secret',
+          cookie: 'payload-token=secret',
+          'proxy-authorization': 'Basic secret',
+          'X-Vercel-Protection-Bypass': 'secret',
+          'x-vercel-protection-bypass': 'secret',
+          'user-agent': 'curl/8',
+        },
+        url: '/api/scheduled-publishes',
+      },
+    })
+    expect(out.request).toEqual({
+      headers: { 'user-agent': 'curl/8' },
+      url: '/api/scheduled-publishes',
+    })
+  })
+})
+
 describe('email redaction, round 2 (#409)', () => {
   it('redacts a whole address whose local part has an apostrophe', () => {
     expect(redactEmailAddresses("alice.o'brien@example.com")).toBe('[email]')

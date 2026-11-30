@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * does is `evals/scheduled-publishes-integration.test.ts`.
  */
 const mocks = vi.hoisted(() => ({
-  error: vi.fn(),
   getPayload: vi.fn(),
   run: vi.fn(),
 }))
@@ -21,10 +20,10 @@ const SECRET = 'test-schedule-secret'
 const SUMMARY = {
   busy: false,
   failed: 1,
-  finished: true,
   interrupted: 0,
+  invalid: 0,
   missed: 2,
-  noAccount: 0,
+  more: false,
   succeeded: 3,
 }
 
@@ -45,7 +44,7 @@ beforeEach(() => {
   vi.stubEnv('SCHEDULE_RUNNER_SECRET', SECRET)
   vi.stubEnv('CMS_REVALIDATE_SECRET', 'another-secret')
   for (const mock of Object.values(mocks)) mock.mockReset()
-  mocks.getPayload.mockResolvedValue({ logger: { error: mocks.error } })
+  mocks.getPayload.mockResolvedValue({})
   mocks.run.mockResolvedValue(SUMMARY)
 })
 
@@ -114,16 +113,21 @@ describe('POST /api/scheduled-publishes', () => {
     expect(mocks.run.mock.calls).toEqual([[await mocks.getPayload()]])
   })
 
-  it('answers a run that stopped without its reason, which goes to the log', async () => {
-    const err = new Error('relation "payload_jobs" at db.internal')
-    mocks.run.mockRejectedValue(err)
+  it.each(['getPayload', 'run'] as const)(
+    'answers a run that stopped without its reason, which goes to the log (%s)',
+    async (at) => {
+      const err = new Error('relation "payload_jobs" at db.internal')
+      mocks[at].mockRejectedValue(err)
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    const res = await post(`Bearer ${SECRET}`)
+      const res = await post(`Bearer ${SECRET}`)
 
-    expect(res.status).toBe(500)
-    expect(await res.json()).toEqual({ ok: false, error: 'Run failed' })
-    expect(mocks.error).toHaveBeenCalledWith(expect.objectContaining({ err }))
-  })
+      expect(res.status).toBe(500)
+      expect(await res.json()).toEqual({ ok: false, error: 'Run failed' })
+      expect(log.mock.calls).toEqual([['[schedules] the run stopped', err]])
+      log.mockRestore()
+    },
+  )
 
   it('answers POST only, so nothing that merely follows a link starts it', () => {
     expect(Object.keys(route).filter((name) => /^[A-Z]+$/.test(name))).toEqual([
