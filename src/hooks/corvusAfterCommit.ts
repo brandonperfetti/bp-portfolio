@@ -14,8 +14,8 @@ const installed = new WeakMap<
 
 /**
  * Runs Corvus work only after PostgreSQL confirms the owning transaction
- * committed. Payload's adapter can return normally after a commit failure,
- * so the adapter promise on its own is insufficient proof.
+ * committed, whatever the commit reported: one that failed can still have been
+ * stored, when the connection was lost before the answer (#504).
  */
 export function installCorvusAfterCommit(payload: Payload): void {
   const db = payload.db
@@ -26,13 +26,7 @@ export function installCorvusAfterCommit(payload: Payload): void {
   const commit = db.commitTransaction.bind(db)
   const rollback = db.rollbackTransaction.bind(db)
 
-  db.commitTransaction = async (id) => {
-    const key = await id
-    const refreshes = pending.get(key)
-    pending.delete(key)
-    await commit(key)
-    if (!refreshes) return
-
+  const refreshCommitted = async (refreshes: PendingRefreshes) => {
     try {
       const xid = await refreshes.xid
       const result = await db.drizzle.execute(
@@ -61,6 +55,18 @@ export function installCorvusAfterCommit(payload: Payload): void {
           msg: '[corvus] post-commit refresh failed',
         })
       }
+    }
+  }
+
+  db.commitTransaction = async (id) => {
+    const key = await id
+    const refreshes = pending.get(key)
+    pending.delete(key)
+    try {
+      await commit(key)
+    } finally {
+      // Never throws, so a failed commit keeps its own error.
+      if (refreshes) await refreshCommitted(refreshes)
     }
   }
 

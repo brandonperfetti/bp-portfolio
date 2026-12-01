@@ -1,7 +1,7 @@
 import path from 'path'
 import { fileURLToPath } from 'url'
 
-import { postgresAdapter } from '@payloadcms/db-postgres'
+import { postgresAdapter, type PostgresAdapter } from '@payloadcms/db-postgres'
 import { resendAdapter } from '@payloadcms/email-resend'
 import { vercelBlobStorage } from '@payloadcms/storage-vercel-blob'
 import { buildConfig } from 'payload'
@@ -32,6 +32,7 @@ import {
   SiteSettings,
 } from './globals'
 import { afterConnect } from './lib/db/afterConnect'
+import { reportFailedCommits } from './lib/db/failedCommit'
 import {
   DB_CONNECTION_TIMEOUT_MS,
   releaseOnFailedBegin,
@@ -148,9 +149,11 @@ export default buildConfig({
       push: process.env.PAYLOAD_DB_PUSH === 'true',
     }),
     (payload) => {
+      // First: the wrappers below must see a failed commit as a failure.
+      reportFailedCommits(payload.db as unknown as PostgresAdapter)
       installCorvusAfterCommit(payload)
-      // A migration has to stop when its connection is lost: the adapter
-      // reports a failed commit as done, and the guard would keep it running.
+      // A migration has to stop when its connection is lost, and the guard
+      // would keep it running.
       if (process.env.PAYLOAD_MIGRATING === 'true') {
         stopOnLostConnection(payload.db.pool)
       } else {
