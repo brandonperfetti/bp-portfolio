@@ -12,7 +12,7 @@ import type { SlugRoutedCollection } from '@/fields/slug/slugPaths'
  * @param req - The request whose transaction the update belongs to.
  * @param collection - The document's collection.
  * @param id - The document's id.
- * @returns `restore`, to call once the update has been written, or `null` when
+ * @returns `restore`, to call once the move has been written, or `null` when
  * the document has no pending draft.
  *
  * @remarks An update by id starts from the document's **latest** version, so
@@ -48,9 +48,12 @@ export const setAsidePendingDraft = async (
   if (!draft) return null
 
   return async () => {
-    const path = draft.slug
-      ? await resolveChildPath(req, draft.slug, draft.parent)
-      : null
+    // A post outside every page stores no path; a draft with no slug keeps its.
+    const unplaced = collection === 'posts' && draft.parent === null
+    const path =
+      unplaced || !draft.slug
+        ? null
+        : await resolveChildPath(req, draft.slug, draft.parent)
     await db.execute(sql`
       UPDATE ${versions} SET latest = false
       WHERE parent_id = ${id} AND latest`)
@@ -59,7 +62,8 @@ export const setAsidePendingDraft = async (
     await db.execute(sql`
       UPDATE ${versions} AS v
       SET latest = true,
-          version_path = COALESCE(${path}, v.version_path),
+          version_path = CASE WHEN ${unplaced} THEN NULL
+            ELSE COALESCE(${path}, v.version_path) END,
           updated_at = newest.at,
           version_updated_at = newest.at
       FROM (

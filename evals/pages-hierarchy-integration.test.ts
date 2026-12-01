@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { transactionDb } from '../src/access/transactionDb'
 import { ensureArticlesAnchor } from './fixtures/articles-anchor'
 import {
   createFixturePage,
@@ -1502,6 +1503,21 @@ describe.skipIf(!connectionString)(
             },
           })
           created.unshift({ collection: 'posts', id: placed.id })
+          // Moved by the cascade after `child`, which it is not below.
+          const later = await mkPage(`${tag}-later`, section.id)
+          created.unshift({ collection: 'pages', id: later.id })
+          const early = await mkPage(`${tag}-early`, section.id)
+          created.unshift({ collection: 'pages', id: early.id })
+          const unplaced = await createFixturePost(payload, {
+            data: {
+              title: `${tag}-unplaced`,
+              slug: `${tag}-unplaced`,
+              _status: 'published',
+              content: lexical('body'),
+              parent: section.id,
+            },
+          })
+          created.unshift({ collection: 'posts', id: unplaced.id })
 
           const draftOf = (
             collection: 'pages' | 'posts',
@@ -1530,6 +1546,11 @@ describe.skipIf(!connectionString)(
             title: 'pending post',
             content: lexical('pending body'),
           })
+          // Pending moves under a sibling, one way and the other: whichever the
+          // cascade moves first, its draft's path follows the sibling's move.
+          await draftOf('pages', later.id, { parent: early.id })
+          await draftOf('pages', early.id, { parent: later.id })
+          await draftOf('posts', unplaced.id, { parent: null })
 
           await payload.update({
             collection: 'pages',
@@ -1582,6 +1603,16 @@ describe.skipIf(!connectionString)(
             path: `${tag}-other/${tag}-leaf`,
             title: 'pending leaf',
             parent: other.id,
+          })
+          expect(await read('pages', later.id, true)).toMatchObject({
+            path: `${tag}-new/${tag}-early/${tag}-later`,
+          })
+          expect(await read('pages', early.id, true)).toMatchObject({
+            path: `${tag}-new/${tag}-later/${tag}-early`,
+          })
+          expect(await read('posts', unplaced.id, true)).toMatchObject({
+            parent: null,
+            path: null,
           })
           const pendingPost = await read('posts', placed.id, true)
           expect(pendingPost).toMatchObject({
@@ -1666,14 +1697,16 @@ describe.skipIf(!connectionString)(
 
       const hooks = payload.collections.posts.config.hooks.beforeChange
       const update = payload.update.bind(payload)
-      let locked!: () => void
+      let locked!: (pid: number) => void
       let resume!: () => void
       let cascading = false
-      const holdsRow = new Promise<void>((resolve) => (locked = resolve))
+      const holdsRow = new Promise<number>((resolve) => (locked = resolve))
       const resumed = new Promise<void>((resolve) => (resume = resolve))
       const barrier: (typeof hooks)[number] = async ({ data, req }) => {
         if (req.context.zzHoldRow) {
-          locked()
+          const tx = await transactionDb(req)
+          const { rows } = await tx.execute(`SELECT pg_backend_pid() AS pid`)
+          locked(rows[0].pid as number)
           await resumed
         }
         return data
@@ -1690,7 +1723,7 @@ describe.skipIf(!connectionString)(
       let moving: Promise<unknown> = Promise.resolve()
       try {
         saving = autosave('newer pending', { zzHoldRow: true })
-        await holdsRow
+        const holder = await holdsRow
         moving = update({
           collection: 'pages',
           id: section.id,
@@ -1702,8 +1735,7 @@ describe.skipIf(!connectionString)(
           async () => {
             const { rows } = await payload.db.drizzle.execute(
               `SELECT 1 FROM pg_stat_activity
-               WHERE datname = current_database() AND wait_event_type = 'Lock'
-                 AND query ILIKE '%for no key update%'`,
+               WHERE ${holder} = ANY (pg_blocking_pids(pid))`,
             )
             expect(cascading || rows.length > 0).toBe(true)
           },
