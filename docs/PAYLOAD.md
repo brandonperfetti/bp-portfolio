@@ -201,6 +201,10 @@ a statement runs.
   exception. When the adapter connects with `PAYLOAD_MIGRATING=true`, as
   `payload migrate` does, `stopOnLostConnection` takes its place, so that a lost
   connection stops the migration.
+- `reportFailedCommits` (`src/lib/db/failedCommit.ts`) makes a save whose
+  `COMMIT` failed an error, HTTP 503, where the adapter alone reports it as
+  done (#504). The save may still have been stored, if the connection was lost
+  before the answer, so the message asks the writer to reload and look.
 - `afterConnect` installs it, and anything else that wraps the adapter: the
   guards in `src/access/guards.ts` too, in migrations as well.
   `payload migrate` never calls `onInit`.
@@ -213,7 +217,8 @@ a statement runs.
   its lock while the job uses others. Only one run holds it at a time, and
   Postgres ends the transaction if it sits idle for two minutes.
 
-`evals/pool-waits-integration.test.ts` pins these.
+`evals/pool-waits-integration.test.ts` and
+`evals/failed-commit-integration.test.ts` pin these.
 
 ## Slugs and paths
 

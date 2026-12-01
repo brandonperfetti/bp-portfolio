@@ -69,8 +69,8 @@ export const guardScheduling = (payload: Payload): void => {
       })
       if (!callers) {
         await db.commitTransaction(transactionID)
-        // Payload swallows a failed commit, and whoever scheduled the
-        // post would believe it is.
+        // A commit of a transaction that had already failed rolls back and
+        // reports no error, and whoever scheduled the post would believe it is.
         const stored = await adapter.drizzle.execute(
           sql`SELECT 1 FROM payload_jobs WHERE id = ${job.id}`,
         )
