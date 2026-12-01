@@ -1,4 +1,4 @@
-import { APIError } from 'payload'
+import { APIError, killTransaction } from 'payload'
 import type {
   CollectionAfterChangeHook,
   CollectionBeforeChangeHook,
@@ -355,7 +355,22 @@ export const refuseMoveWithoutTransaction: CollectionBeforeChangeHook<
  * cascade's writes to run — it is a caller saying "no cache work", not "no
  * move".
  */
-export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
+export const cascadePagePaths: CollectionAfterChangeHook<Page> = async (
+  args,
+) => {
+  try {
+    return await moveSubtree(args)
+  } catch (error) {
+    // An update by `where` catches a document's error and commits the rest:
+    // without this, half a move and its set-aside drafts (#443). A failed
+    // nested update has ended the transaction already.
+    await killTransaction(args.req)
+    throw error
+  }
+}
+
+/** The move itself; {@link cascadePagePaths} has the contract. */
+const moveSubtree: CollectionAfterChangeHook<Page> = async ({
   context,
   doc,
   operation,
@@ -413,8 +428,7 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
       req,
     })
     // A draft of it was saved after the pending one was set aside, and the
-    // update started from that. Its result is checked, not who saved it: the
-    // throw rolls back the move, and what it wrote here with it.
+    // update started from that. Its result is checked, not who saved it.
     if (descendant.status === 'published' && moved._status !== 'published') {
       throw new APIError(
         'A page below this one was edited during the move. Save again.',

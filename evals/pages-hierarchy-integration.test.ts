@@ -1701,47 +1701,52 @@ describe.skipIf(!connectionString)(
       }
     }, 180_000)
 
-    it('restores the newest of two drafts marked latest (#443)', async () => {
-      const tag = `${MARKER}-pd2`
-      const section = await mkPage(tag)
-      const child = await mkPage(`${tag}-child`, section.id)
-      const draft = (title: string) =>
-        payload.update({
-          collection: 'pages',
-          id: child.id,
-          data: { title },
-          draft: true,
-          overrideAccess: true,
-        })
-      try {
-        await draft('older')
-        await draft('newer')
-        // The older one written first, so an unsorted read returns it first.
-        for (const title of ['older', 'newer']) {
+    it.each(['first', 'second'])(
+      'restores the newest of two drafts marked latest, the %s (#443)',
+      async (newest) => {
+        const tag = `${MARKER}-pd2-${newest}`
+        const section = await mkPage(tag)
+        const child = await mkPage(`${tag}-child`, section.id)
+        const draft = (title: string) =>
+          payload.update({
+            collection: 'pages',
+            id: child.id,
+            data: { title },
+            draft: true,
+            overrideAccess: true,
+          })
+        try {
+          await draft('first')
+          await draft('second')
+          // One statement, so the rows come back in one order in both cases and
+          // only the time tells them apart.
           await payload.db.drizzle.execute(
-            `UPDATE _pages_v SET latest = true
-             WHERE parent_id = ${child.id} AND version_title = '${title}'`,
+            `UPDATE _pages_v SET latest = true, updated_at =
+             CASE version_title WHEN '${newest}' THEN now()
+               ELSE now() - interval '1 minute' END
+           WHERE parent_id = ${child.id} AND version__status = 'draft'`,
           )
+          await payload.update({
+            collection: 'pages',
+            id: section.id,
+            overrideAccess: true,
+            data: { slug: `${tag}-new`, slugLock: false },
+          })
+          const pending = await payload.findByID({
+            collection: 'pages',
+            id: child.id,
+            draft: true,
+          })
+          expect(pending.title).toBe(newest)
+        } finally {
+          await payload.delete({
+            collection: 'pages',
+            where: { id: { in: [child.id, section.id] } },
+          })
         }
-        await payload.update({
-          collection: 'pages',
-          id: section.id,
-          overrideAccess: true,
-          data: { slug: `${tag}-new`, slugLock: false },
-        })
-        const pending = await payload.findByID({
-          collection: 'pages',
-          id: child.id,
-          draft: true,
-        })
-        expect(pending.title).toBe('newer')
-      } finally {
-        await payload.delete({
-          collection: 'pages',
-          where: { id: { in: [child.id, section.id] } },
-        })
-      }
-    }, 180_000)
+      },
+      180_000,
+    )
 
     it.each([
       ['another request', false],
@@ -1812,6 +1817,83 @@ describe.skipIf(!connectionString)(
       },
       180_000,
     )
+
+    it('undoes a bulk move when a child is drafted in the middle of it (#443)', async () => {
+      const tag = `${MARKER}-pdb`
+      const section = await mkPage(tag)
+      const ids = [section.id]
+      const update = payload.update.bind(payload)
+      let spy: { mockRestore: () => void } | undefined
+      try {
+        const early = await mkPage(`${tag}-early`, section.id)
+        const late = await mkPage(`${tag}-late`, early.id)
+        ids.push(early.id, late.id)
+        await update({
+          collection: 'pages',
+          id: early.id,
+          data: { title: 'pending' },
+          draft: true,
+          overrideAccess: true,
+        })
+        const state = async () => ({
+          main: (
+            await payload.find({
+              collection: 'pages',
+              depth: 0,
+              pagination: false,
+              sort: 'id',
+              where: { id: { in: ids } },
+            })
+          ).docs,
+          versions: (
+            await payload.findVersions({
+              collection: 'pages',
+              depth: 0,
+              pagination: false,
+              sort: 'id',
+              where: { parent: { equals: early.id } },
+            })
+          ).docs,
+        })
+        const before = await state()
+        // Below `early`, so moved after it and its pending draft are written.
+        let moving = 0
+        spy = vi.spyOn(payload, 'update').mockImplementation((async (
+          args: Parameters<typeof update>[0] & { id?: number },
+        ) => {
+          if (args.context?.disablePathCascade && ++moving === 2) {
+            await update({
+              collection: 'pages',
+              id: args.id as number,
+              data: { title: 'drafted', parent: null },
+              draft: true,
+              overrideAccess: true,
+            })
+          }
+          return update(args as Parameters<typeof update>[0])
+        }) as typeof payload.update)
+        const { errors } = await update({
+          collection: 'pages',
+          where: { id: { equals: section.id } },
+          data: { slug: `${tag}-new`, slugLock: false },
+          overrideAccess: true,
+        })
+        spy.mockRestore()
+        expect(moving).toBe(2)
+        expect(errors.map(({ message }) => message)).toEqual([
+          expect.stringContaining('edited during the move'),
+        ])
+        const after = await state()
+        expect(after.main).toEqual(before.main)
+        expect(after.versions).toEqual(before.versions)
+      } finally {
+        spy?.mockRestore()
+        await payload.delete({
+          collection: 'pages',
+          where: { id: { in: ids } },
+        })
+      }
+    }, 180_000)
 
     it('leaves a request that moved a section able to save another draft (#443)', async () => {
       const tag = `${MARKER}-pdr`
