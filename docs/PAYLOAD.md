@@ -594,8 +594,9 @@ fail-closed rules. `src/collections/Pages/hooks/servedPrefix.test.ts` and the
 One thing is left as it was: the query-flag escape hatch skips the guard's new
 checks. A published move's cascade starts each published descendant from its
 published row, and keeps a pending draft a draft (`setAsidePendingDraft`, #443);
-it needs the move's transaction. `evals/slug-redirect-integration.test.ts` proves the capture behaviour
-end to end and pins the autosave read count.
+a move of published descendants without a transaction is refused.
+`evals/slug-redirect-integration.test.ts` proves the capture behaviour end to
+end and pins the autosave read count.
 
 **A revalidation failure never fails the write (#135, #156).** Payload runs
 `afterChange`/`afterDelete` collection hooks **inside the operation's

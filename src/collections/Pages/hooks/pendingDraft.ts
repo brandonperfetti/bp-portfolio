@@ -42,9 +42,17 @@ export const setAsidePendingDraft = async (
   const { rows } = await db.execute(sql`
     UPDATE ${versions} SET latest = false
     WHERE parent_id = ${id} AND latest AND version__status = 'draft'
-    RETURNING id, version_slug AS slug, version_parent_id AS parent`)
-  const draft = rows[0] as
-    { id: number; parent: number | null; slug: string | null } | undefined
+    RETURNING id, version_slug AS slug, version_parent_id AS parent,
+      extract(epoch FROM updated_at)::float8 AS at`)
+  // Two can be marked latest, when clocks differ: Payload reads the newest.
+  const [draft] = (
+    rows as {
+      at: number
+      id: number
+      parent: number | null
+      slug: string | null
+    }[]
+  ).sort((a, b) => b.at - a.at)
   if (!draft) return null
 
   return async () => {
