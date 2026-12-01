@@ -17,9 +17,8 @@ const stopping = new WeakSet<Pool>()
 
 /**
  * A statement on the dead connection gets the error and the next checkout gets
- * a new connection. A `commit` does not: the adapter reports it as done
- * `[source: @payloadcms/drizzle 3.94.2 transactions/beginTransaction.js]`, so
- * this line is the only sign of that write being lost.
+ * a new connection. The adapter swallows the error of a `commit`, which
+ * `reportFailedCommits` gives back to the writer (#504).
  */
 const logLostConnection = (error: Error) => {
   console.error('[db] lost a database connection:', error.message)
