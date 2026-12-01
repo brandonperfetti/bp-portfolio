@@ -1640,6 +1640,109 @@ describe.skipIf(!connectionString)(
       180_000,
     )
 
+    it('moves a published post while an autosave of it holds the row, and loses neither (#443)', async () => {
+      const tag = `${MARKER}-pdl`
+      const section = await mkPage(tag)
+      const post = await createFixturePost(payload, {
+        data: {
+          title: `${tag}-post`,
+          slug: `${tag}-post`,
+          _status: 'published',
+          content: lexical('body'),
+          parent: section.id,
+        },
+      })
+      const autosave = (title: string, context = {}) =>
+        payload.update({
+          collection: 'posts',
+          id: post.id,
+          autosave: true,
+          context,
+          data: { title },
+          draft: true,
+          overrideAccess: true,
+        })
+      await autosave('pending')
+
+      const hooks = payload.collections.posts.config.hooks.beforeChange
+      const update = payload.update.bind(payload)
+      let locked!: () => void
+      let resume!: () => void
+      let cascading = false
+      const holdsRow = new Promise<void>((resolve) => (locked = resolve))
+      const resumed = new Promise<void>((resolve) => (resume = resolve))
+      const barrier: (typeof hooks)[number] = async ({ data, req }) => {
+        if (req.context.zzHoldRow) {
+          locked()
+          await resumed
+        }
+        return data
+      }
+      // Straight after `lockPostUpdate`.
+      hooks.splice(1, 0, barrier)
+      const spy = vi.spyOn(payload, 'update').mockImplementation(((
+        args: Parameters<typeof update>[0],
+      ) => {
+        if (args.context?.disablePathCascade) cascading = true
+        return update(args)
+      }) as typeof payload.update)
+      let saving: Promise<unknown> = Promise.resolve()
+      let moving: Promise<unknown> = Promise.resolve()
+      try {
+        saving = autosave('newer pending', { zzHoldRow: true })
+        await holdsRow
+        moving = update({
+          collection: 'pages',
+          id: section.id,
+          overrideAccess: true,
+          data: { slug: `${tag}-new`, slugLock: false },
+        })
+        // Go on once the move waits for the row, or has passed it by.
+        await vi.waitFor(
+          async () => {
+            const { rows } = await payload.db.drizzle.execute(
+              `SELECT 1 FROM pg_stat_activity
+               WHERE datname = current_database() AND wait_event_type = 'Lock'
+                 AND query ILIKE '%for no key update%'`,
+            )
+            expect(cascading || rows.length > 0).toBe(true)
+          },
+          { timeout: 20_000, interval: 50 },
+        )
+        resume()
+        const settled = await Promise.allSettled([saving, moving])
+        expect(settled.map(({ status }) => status)).toEqual([
+          'fulfilled',
+          'fulfilled',
+        ])
+
+        const read = (draft: boolean) =>
+          payload.findByID({
+            collection: 'posts',
+            id: post.id,
+            draft,
+            overrideAccess: true,
+          })
+        expect(await read(false)).toMatchObject({
+          _status: 'published',
+          path: `${tag}-new/${tag}-post`,
+          title: `${tag}-post`,
+        })
+        expect(await read(true)).toMatchObject({
+          _status: 'draft',
+          path: `${tag}-new/${tag}-post`,
+          title: 'newer pending',
+        })
+      } finally {
+        resume()
+        await Promise.allSettled([saving, moving])
+        spy.mockRestore()
+        hooks.splice(hooks.indexOf(barrier), 1)
+        await payload.delete({ collection: 'posts', id: post.id })
+        await payload.delete({ collection: 'pages', id: section.id })
+      }
+    }, 180_000)
+
     /**
      * A leaf unpublish is untouched — #155 unchanged.
      *
