@@ -34,6 +34,11 @@ export const setAsidePendingDraft = async (
 ): Promise<(() => Promise<void>) | null> => {
   const db = await transactionDb(req)
   const versions = sql.identifier(`_${collection}_v`)
+  // The document before its versions, the order every save of a post takes its
+  // locks in (`lockPostUpdate`): the other order deadlocks with an autosave.
+  await db.execute(sql`
+    SELECT id FROM ${sql.identifier(collection)}
+    WHERE id = ${id} FOR NO KEY UPDATE`)
   const { rows } = await db.execute(sql`
     UPDATE ${versions} SET latest = false
     WHERE parent_id = ${id} AND latest AND version__status = 'draft'
