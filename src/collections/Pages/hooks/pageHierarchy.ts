@@ -363,6 +363,7 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
     throw new APIError('A draft move can only move draft descendants.', 400)
   }
 
+  const restoreDrafts: (() => Promise<void>)[] = []
   for (const descendant of descendants) {
     const restoreDraft =
       descendant.status === 'published'
@@ -385,7 +386,7 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
       overrideAccess: true,
       req,
     })
-    await restoreDraft?.()
+    if (restoreDraft) restoreDrafts.push(restoreDraft)
 
     // The vacated URL, purged in the same expression that moved the document —
     // the ownership rule `createPathRedirect` states for a renamed row applies
@@ -406,6 +407,10 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
         )
     }
   }
+
+  // After every move: a draft may sit under a page this loop moved later, and
+  // its path is composed from that page's row.
+  for (const restoreDraft of restoreDrafts) await restoreDraft()
 
   req.payload.logger.info(
     `Subtree moved: ${oldPath} -> ${newPath} (${descendants.length} descendant${
