@@ -54,12 +54,14 @@
 ## Scheduling
 
 **Schedule publish** in `/admin` (the menu beside Publish, on a post or a page)
-stores a job that publishes or unpublishes it at a time you pick. A GitHub
-workflow has production run what is due every 15 minutes (#510), but GitHub
-starts it late: usually within the hour, occasionally about four hours. Do not
-schedule something that must be out at an exact minute. What starts it and how
-to stop it is in
-[`docs/MAINTENANCE.md`](MAINTENANCE.md) § Scheduled publishes.
+stores a job that publishes or unpublishes it at a time you pick. **Nothing runs
+it by itself until the owner has turned the runner on** by setting
+`SCHEDULE_RUNNER_SECRET`; ask before you rely on a schedule. How to turn it on
+and stop it is in [`docs/MAINTENANCE.md`](MAINTENANCE.md) § Scheduled publishes.
+
+Once it is on, a GitHub workflow has production run what is due every 15 minutes
+(#510), but GitHub starts it late: usually within the hour, occasionally about
+four hours. Do not schedule something that must be out at an exact minute.
 
 - **Check the type before you save.** For a post or page that was never
   published, the menu preselects Unpublish, which would change nothing.
@@ -342,8 +344,8 @@ Cloudinary = archive of the original + the 16:9 derivation; Blob = serving copy.
    categories/tags.
 2. Publish now (`_status: "published"`), or leave it a draft and schedule it in
    `/admin` ([Scheduling](#scheduling)). A future `publishedAt` does not
-   schedule anything: it publishes the page now. Steps 3 and 4 wait for a
-   scheduled publish until it has run.
+   schedule anything: a published post with one is public now. Steps 3 and 4
+   wait for a scheduled publish until it has run.
 3. **No hand purge needed** on a deployment that carries the
    [#274](https://github.com/brandonperfetti/bp-portfolio/issues/274) fix:
    the publish write purges like `/admin` does. On a deployment built
