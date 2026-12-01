@@ -1466,6 +1466,181 @@ describe.skipIf(!connectionString)(
     }, 180_000)
 
     /**
+     * A published descendant's pending draft survives a published move (#443).
+     *
+     * @remarks An update by id starts from the latest version, so the cascade
+     * used to publish the draft or take the descendant offline. The row reads
+     * below are the main table's: what the site serves.
+     */
+    it.each([
+      ['a saved draft', false],
+      ['an autosaved draft', true],
+    ])(
+      'moves published descendants that have %s, and publishes none of it (#443)',
+      async (_name, autosave) => {
+        const tag = `${MARKER}-pd${autosave ? 'a' : 's'}`
+        const created: {
+          collection: 'pages' | 'posts'
+          id: number | string
+        }[] = []
+        try {
+          const section = await mkPage(tag)
+          created.unshift({ collection: 'pages', id: section.id })
+          const other = await mkPage(`${tag}-other`)
+          created.unshift({ collection: 'pages', id: other.id })
+          const child = await mkPage(`${tag}-child`, section.id)
+          created.unshift({ collection: 'pages', id: child.id })
+          const leaf = await mkPage(`${tag}-leaf`, child.id)
+          created.unshift({ collection: 'pages', id: leaf.id })
+          const placed = await createFixturePost(payload, {
+            data: {
+              title: `${tag}-post`,
+              slug: `${tag}-post`,
+              _status: 'published',
+              content: lexical('published body'),
+              parent: section.id,
+            },
+          })
+          created.unshift({ collection: 'posts', id: placed.id })
+
+          const draftOf = (
+            collection: 'pages' | 'posts',
+            id: number,
+            data: Record<string, unknown>,
+          ) =>
+            payload.update({
+              collection,
+              id,
+              autosave,
+              data: data as never,
+              draft: true,
+              overrideAccess: true,
+            })
+          // A second block and a new title: content that must not go live.
+          await draftOf('pages', child.id, {
+            title: 'pending child',
+            layout: [...layout, ...layout],
+          })
+          // A pending move to another section, which is not the cascade's.
+          await draftOf('pages', leaf.id, {
+            title: 'pending leaf',
+            parent: other.id,
+          })
+          await draftOf('posts', placed.id, {
+            title: 'pending post',
+            content: lexical('pending body'),
+          })
+
+          await payload.update({
+            collection: 'pages',
+            id: section.id,
+            overrideAccess: true,
+            data: { slug: `${tag}-new`, slugLock: false },
+          })
+
+          const read = async (
+            collection: 'pages' | 'posts',
+            id: number,
+            draft: boolean,
+          ) =>
+            (await payload.findByID({
+              collection,
+              id,
+              depth: 0,
+              draft,
+              overrideAccess: true,
+            })) as unknown as Record<string, unknown>
+
+          expect(await read('pages', child.id, false)).toMatchObject({
+            _status: 'published',
+            path: `${tag}-new/${tag}-child`,
+            title: `${tag}-child`,
+            layout: [expect.anything()],
+          })
+          expect(await read('pages', leaf.id, false)).toMatchObject({
+            _status: 'published',
+            path: `${tag}-new/${tag}-child/${tag}-leaf`,
+            title: `${tag}-leaf`,
+            parent: child.id,
+          })
+          const post = await read('posts', placed.id, false)
+          expect(post).toMatchObject({
+            _status: 'published',
+            path: `${tag}-new/${tag}-post`,
+            title: `${tag}-post`,
+          })
+          expect(JSON.stringify(post.content)).toContain('published body')
+
+          expect(await read('pages', child.id, true)).toMatchObject({
+            _status: 'draft',
+            path: `${tag}-new/${tag}-child`,
+            title: 'pending child',
+            layout: [expect.anything(), expect.anything()],
+          })
+          expect(await read('pages', leaf.id, true)).toMatchObject({
+            _status: 'draft',
+            path: `${tag}-other/${tag}-leaf`,
+            title: 'pending leaf',
+            parent: other.id,
+          })
+          const pendingPost = await read('posts', placed.id, true)
+          expect(pendingPost).toMatchObject({
+            _status: 'draft',
+            path: `${tag}-new/${tag}-post`,
+            title: 'pending post',
+          })
+          expect(JSON.stringify(pendingPost.content)).toContain('pending body')
+
+          // One latest version each, and it is the newest.
+          for (const { collection, id } of [
+            { collection: 'pages' as const, id: child.id },
+            { collection: 'pages' as const, id: leaf.id },
+            { collection: 'posts' as const, id: placed.id },
+          ]) {
+            const { docs } = await payload.findVersions({
+              collection,
+              depth: 0,
+              overrideAccess: true,
+              pagination: false,
+              sort: '-updatedAt',
+              where: { parent: { equals: id } },
+            })
+            expect(docs.map((doc) => doc.latest === true)).toEqual(
+              docs.map((_doc, index) => index === 0),
+            )
+            expect(docs[0].version._status).toBe('draft')
+            const main = await read(collection, id, false)
+            expect(
+              Date.parse(docs[0].updatedAt) -
+                Date.parse(main.updatedAt as string),
+            ).toBeGreaterThan(0)
+          }
+
+          // The draft publishes under the new path, with its own content.
+          const published = await payload.update({
+            collection: 'pages',
+            id: child.id,
+            overrideAccess: true,
+            data: { _status: 'published' },
+          })
+          expect(published).toMatchObject({
+            path: `${tag}-new/${tag}-child`,
+            title: 'pending child',
+          })
+        } finally {
+          for (const { collection, id } of created) {
+            await payload.delete({
+              collection,
+              where: { id: { equals: id } },
+              overrideAccess: true,
+            })
+          }
+        }
+      },
+      180_000,
+    )
+
+    /**
      * A leaf unpublish is untouched — #155 unchanged.
      *
      * @remarks #155's own end-to-end proof is on Posts

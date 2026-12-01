@@ -25,6 +25,8 @@ import { readPreviousStoredPath } from '@/hooks/capturePublishedSlug'
 import { containRevalidation } from '@/hooks/containRevalidation'
 import type { Page } from '@/payload-types'
 
+import { setAsidePendingDraft } from './pendingDraft'
+
 /**
  * Reject a `parent` that would make the tree cyclic.
  *
@@ -299,7 +301,11 @@ const readSubtree = async (
  * save. When that result carries a path change, confirm the new path is in
  * the main row before moving its descendants. Draft main-row moves require
  * draft descendants, and each write explicitly keeps its draft status.
- * Publishing an existing subtree with pending descendant edits is #443.
+ *
+ * **A published descendant's pending draft stays a draft (#443).** An update
+ * by id starts from the latest version, so the empty `data` above would publish
+ * a pending draft or unpublish the descendant. `setAsidePendingDraft` makes the
+ * update start from the published document and puts the draft back on top.
  *
  * **Failure posture.** The cascade runs on the caller's transaction. A
  * descendant write error rolls back the move. The redirect hook also stops
@@ -358,6 +364,10 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
   }
 
   for (const descendant of descendants) {
+    const restoreDraft =
+      descendant.status === 'published'
+        ? await setAsidePendingDraft(req, descendant.collection, descendant.id)
+        : null
     await req.payload.update({
       collection: descendant.collection,
       context: {
@@ -375,6 +385,7 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
       overrideAccess: true,
       req,
     })
+    await restoreDraft?.()
 
     // The vacated URL, purged in the same expression that moved the document —
     // the ownership rule `createPathRedirect` states for a renamed row applies
