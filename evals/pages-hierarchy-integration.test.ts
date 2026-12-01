@@ -1803,6 +1803,52 @@ describe.skipIf(!connectionString)(
       }
     }, 180_000)
 
+    it('leaves a request that moved a section able to save another draft (#443)', async () => {
+      const tag = `${MARKER}-pdr`
+      const section = await mkPage(tag)
+      const child = await mkPage(`${tag}-child`, section.id)
+      const { createLocalReq } = await import('payload')
+      const req = await createLocalReq({}, payload)
+      const ids = [child.id, section.id]
+      try {
+        const other = await createFixturePage(payload, {
+          data: {
+            title: `${tag}-other`,
+            slug: `${tag}-other`,
+            _status: 'draft',
+            hero: { type: 'none' },
+            layout,
+          },
+        })
+        ids.push(other.id)
+        await payload.update({
+          collection: 'pages',
+          id: section.id,
+          overrideAccess: true,
+          data: { slug: `${tag}-new`, slugLock: false },
+          req,
+        })
+        const save = (id: number) =>
+          payload.update({
+            collection: 'pages',
+            id,
+            data: { title: 'edited' },
+            draft: true,
+            overrideAccess: true,
+            req,
+          })
+        expect((await save(other.id)).title).toBe('edited')
+        // The moved child too: first its draft, then a save over that draft.
+        await save(child.id)
+        expect((await save(child.id)).title).toBe('edited')
+      } finally {
+        await payload.delete({
+          collection: 'pages',
+          where: { id: { in: ids } },
+        })
+      }
+    }, 180_000)
+
     it('moves a published post while an autosave of it holds the row, and loses neither (#443)', async () => {
       const tag = `${MARKER}-pdl`
       const section = await mkPage(tag)
