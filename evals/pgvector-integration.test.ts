@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { FAILED_COMMIT_ERROR } from '../src/lib/db/failedCommit'
 import {
   guardEmbeddingSource,
   guardTechStackSummary,
@@ -385,6 +386,10 @@ describe.skipIf(!connectionString)(
           }
           if (outcome === 'rollback')
             await payload.db.rollbackTransaction(transactionId)
+          else if (outcome === 'commit-fails')
+            await expect(
+              payload.db.commitTransaction(transactionId),
+            ).rejects.toThrow(FAILED_COMMIT_ERROR)
           else await payload.db.commitTransaction(transactionId)
           transactionId = null
         }
