@@ -75,9 +75,9 @@ four hours. Do not schedule something that must be out at an exact minute.
 - Staging has no clock: nothing scheduled there runs by itself.
 
 **A future `publishedAt` is not a schedule.** A published post with one is kept
-off `/articles`, search, the sitemap, the feed, `llms.txt` and Corvus until
-that date, but it is published: its own page opens, and the API and some blocks
-show it. To keep a post private until a date, leave it a draft and schedule it.
+off `/articles`, search, the Articles Archive and Post Rollup blocks, the
+sitemap, the feed, `llms.txt` and Corvus until that date, but it is published:
+its own page opens, and the API and any link to it show it. To keep a post private until a date, leave it a draft and schedule it.
 
 ## Draft preview
 

@@ -1,7 +1,7 @@
 import { ArticlesArchiveView } from '@/blocks/ArticlesArchive/ArticlesArchiveView'
 import { type BlockHostContext } from '@/blocks/hostContext'
 import { dedupeArticlesBySlug } from '@/lib/articleUtils'
-import { getAllArticles } from '@/lib/articles'
+import { getListedArticles } from '@/lib/articles'
 import type { ArticlesArchiveBlock } from '@/payload-types'
 
 /**
@@ -17,7 +17,10 @@ export async function ArticlesArchiveComponent(
   props: ArticlesArchiveBlock & { hosted?: BlockHostContext },
 ) {
   const limit = props.limit ?? 3
-  const articles = dedupeArticlesBySlug(await getAllArticles()).slice(0, limit)
+  const articles = dedupeArticlesBySlug(await getListedArticles()).slice(
+    0,
+    limit,
+  )
   if (!articles.length) return null
 
   return (
