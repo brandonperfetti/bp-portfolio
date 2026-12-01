@@ -27,6 +27,9 @@ import type { Page } from '@/payload-types'
 
 import { setAsidePendingDraft } from './pendingDraft'
 
+/** On a cascade's update of a descendant that was published when it was read. */
+const CASCADES_PUBLISHED = 'cascadesPublished'
+
 /**
  * Reject a `parent` that would make the tree cyclic.
  *
@@ -121,6 +124,17 @@ const assertPathServable = async (
 export const validatePageHierarchy: CollectionBeforeValidateHook<
   Page
 > = async ({ data, originalDoc, req }) => {
+  // A draft save of a page takes no lock, so one can land after the cascade set
+  // the pending draft aside, and this update would then publish from it (#443).
+  if (
+    req.context?.[CASCADES_PUBLISHED] &&
+    originalDoc?._status !== 'published'
+  ) {
+    throw new APIError(
+      'A page below this one was edited during the move. Save again.',
+      409,
+    )
+  }
   const { parentId, slug } = placementOf(data, originalDoc)
   // No slug yet (a create still deriving one from the title) means no path to
   // check. The slug field's own `required`/format hooks own that case.
@@ -403,6 +417,7 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
         // switch. Carrying the whole bag would forward this move's captured
         // paths onto every descendant's own redirect logic.
         disablePathCascade: true,
+        [CASCADES_PUBLISHED]: descendant.status === 'published',
         disableRevalidate: context?.disableRevalidate === true,
         disableSlugRedirect: true,
       },
