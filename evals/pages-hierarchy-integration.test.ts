@@ -1743,65 +1743,75 @@ describe.skipIf(!connectionString)(
       }
     }, 180_000)
 
-    it('rolls a move back when a child’s first draft lands in the middle of it (#443)', async () => {
-      const tag = `${MARKER}-pdf`
-      const section = await mkPage(tag)
-      const child = await mkPage(`${tag}-child`, section.id)
-      const update = payload.update.bind(payload)
-      const move = () =>
-        update({
-          collection: 'pages',
-          id: section.id,
-          overrideAccess: true,
-          data: { slug: `${tag}-new`, slugLock: false },
-        })
-      const read = (id: number, draft = false) =>
-        payload.findByID({ collection: 'pages', id, depth: 0, draft })
-      // After the cascade found no pending draft, before its update reads one.
-      // Unplaced, because a draft that keeps the parent waits for the move.
-      const spy = vi.spyOn(payload, 'update').mockImplementation((async (
-        args: Parameters<typeof update>[0],
-      ) => {
-        if (args.context?.disablePathCascade) {
-          await update({
+    it.each([
+      ['another request', false],
+      ['the same request', true],
+    ])(
+      'rolls a move back when %s drafts a child in the middle of it (#443)',
+      async (_name, sameRequest) => {
+        const tag = `${MARKER}-pdf${sameRequest ? 's' : 'o'}`
+        const section = await mkPage(tag)
+        const child = await mkPage(`${tag}-child`, section.id)
+        const update = payload.update.bind(payload)
+        const move = () =>
+          update({
             collection: 'pages',
-            id: child.id,
-            data: { title: 'first draft', parent: null },
-            draft: true,
+            id: section.id,
             overrideAccess: true,
+            data: { slug: `${tag}-new`, slugLock: false },
+          })
+        const read = (id: number, draft = false) =>
+          payload.findByID({ collection: 'pages', id, depth: 0, draft })
+        // After the cascade found no pending draft, before its update reads one.
+        // Unplaced, because a draft that keeps the parent waits for the move.
+        const spy = vi.spyOn(payload, 'update').mockImplementation((async (
+          args: Parameters<typeof update>[0],
+        ) => {
+          if (args.context?.disablePathCascade) {
+            await update({
+              collection: 'pages',
+              id: child.id,
+              data: { title: 'first draft', parent: null },
+              draft: true,
+              overrideAccess: true,
+              ...(sameRequest ? { req: args.req } : {}),
+            })
+          }
+          return update(args)
+        }) as typeof payload.update)
+        try {
+          await expect(move()).rejects.toThrow('edited during the move')
+          spy.mockRestore()
+          expect((await read(section.id)).path).toBe(tag)
+          const published = {
+            _status: 'published',
+            title: `${tag}-child`,
+          }
+          const draft = { _status: 'draft', title: 'first draft', parent: null }
+          expect(await read(child.id)).toMatchObject({
+            ...published,
+            path: `${tag}/${tag}-child`,
+          })
+          // Its own transaction keeps the draft; the move's takes it back too.
+          const kept = sameRequest ? published : draft
+          expect(await read(child.id, true)).toMatchObject(kept)
+
+          await move()
+          expect(await read(child.id)).toMatchObject({
+            ...published,
+            path: `${tag}-new/${tag}-child`,
+          })
+          expect(await read(child.id, true)).toMatchObject(kept)
+        } finally {
+          spy.mockRestore()
+          await payload.delete({
+            collection: 'pages',
+            where: { id: { in: [child.id, section.id] } },
           })
         }
-        return update(args)
-      }) as typeof payload.update)
-      try {
-        await expect(move()).rejects.toThrow('edited during the move')
-        spy.mockRestore()
-        expect((await read(section.id)).path).toBe(tag)
-        const published = {
-          _status: 'published',
-          title: `${tag}-child`,
-        }
-        const draft = { _status: 'draft', title: 'first draft', parent: null }
-        expect(await read(child.id)).toMatchObject({
-          ...published,
-          path: `${tag}/${tag}-child`,
-        })
-        expect(await read(child.id, true)).toMatchObject(draft)
-
-        await move()
-        expect(await read(child.id)).toMatchObject({
-          ...published,
-          path: `${tag}-new/${tag}-child`,
-        })
-        expect(await read(child.id, true)).toMatchObject(draft)
-      } finally {
-        spy.mockRestore()
-        await payload.delete({
-          collection: 'pages',
-          where: { id: { in: [child.id, section.id] } },
-        })
-      }
-    }, 180_000)
+      },
+      180_000,
+    )
 
     it('leaves a request that moved a section able to save another draft (#443)', async () => {
       const tag = `${MARKER}-pdr`
