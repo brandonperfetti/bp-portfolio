@@ -7,6 +7,8 @@ import { NextRequest } from 'next/server'
 
 import configPromise from '@payload-config'
 
+import { isStaff } from '@/access/authenticated'
+
 /** The one query parameter `/next/preview` reads. */
 export type PreviewSearchParams = {
   path: string
@@ -96,7 +98,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const draft = await draftMode()
 
-  if (!user) {
+  if (!isStaff(user)) {
     draft.disable()
     return forbidden()
   }

@@ -4,11 +4,10 @@ import type { DatabaseAdapterObj, Payload } from 'payload'
 /**
  * Runs `install` each time the adapter has connected.
  *
- * @remarks Not the config's `onInit`: after a first connection that failed,
- * Payload retries without calling it, for the life of the process
- * `[source: payload 3.93.0 index.js, getPayload's disableOnInit]`, and
- * `payload migrate` never calls it. A reconnect runs `install` again, so it
- * has to be idempotent.
+ * @remarks Not the config's `onInit`: `payload migrate` never calls it
+ * `[source: payload 3.94.2 bin/migrate.js, disableOnInit]`. A retry of a first
+ * connection that failed builds a new adapter and a new pool, so `install`
+ * runs once per pool.
  */
 export const afterConnect = (
   adapter: DatabaseAdapterObj<PostgresAdapter>,

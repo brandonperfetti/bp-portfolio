@@ -23,7 +23,7 @@ import {
   PreviewField,
 } from '@payloadcms/plugin-seo/fields'
 
-import { authenticated } from '@/access/authenticated'
+import { authenticated, isStaff } from '@/access/authenticated'
 import { slugField } from '@/fields/slug'
 import { authenticatedOrPublished } from '@/access/authenticatedOrPublished'
 import { accessGroup } from '@/fields/accessGroup'
@@ -40,6 +40,7 @@ import {
   deleteCorvusEmbeddings,
   refreshCorvusEmbeddings,
 } from '@/hooks/corvusEmbeddings'
+import { lockPostUpdate, markPostDelete } from '@/access/postWrites'
 import { revalidateDelete, revalidatePost } from './hooks/revalidatePost'
 import { computePostPath, validatePostPlacement } from './hooks/postPlacement'
 import { ROOT_PAGE_SLUG } from '@/fields/slug/slugPaths'
@@ -136,7 +137,7 @@ export const Posts: CollectionConfig = {
               // trusted refetch in the content layer (getGatedPostContent).
               access: {
                 read: ({ req: { user }, doc }) =>
-                  Boolean(user) ||
+                  isStaff(user) ||
                   (doc?.access?.visibility ?? 'public') !== 'gated',
               },
               editor: lexicalEditor({
@@ -430,13 +431,15 @@ export const Posts: CollectionConfig = {
     // `capturePublishedSlug` must run before the write: it reads the main-table
     // row, which is the only place the currently-served slug survives an
     // autosaved draft (see createPathRedirect).
-    beforeChange: [capturePublishedSlug, computePostPath],
+    // `lockPostUpdate` runs first: it holds the row for the rest of the write.
+    beforeChange: [lockPostUpdate, capturePublishedSlug, computePostPath],
     afterChange: [
       revalidatePost,
       createPathRedirect,
       refreshCorvusEmbeddings('posts'),
     ],
     afterRead: [populateAuthors],
+    beforeDelete: [markPostDelete],
     afterDelete: [revalidateDelete, deleteCorvusEmbeddings('posts')],
   },
   versions: {
