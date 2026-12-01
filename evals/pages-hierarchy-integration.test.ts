@@ -1671,6 +1671,78 @@ describe.skipIf(!connectionString)(
       180_000,
     )
 
+    it('refuses a move of published descendants that has no transaction, and moves nothing (#443)', async () => {
+      const tag = `${MARKER}-pdt`
+      const section = await mkPage(tag)
+      const child = await mkPage(`${tag}-child`, section.id)
+      const move = () =>
+        payload.update({
+          collection: 'pages',
+          id: section.id,
+          disableTransaction: true,
+          overrideAccess: true,
+          data: { slug: `${tag}-new`, slugLock: false },
+        })
+      const pathOf = async (id: number) =>
+        (await payload.findByID({ collection: 'pages', id, depth: 0 })).path
+      try {
+        await expect(move()).rejects.toThrow('needs a transaction')
+        expect(await pathOf(section.id)).toBe(tag)
+        expect(await pathOf(child.id)).toBe(`${tag}/${tag}-child`)
+
+        await payload.delete({ collection: 'pages', id: child.id })
+        await move()
+        expect(await pathOf(section.id)).toBe(`${tag}-new`)
+      } finally {
+        await payload.delete({
+          collection: 'pages',
+          where: { id: { in: [child.id, section.id] } },
+        })
+      }
+    }, 180_000)
+
+    it('restores the newest of two drafts marked latest (#443)', async () => {
+      const tag = `${MARKER}-pd2`
+      const section = await mkPage(tag)
+      const child = await mkPage(`${tag}-child`, section.id)
+      const draft = (title: string) =>
+        payload.update({
+          collection: 'pages',
+          id: child.id,
+          data: { title },
+          draft: true,
+          overrideAccess: true,
+        })
+      try {
+        await draft('older')
+        await draft('newer')
+        // The older one written first, so an unsorted read returns it first.
+        for (const title of ['older', 'newer']) {
+          await payload.db.drizzle.execute(
+            `UPDATE _pages_v SET latest = true
+             WHERE parent_id = ${child.id} AND version_title = '${title}'`,
+          )
+        }
+        await payload.update({
+          collection: 'pages',
+          id: section.id,
+          overrideAccess: true,
+          data: { slug: `${tag}-new`, slugLock: false },
+        })
+        const pending = await payload.findByID({
+          collection: 'pages',
+          id: child.id,
+          draft: true,
+        })
+        expect(pending.title).toBe('newer')
+      } finally {
+        await payload.delete({
+          collection: 'pages',
+          where: { id: { in: [child.id, section.id] } },
+        })
+      }
+    }, 180_000)
+
     it('moves a published post while an autosave of it holds the row, and loses neither (#443)', async () => {
       const tag = `${MARKER}-pdl`
       const section = await mkPage(tag)
@@ -1723,7 +1795,12 @@ describe.skipIf(!connectionString)(
       let moving: Promise<unknown> = Promise.resolve()
       try {
         saving = autosave('newer pending', { zzHoldRow: true })
-        const holder = await holdsRow
+        const holder = await Promise.race([
+          holdsRow,
+          saving.then(() => {
+            throw new Error('the autosave never reached its lock')
+          }),
+        ])
         moving = update({
           collection: 'pages',
           id: section.id,

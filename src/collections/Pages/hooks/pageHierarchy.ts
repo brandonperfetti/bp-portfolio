@@ -231,6 +231,32 @@ const readSubtree = async (
 }
 
 /**
+ * Refuse a move of published descendants that has no transaction (#443).
+ *
+ * @remarks {@link cascadePagePaths} needs one to set a pending draft aside, and
+ * runs after the moved page is written: without one it would stop halfway, with
+ * nothing to roll back. Runs last in `beforeChange`, once the old and the new
+ * path are known.
+ */
+export const refuseMoveWithoutTransaction: CollectionBeforeChangeHook<
+  Page
+> = async ({ context, data, operation, originalDoc, req }) => {
+  if (operation !== 'update' || (await req.transactionID)) return data
+  const bag = req.context ?? context
+  if (bag?.disablePathCascade) return data
+  const oldPath = readPreviousStoredPath(bag, 'pages', originalDoc?.id)
+  if (!oldPath || !data.path || data.path === oldPath) return data
+  const descendants = await readSubtree(req, oldPath)
+  if (descendants.some(({ status }) => status === 'published')) {
+    throw new APIError(
+      'A move of published descendants needs a transaction.',
+      400,
+    )
+  }
+  return data
+}
+
+/**
  * `afterChange` hook that moves a page's whole subtree with it (#150).
  *
  * Recomputes every descendant Page's and placed Post's stored `path` by
