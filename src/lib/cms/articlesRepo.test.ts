@@ -759,11 +759,35 @@ describe('post rollup readers (#152)', () => {
   it('scopes the by-placement read to posts parented to the page', async () => {
     await getPostRollupByPlacement(3, 'newest', 6)
 
-    expect(findArgs().where).toEqual({
+    expect(findArgs().where).toMatchObject({
       parent: { equals: 3 },
       _status: { equals: 'published' },
     })
   })
+
+  it.each([
+    ['by category', () => getPostRollupByCategory(7)],
+    ['by placement', () => getPostRollupByPlacement(3)],
+  ])(
+    'reads only posts whose publish date has arrived, %s (#511)',
+    async (_name, read) => {
+      vi.useFakeTimers()
+      try {
+        vi.setSystemTime(new Date('2026-06-01T00:00:00.000Z'))
+        await read()
+        expect(findArgs().where.and).toEqual([
+          {
+            or: [
+              { publishedAt: { exists: false } },
+              { publishedAt: { less_than_equal: '2026-06-01T00:00:00.000Z' } },
+            ],
+          },
+        ])
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
 
   it('maps each sort choice to its Payload sort expression', async () => {
     await getPostRollupByCategory(7, 'oldest', 6)
