@@ -38,6 +38,22 @@ export function isFuturePublicationDate(dateValue: string) {
 }
 
 /**
+ * The same rule as {@link isFuturePublicationDate}, as a Payload `where` on a
+ * post: its publish date has arrived, or it has none.
+ *
+ * @remarks For a limited read, which must drop future-dated posts before the
+ * limit is applied. Reads `Date.now()`, so call it inside a cache scope.
+ */
+export function publishedByNowWhere() {
+  return {
+    or: [
+      { publishedAt: { exists: false } },
+      { publishedAt: { less_than_equal: new Date(Date.now()).toISOString() } },
+    ],
+  }
+}
+
+/**
  * Parses an optional date string and returns a valid Date instance when
  * parseable, otherwise `undefined`.
  */
