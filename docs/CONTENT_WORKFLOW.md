@@ -77,7 +77,11 @@ four hours. Do not schedule something that must be out at an exact minute.
 **A future `publishedAt` is not a schedule.** A published post with one is kept
 off `/articles`, search, the Articles Archive and Post Rollup blocks, the
 sitemap, the feed, `llms.txt` and Corvus until that date, but it is published:
-its own page opens, and the API and any link to it show it. To keep a post private until a date, leave it a draft and schedule it.
+its own page opens, and the API and any link to it show it. A date that passes
+purges no cache, so a list or search can leave the post out for hours more: an
+entry is refreshed by the first request after six hours, and dropped after a day
+(`cmsContent`). To keep a post private until a date, leave it a draft and
+schedule it.
 
 ## Draft preview
 
