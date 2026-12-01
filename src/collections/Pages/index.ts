@@ -29,6 +29,7 @@ import { generatePreviewPath } from '@/utilities/generatePreviewPath'
 import {
   cascadePagePaths,
   computePagePath,
+  refuseMoveWithoutTransaction,
   validatePageHierarchy,
 } from './hooks/pageHierarchy'
 import { revalidateDelete, revalidatePage } from './hooks/revalidatePage'
@@ -287,6 +288,7 @@ export const Pages: CollectionConfig = {
       populatePublishedAt,
       capturePublishedSlug,
       computePagePath,
+      refuseMoveWithoutTransaction,
     ],
     afterDelete: [revalidateDelete, deleteCorvusEmbeddings('pages')],
   },
