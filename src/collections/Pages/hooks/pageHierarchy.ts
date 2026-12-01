@@ -27,8 +27,13 @@ import type { Page } from '@/payload-types'
 
 import { setAsidePendingDraft } from './pendingDraft'
 
-/** On a cascade's update of a descendant that was published when it was read. */
-const CASCADES_PUBLISHED = 'cascadesPublished'
+/**
+ * The published page each request's cascade is about to update.
+ *
+ * @remarks Not `req.context`: Payload merges a nested update's context into the
+ * request and leaves it there, so a flag would reach the caller's later writes.
+ */
+const movingPublished = new WeakMap<object, number | string>()
 
 /**
  * Reject a `parent` that would make the tree cyclic.
@@ -126,14 +131,15 @@ export const validatePageHierarchy: CollectionBeforeValidateHook<
 > = async ({ data, originalDoc, req }) => {
   // A draft save of a page takes no lock, so one can land after the cascade set
   // the pending draft aside, and this update would then publish from it (#443).
-  if (
-    req.context?.[CASCADES_PUBLISHED] &&
-    originalDoc?._status !== 'published'
-  ) {
-    throw new APIError(
-      'A page below this one was edited during the move. Save again.',
-      409,
-    )
+  const moving = movingPublished.get(req)
+  if (moving !== undefined && moving === originalDoc?.id) {
+    movingPublished.delete(req)
+    if (originalDoc._status !== 'published') {
+      throw new APIError(
+        'A page below this one was edited during the move. Save again.',
+        409,
+      )
+    }
   }
   const { parentId, slug } = placementOf(data, originalDoc)
   // No slug yet (a create still deriving one from the title) means no path to
@@ -409,24 +415,30 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
       descendant.status === 'published'
         ? await setAsidePendingDraft(req, descendant.collection, descendant.id)
         : null
-    await req.payload.update({
-      collection: descendant.collection,
-      context: {
-        // NOT a spread of the caller's context: the only flags that should
-        // travel are the two named here plus the editor's own revalidate
-        // switch. Carrying the whole bag would forward this move's captured
-        // paths onto every descendant's own redirect logic.
-        disablePathCascade: true,
-        [CASCADES_PUBLISHED]: descendant.status === 'published',
-        disableRevalidate: context?.disableRevalidate === true,
-        disableSlugRedirect: true,
-      },
-      // Let beforeChange recompute the path and keep draft moves unpublished.
-      data: draftMove ? { _status: 'draft' } : {},
-      id: descendant.id,
-      overrideAccess: true,
-      req,
-    })
+    // A post needs no mark: its saves wait for the row the cascade locked.
+    if (descendant.status === 'published' && descendant.collection === 'pages')
+      movingPublished.set(req, descendant.id)
+    try {
+      await req.payload.update({
+        collection: descendant.collection,
+        context: {
+          // NOT a spread of the caller's context: the only flags that should
+          // travel are the two named here plus the editor's own revalidate
+          // switch. Carrying the whole bag would forward this move's captured
+          // paths onto every descendant's own redirect logic.
+          disablePathCascade: true,
+          disableRevalidate: context?.disableRevalidate === true,
+          disableSlugRedirect: true,
+        },
+        // Let beforeChange recompute the path and keep draft moves unpublished.
+        data: draftMove ? { _status: 'draft' } : {},
+        id: descendant.id,
+        overrideAccess: true,
+        req,
+      })
+    } finally {
+      movingPublished.delete(req)
+    }
     if (restoreDraft) restoreDrafts.push(restoreDraft)
 
     // The vacated URL, purged in the same expression that moved the document —
