@@ -155,7 +155,7 @@ fields fall back to the `src/lib/identity.ts` constants and the static
 
 ## Local API gotchas
 
-Traps that have already cost a session. `AGENTS.md` names both in its
+Traps that have already cost a session. `AGENTS.md` names the first two in its
 **Before you…** route for Local-API work, so read this before writing a script,
 seed, test or MCP write.
 
@@ -183,7 +183,11 @@ seed, test or MCP write.
   `src/collections/Pages/hooks/pageHierarchy.ts`, and `recordDraftSaveIntent`
   in `src/hooks/draftSaveIntent.ts`, which the Pages unpublish guard reads to
   let a Local-API draft save through when it does not move the page (#197).
-  `[source: payload 3.88.0; beforeOperation/afterOperation at 3.93.0]`
+  `[source: payload 3.88.0; beforeOperation/afterOperation at 3.94.2]`
+- **Post updates and deletes require an active request transaction, whoever
+  writes; `disableTransaction: true` without one is refused.** The row lock that
+  puts a post's saves, schedules and deletes in order holds only inside it
+  (`src/access/postWrites.ts`).
 
 ## Database connections
 
@@ -194,14 +198,20 @@ a statement runs.
 
 - `releaseOnFailedBegin` returns the connection of a transaction that could not
   begin, and logs a lost connection instead of leaving it an uncaught
-  exception. It is left out when the adapter connects with
-  `PAYLOAD_MIGRATING=true`, as `payload migrate` does, so that a lost connection
-  stops the migration.
-- `afterConnect` installs it, and anything else that wraps the adapter. Payload
-  skips `onInit` when it retries a failed first connection.
+  exception. When the adapter connects with `PAYLOAD_MIGRATING=true`, as
+  `payload migrate` does, `stopOnLostConnection` takes its place, so that a lost
+  connection stops the migration.
+- `afterConnect` installs it, and anything else that wraps the adapter: the
+  guards in `src/access/guards.ts` too, in migrations as well.
+  `payload migrate` never calls `onInit`.
+  `evals/adapter-guards-integration.test.ts` counts the guards after a first
+  connection, a retry and a reconnect.
 - `releaseRequestTransaction` covers one Users operation over REST and GraphQL,
   which then holds one connection at a time. Others can still hold one while
   waiting for another, and end with the timeout's error.
+- `runScheduledPublishes` (`src/lib/jobs/scheduledPublishes.ts`) holds one for
+  its lock while the job uses others. Only one run holds it at a time, and
+  Postgres ends the transaction if it sits idle for two minutes.
 
 `evals/pool-waits-integration.test.ts` pins these.
 
@@ -696,7 +706,7 @@ A client that cached the schemas must refresh them after a Payload bump:
 since 3.91 (#342 took 3.93.0) `select` is an object (`{"title": true}`), not a
 JSON string, on find, create and update; find also takes `populate`, `joins`,
 `trash` and `pagination`; and the auth tool's `headers` is an object
-[source: plugin-mcp 3.93.0 `dist/mcp/tools/`].
+[source: plugin-mcp 3.94.2 `dist/mcp/tools/`].
 
 **MCP writes purge what `/admin` writes purge**
 ([#274](https://github.com/brandonperfetti/bp-portfolio/issues/274)).
@@ -746,8 +756,9 @@ omission. The limits are named constants, each with its reasoning:
 - **Body: 2 MiB.** No MCP tool takes file bytes. The sizes behind it come
   from a synthetic Lexical fixture in the test (about 450 bytes a paragraph),
   not from measured production rows.
-- **Batch: 100 messages.** The upstream sample; clients send one message per
-  POST.
+- **Batch: one message.** `plugin-mcp` runs a batch's calls on one request, so
+  they share a transaction, and a call that fails ends it for the others.
+  Current MCP has no batching; clients send one message per POST.
 - **JSON values: 200,000.** The upstream sample of 10,000 would refuse the
   synthetic fixture well under 2 MiB; at 200,000 the byte cap binds first for
   that fixture.
@@ -756,7 +767,7 @@ omission. The limits are named constants, each with its reasoning:
 **What it leaves open** (also `docs/SECURITY.md` § Dependency advisories):
 
 - **Method-override pre-parse.** Payload's `handleEndpoints` (payload 3.88.0,
-  `utilities/handleEndpoints.js`; re-read 2026-11-14 at 3.90.2 and 2026-11-15 at 3.93.0, unchanged,
+  `utilities/handleEndpoints.js`; re-read 2026-11-14 at 3.90.2 and 2026-11-15 at 3.93.0 and 2026-11-29 at 3.94.2, unchanged,
   #257) turns a `POST` carrying
   `X-HTTP-Method-Override: GET` or `X-Payload-HTTP-Method-Override: GET` into
   a `GET`, and first reads the body with `request.json()` (for
@@ -834,7 +845,8 @@ with a measured reason.
 - Safe backfills: `year` (Projects) and `proficiency` (TechStack) are null
   across the board today — targeted single-field updates.
 
-**Key posture (review m8).** An MCP API key is an admin-equivalent
+**Key posture (review m8).** An MCP API key acts as the account it is
+linked to, and every account has the whole CMS, so it is an admin-equivalent
 secret: `find` reads run as the key's principal (drafts and gated bodies
 included) and write ops mutate live content. How keys are scoped, stored
 and rotated: `docs/SECURITY.md` § Secret handling. Schema consequence:

@@ -423,4 +423,5 @@ All four list surfaces share one param, one primitive
 - `/api/[...slug]`, `/api/graphql` — Payload (generated).
 - `/api/mcp` — Payload MCP (API key).
 - `/api/ai/chat`, `/api/search`, `/api/contact`, `/api/clerk/webhook`,
-  `/api/revalidate` — custom handlers (`src/app/api/`).
+  `/api/revalidate`, `/api/scheduled-publishes` — custom handlers
+  (`src/app/api/`).

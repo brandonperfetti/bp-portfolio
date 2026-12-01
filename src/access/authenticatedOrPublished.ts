@@ -1,5 +1,7 @@
 import type { Access } from 'payload'
 
+import { isStaff } from './authenticated'
+
 /**
  * Collection `read` access for draft-enabled content (Posts, Pages):
  * admin users see everything; anonymous readers get only published docs,
@@ -10,7 +12,7 @@ import type { Access } from 'payload'
  * `Posts.content` plus the server-side `canAccess` check.
  */
 export const authenticatedOrPublished: Access = ({ req: { user } }) => {
-  if (user) {
+  if (isStaff(user)) {
     return true
   }
 

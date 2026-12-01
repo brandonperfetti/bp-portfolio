@@ -95,7 +95,9 @@ another doc carried in passing lives here instead, and that doc points back.
   expected secret is unset or empty. `[measured 2026-09-27]` the
   shared-secret routes use it (`/api/revalidate`, `/api/media/ingest`;
   `/next/preview` was the third until #275 moved it to the admin's Payload
-  session), and nothing in `src` or `scripts` compares a
+  session; since #510 also `/api/scheduled-publishes`, with a secret of its
+  own that opens nothing else, in a header Sentry events leave out:
+  `sentryRedactEventRequest`), and nothing in `src` or `scripts` compares a
   `*SECRET`/`*TOKEN`/`*KEY` variable with `===` or `!==`.
 - **Inbound webhooks verify before they act.** `/api/clerk/webhook`
   verifies the svix signature over the raw body with
@@ -188,7 +190,9 @@ stay where they are:
   `[measured 2026-09-27]` all 11 collections in `src/collections/` and all
   5 globals in `src/globals/` do. The posture (helpers in `src/access/`):
   - **Writes** — `create`, `update`, `delete`, and a global's `update` —
-    are `authenticated`: a signed-in Payload admin user. The one exception
+    are `authenticated`: a signed-in account of the Users collection
+    (`isStaff`, `src/access/authenticated.ts`). There are no roles: every
+    account has the whole CMS. The one exception
     is Users: `update` and `delete` are restricted to the caller's own
     account (#255), so one staff account cannot change another's email or
     password, or delete it.
@@ -206,8 +210,30 @@ stay where they are:
     `plugin-search/dist/Search/index.js:54-58`,
     `plugin-mcp/dist/collections/createApiKeysCollection.js:49-56`]. An
     operation a plugin leaves unset falls back to Payload's default, a
-    signed-in user [source: `payload/dist/auth/defaultAccess.js:1`,
+    signed-in user [source: `payload/dist/auth/defaultAccess.js:4`,
     `payload/dist/collections/config/defaults.js:6-9`].
+  - **Never test `Boolean(user)`.** Payload 3.94 registers no strategy for the
+    MCP key collection [source: `payload/dist/index.js:426`], so a key acts only
+    as its linked account, on `/api/mcp`; a test pins the registered strategies,
+    and `isStaff` keeps it true if an upgrade adds one.
+  - **Never relate a publicly readable collection to `users` or an auth
+    collection.** A public read can sort and filter through a relationship, and
+    which fields that reaches is Payload's to decide (a test enumerates them).
+  - The jobs endpoints have no collection access; `jobs.access` in
+    `src/payload.config.ts` holds them to staff.
+- **What access functions cannot see is guarded around `payload.db`**
+  (`src/access/guards.ts`), installed on every connect and not in `onInit`.
+  `guardAccounts` refuses a write of an account row that was deleted, or whose
+  email or password changed, since the request read it (a `409`): Payload's
+  login, refresh and logout write the whole row back, and would undo a password
+  change or bring a deleted account back. Its writers queue for an advisory
+  lock, so an account's own requests cannot hold off its deletion. Logging an
+  account out does not end a request that is running: change its password.
+  `guardScheduling` and `guardPostDeletes` order a schedule and a delete of the
+  same post, and report a schedule that was not stored. **A new write path that
+  goes around Payload's operations goes around the access functions and hooks:**
+  `payload.db` meets only the methods the guards wrap, and direct SQL none of
+  them.
 - **Clerk identity never grants CMS access.** Payload Users are the only
   principals for `/admin`, REST, GraphQL and `/api/mcp`; Clerk guards none
   of them [source: `src/access/authenticated.ts`, `docs/AUTH.md` § Setup].
@@ -493,9 +519,12 @@ stay there.
     deeper is replaced with `[redacted]` [source:
     `src/lib/observability/sentryConfig.ts`, `redactEmailAddresses`].
   - The browser applies the same request, breadcrumb and span redaction.
-    It also redacts email addresses from event messages and exception
-    values, transaction names including the envelope trace header, and
-    log messages and attributes (#480).
+    It also redacts email addresses from event messages, exceptions (type,
+    value, mechanism and each stack frame's strings), `extra` data,
+    debug-image file names, transaction names including the envelope trace
+    header, and log messages and attributes (#480). The client code sets no
+    tags, contexts or fingerprint, and its user is the random session id, so
+    those fields are sent as they are.
   - `clientTelemetry.ts` sends a speech-recognition error code and a
     boolean [source: `src/lib/observability/clientTelemetry.ts:36-39`].
 - **A mailing-list contact is captured only with consent.** The contact
@@ -562,7 +591,7 @@ stay there.
 
 | Override                           | Advisory or bug                                                                                          | Parent and declared range                                                            | Crossed path                                                                                       | Exit                                                                                                                                                       | Decided                    |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `@modelcontextprotocol/sdk` 1.32.2 | GHSA-f897-62hf-6gxq, -6qxp-vccf-f47h, -46jr-4wx8-v453, -rvq5-wwqv-78pq, -6prh-2h8m-c8cw, -22jm-h49p-29qw | `@payloadcms/plugin-mcp` 3.93.0: exactly 1.30.0; `mcp-handler` 1.1.0: exactly 1.26.0 | prod                                                                                               | a Payload release pins ≥1.32 and the `mcp-handler` it resolves declares a range that admits ≥1.32.0 (evidence: `docs/DEPENDENCIES.md` § Known unmet peers) | Brandon, 2026-11-14 (#312) |
+| `@modelcontextprotocol/sdk` 1.32.2 | GHSA-f897-62hf-6gxq, -6qxp-vccf-f47h, -46jr-4wx8-v453, -rvq5-wwqv-78pq, -6prh-2h8m-c8cw, -22jm-h49p-29qw | `@payloadcms/plugin-mcp` 3.94.2: exactly 1.32.0; `mcp-handler` 1.1.0: exactly 1.26.0 | prod                                                                                               | a Payload release pins ≥1.32 and the `mcp-handler` it resolves declares a range that admits ≥1.32.0 (evidence: `docs/DEPENDENCIES.md` § Known unmet peers) | Brandon, 2026-11-14 (#312) |
 | `dompurify` `^3.4.17`              | Dependabot alerts #289, #371, #391, #392, #393                                                           | `monaco-editor` 0.56.0 (Payload's admin code field): exactly 3.4.8                   | prod (admin)                                                                                       | a `monaco-editor` release the tree resolves pins ≥3.4.17                                                                                                   | Brandon, 2026-11-15 (#345) |
 | `better-sqlite3` `^13.0.3`         | v11 aborts the Evalite job at worker teardown (exit 134; `pnpm-workspace.yaml` comment)                  | `evalite` 0.19.0: `^11.6.0` (crosses a major)                                        | dev and CI; the prod graph also holds it as `drizzle-orm`'s optional peer, never loaded (Postgres) | an `evalite` release declares `^13`                                                                                                                        | Brandon, 2026-11-15 (#347) |
 

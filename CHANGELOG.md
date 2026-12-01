@@ -12,6 +12,57 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.11.30
+
+Payload moves to 3.94.2, browser error reports redact more email addresses, and
+scheduled publishes get a runner that stays off until the owner turns it on.
+Release PR [#514](https://github.com/brandonperfetti/bp-portfolio/pull/514) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.11.30).
+
+**Visitors**
+
+- Browser Sentry events also redact email addresses in extra data, stack
+  frames, exception types and trace headers (#507).
+
+**CMS operators and MCP users**
+
+- Schedule publish has a runner, and it is off: nothing scheduled runs by itself
+  until the owner sets its secret, as before. Once on, it publishes and
+  unpublishes what is due, as the account that scheduled it. It is called every
+  15 minutes, but can start hours late, does not retry a schedule that failed,
+  and refuses one more than six hours late. A future `publishedAt` is not a
+  schedule. Read what is stored before turning it on: `docs/MAINTENANCE.md`
+  § Scheduled publishes (#512).
+- Saves, schedules and deletes of the same post wait for each other. Scheduling
+  a post that is gone is refused. A change to an account that was deleted, or
+  whose email or password changed meanwhile, is refused with a 409 (#513).
+- An MCP request carries one message. A batch of more is refused (#497, #513).
+- The drafts-only account role was built and removed again before this release.
+  Every account has the whole CMS, as before (#497, #513).
+
+**Developers**
+
+- Payload is 3.94.2, React is 19.2.9, and Node must be `^22.23.5` or
+  `>=24.22.3 <25`. A connection lost while a migration commits still stops
+  `payload migrate` (#508).
+- Two migrations. The first adds four columns and the second leaves them unused,
+  with every account an owner and a check that keeps it so. The second refuses
+  while an account is not an owner. See `docs/MAINTENANCE.md` § Account-role
+  columns (#497, #513).
+- A post update or delete needs a transaction: with `disableTransaction: true`
+  and none of its own it is refused (#497, #513).
+- Sentry events and spans leave out a list of request headers that hold
+  credentials, the `Authorization` header and cookies among them (#512).
+
+**Known limits.** Deploy while nobody edits: the migrations lock the users, posts,
+post versions and media tables. Reads of them wait too, and a save can collide
+with the first migration, which has no lock timeout. A migration that fails or is
+cancelled before its commit leaves nothing of itself behind. If the connection is
+lost during the commit, it may have been applied, together with its record.
+Either way the build can be run again. When two saves of one post overlap, the
+later one also stores the fields it read before the first, as in earlier
+releases.
+
 ## v2026.11.29
 
 Database pool waits are bounded, shared links to CMS pages preview as

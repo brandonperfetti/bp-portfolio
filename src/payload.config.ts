@@ -7,6 +7,8 @@ import { vercelBlobStorage } from '@payloadcms/storage-vercel-blob'
 import { buildConfig } from 'payload'
 import sharp from 'sharp'
 
+import { isStaff } from './access/authenticated'
+import { installGuards } from './access/guards'
 import {
   Authors,
   Categories,
@@ -33,6 +35,7 @@ import { afterConnect } from './lib/db/afterConnect'
 import {
   DB_CONNECTION_TIMEOUT_MS,
   releaseOnFailedBegin,
+  stopOnLostConnection,
 } from './lib/db/poolWaits'
 import { buildMediaBlobUrl } from './lib/storage/mediaBlobUrl'
 import { plugins } from './plugins'
@@ -109,6 +112,15 @@ export default buildConfig({
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },
+  // The jobs endpoints run with access overridden, so who reaches them is
+  // spelled out and not left to Payload's default.
+  jobs: {
+    access: {
+      cancel: ({ req }) => isStaff(req.user),
+      queue: ({ req }) => isStaff(req.user),
+      run: ({ req }) => isStaff(req.user),
+    },
+  },
   // Plain node-postgres adapter (migrated from @payloadcms/db-vercel-postgres
   // 2026-08-10 with the Neon → Supabase move): the Vercel adapter rides
   // Neon's proprietary serverless driver and cannot speak to any other
@@ -139,9 +151,12 @@ export default buildConfig({
       installCorvusAfterCommit(payload)
       // A migration has to stop when its connection is lost: the adapter
       // reports a failed commit as done, and the guard would keep it running.
-      if (process.env.PAYLOAD_MIGRATING !== 'true') {
+      if (process.env.PAYLOAD_MIGRATING === 'true') {
+        stopOnLostConnection(payload.db.pool)
+      } else {
         releaseOnFailedBegin(payload.db.pool)
       }
+      installGuards(payload)
     },
   ),
   sharp,

@@ -1,8 +1,13 @@
 import type { Access, CollectionConfig } from 'payload'
 
-import { authenticated } from '@/access/authenticated'
+import { authenticated, isStaff } from '@/access/authenticated'
 import { releaseRequestTransaction } from '@/hooks/releaseRequestTransaction'
 import type { User } from '@/payload-types'
+
+import {
+  rememberResetAccount,
+  rememberUpdatedAccount,
+} from './hooks/rememberAccount'
 
 /**
  * Unlock access: a signed-in user may clear only their OWN account's login
@@ -32,7 +37,7 @@ import type { User } from '@/payload-types'
  * ({@link ownAccountOnly}).
  */
 const unlockOwnAccountOnly: Access<User> = ({ req: { user } }) => {
-  if (!user) return false
+  if (!user || !isStaff(user)) return false
   return { id: { equals: user.id } }
 }
 
@@ -42,11 +47,8 @@ const unlockOwnAccountOnly: Access<User> = ({ req: { user } }) => {
  *
  * @remarks With `authenticated` here, any Payload user could change another
  * Payload user's email or password, or delete them: an account-takeover path
- * between staff accounts. Production has one Payload account (Brandon,
- * 2026-09-08, #100) and Clerk users never get one, so this changes nothing
- * today; it closes the hole before a second account exists rather than after.
- * There is no admin role to exempt, so none is modelled; add one here if one
- * is ever introduced. The `Where` makes a by-id request for another account a
+ * between staff accounts. There is no admin role to exempt, so none is modelled;
+ * add one here if one is ever introduced. The `Where` makes a by-id request for another account a
  * `Forbidden`, and a bulk `where` request match only the caller's own row.
  * Payload's own writes to the row (login attempts, sessions, logout, refresh,
  * forgot and reset password) go through `payload.db.updateOne` or the Local
@@ -55,7 +57,7 @@ const unlockOwnAccountOnly: Access<User> = ({ req: { user } }) => {
  * `evals/users-self-scope-access-integration.test.ts` pins it.
  */
 const ownAccountOnly: Access<User> = ({ req: { user } }) => {
-  if (!user) return false
+  if (!user || !isStaff(user)) return false
   return { id: { equals: user.id } }
 }
 
@@ -87,7 +89,8 @@ export const Users: CollectionConfig = {
     },
   ],
   hooks: {
-    beforeOperation: [releaseRequestTransaction],
+    beforeChange: [rememberUpdatedAccount],
+    beforeOperation: [rememberResetAccount, releaseRequestTransaction],
   },
   timestamps: true,
 }

@@ -90,6 +90,16 @@ describe('GET /next/preview', () => {
     expect(disableMock).not.toHaveBeenCalled()
   })
 
+  it('refuses a row of another auth collection', async () => {
+    authMock.mockResolvedValue({
+      user: { id: 1, collection: 'payload-mcp-api-keys' },
+      permissions: {},
+    })
+    const result = await run(request('path=%2Fnow'))
+    expect(result.response?.status).toBe(403)
+    expect(enableMock).not.toHaveBeenCalled()
+  })
+
   it('refuses a request with no Payload session', async () => {
     anonymous()
     const result = await run(request('path=%2Fnow'))

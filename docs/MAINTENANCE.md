@@ -23,11 +23,18 @@
     ```
 
     After the deploy, re-create each one in the admin (the document's
-    schedule menu); no migration is involved.
+    schedule menu); no migration is involved. Leave out those with `has_error`:
+    they have already failed or been refused (§ Scheduled publishes).
+
+  - **The adapter guards rely on Payload internals** (`src/access/guards.ts`):
+    `payload.db.create` is how `jobs.queue` inserts a job, `payload.db.updateOne`
+    is how a login or a logout writes an account, `payload.db.deleteVersions`
+    is how a delete starts, and `db.sessions` holds a request's transaction. Run
+    `pnpm exec vitest run --root evals adapter-guards` on the new version.
 - **Next/React upgrades**: majors are deliberate events; check Payload's
   supported Next range first (Payload pins minimums).
 - **Node version policy (#69, #342)**: `engines` is
-  `^22.23.4 || >=24.22.1 <25`, Payload's own floor (3.92+) inside the 22/24
+  `^22.23.5 || >=24.22.3 <25`, Payload's own floor (3.94+) inside the 22/24
   majors, so a current Node never trips the unsupported-engine warning and
   an older patch does.
   `.nvmrc` and CI's `NODE_VERSION` (ci.yml plus the three workflows that copy
@@ -176,6 +183,18 @@
   under an unpublished ancestor — exit 1 for a violation, exit 2 for an audit
   that never completed, 0 for clean. The fix is editorial; see `docs/PAYLOAD.md`
   § "Where the audit runs, and what to do when it fires".
+- **Scheduled publishes (every 15 minutes, #510)**:
+  `.github/workflows/scheduled-publishes.yml` posts to
+  `/api/scheduled-publishes` on production, which runs the schedules that are
+  due (`src/lib/jobs/scheduledPublishes.ts`). It is a GitHub workflow and not a
+  Vercel cron because a cron's frequency depends on the Vercel plan (once a day
+  on Hobby) and one the plan does not allow fails the deployment; this works on
+  any plan and is stopped without a deploy. Cost of that choice: runs start
+  late (measured 2026-11-29 on the six scheduled workflows here, 184 runs since
+  2026-03-14: median 3 to 28 minutes by workflow, the latest 233) or are dropped
+  now and then, and the
+  60-days-of-inactivity disable applies. Setup, red runs and
+  stopping: § Scheduled publishes.
 - **Email deliverability (Resend domain auth)**: brandonperfetti.com is
   verified in Resend (us-east-1 — co-located with the iad1 functions,
   same logic as Upstash) via DNS records at Hover: an MX + SPF TXT on the
@@ -372,6 +391,174 @@ counts. Then: `pnpm migrate` (expect nothing to run) and `pnpm dev`.
   are pinned by `scripts/dev-db-restore.test.ts` (stubbed PATH, no network, no
   Docker); the real download/decrypt/restore is not covered by any test and is
   verified by running the command above.
+
+## Account-role columns (#489)
+
+Every CMS account has the whole CMS; there are no roles. An earlier change added
+them, and its columns are still in the database: `users.role`,
+`posts.ever_published`, `_posts_v.version_ever_published` and
+`media.uploaded_by`. No code reads them. They stay because a migration runs
+before the new code serves, and the code that still serves then may read them.
+
+`20261130_*_issue_489_retire_roles` makes them safe to leave:
+
+- **It refuses to run while an account is not an owner**, because the new code
+  would give that account, and its keys, the whole CMS. Nothing is changed or
+  deleted. It also stops, unchanged, after waiting ten seconds for its lock.
+  Run it again when it has nothing to refuse (below).
+- From then on the database refuses any account that is not an owner, and a new
+  account is stored as one. So neither a deployment from before this change nor
+  one from before the roles can leave a limited account for the new code. On
+  a deployment that has the roles, making an account now fails unless Owner is
+  chosen.
+
+**When it refuses**, decide about each account it counts, with Brandon. Never
+promote one: its sessions, keys and password were handed out while it was
+limited, and a request already running can put them back. Delete it, and if its
+person should have the CMS, an owner makes a new account after the migration.
+
+On a deployment that has the roles, an owner deletes its keys and then the
+account in `/admin`. On one from before them nobody can: run this reviewed SQL on
+the one id, in one session (session-mode string). `commit;` only if it returns
+exactly that account. No row: `rollback;`, and look again. An error: `rollback;`.
+If it names `payload_mcp_api_keys`, a key was made meanwhile: run it again.
+Otherwise stop.
+
+```sql
+begin;
+delete from payload_mcp_api_keys where user_id = (
+  select id from users where id = <id> and role is distinct from 'owner');
+delete from users where id = <id> and role is distinct from 'owner'
+  returning id, email;
+```
+
+Either way, list the accounts again (`select id, email, role from users`): a
+request already running can bring the account back or add another. Before the
+migration neither is an owner. Repeat until every request from before the
+deletion has ended and none is left. Keep that list of ids, then run the
+migration.
+
+**List them once more after it.** An account whose id is not on the kept list,
+and that nobody meant to make, is now an owner. Decide with Brandon, and delete
+it by its id alone, with the same rules for `commit;` and `rollback;`. Its email
+never goes into SQL: whoever made the account chose it.
+
+```sql
+begin;
+delete from payload_mcp_api_keys where user_id = <id>;
+delete from users where id = <id> returning id, email;
+```
+
+Then list them again. Until every request from before that deletion has ended, a
+build from before the roles can bring the account back, as an owner, or add
+another. Repeat until the list stays as it should be.
+
+**Rolling back** the code needs nothing in the database. A build that still has
+the roles sees every account as an owner, and cannot make an agent account.
+**Never run `migrate:down` while a build without the roles can be reached**,
+Previews included: the database then takes limited accounts again, and that
+build gives them the whole CMS.
+
+**Dropping the columns** is a later, separate migration. `migrate:create` does
+not know them, so it is written by hand. Do it only when no deployment that can
+still be served or promoted, Previews included, reads them.
+
+## Scheduled publishes (#510)
+
+**List what is stored**, on any database (session-mode string, read-only):
+
+```sql
+begin transaction read only;
+select j.id, j.wait_until, j.input->>'type' as type,
+       j.input#>>'{doc,relationTo}' as collection, j.input#>>'{doc,value}' as doc,
+       coalesce(p.title, g.title) as title, j.input->'user' as scheduled_by,
+       case when j.has_error then 'not carried out: ' || coalesce(j.error->>'message', 'failed')
+            when j.processing and j.updated_at < now() - interval '30 minutes' then 'interrupted: will be refused'
+            when j.processing then 'running'
+            when j.wait_until is null then 'no date: never runs'
+            when j.wait_until < now() - interval '6 hours' then 'overdue: will be refused'
+            when j.processing is null then 'not claimable: will be refused when overdue'
+            when jsonb_typeof(j.input->'user') is distinct from 'object'
+              or coalesce(j.input#>>'{doc,relationTo}', '') not in ('posts', 'pages')
+              or jsonb_typeof(j.input#>'{doc,value}') not in ('string', 'number')
+              or coalesce(j.input#>>'{doc,value}', '') !~ '^[1-9][0-9]*$'
+              or coalesce(j.input->>'type', case when j.input ? 'type' then '' else 'publish' end)
+                 not in ('publish', 'unpublish')
+              or j.input->>'global' is not null then 'invalid: will be refused when due'
+            when j.wait_until <= now() then 'due: WILL RUN'
+            else 'pending' end as state
+  from payload_jobs j
+  left join posts p on j.input#>>'{doc,relationTo}' = 'posts'
+                   and p.id::text = j.input#>>'{doc,value}'
+  left join pages g on j.input#>>'{doc,relationTo}' = 'pages'
+                   and g.id::text = j.input#>>'{doc,value}'
+ where j.task_slug = 'schedulePublish' and j.completed_at is null
+ order by j.wait_until;
+rollback;
+```
+
+It shows the stored title. What a schedule publishes is the document's latest
+draft: open it in `/admin` to read that.
+
+**Deleting one**, when the schedule menu does not show it (the menu shows only
+those still in the future):
+
+```sql
+delete from payload_jobs
+ where id = … and task_slug = 'schedulePublish' and processing is not true;
+```
+
+**Turning it on.** Every step is the owner's, in this order:
+
+1. List what is stored on staging and on production, and read it. Nothing has
+   run there before, so old schedules are expected. Those more than six hours
+   late are refused on the first run, not fired. One that is **due** will run:
+   delete it first if it should not. One that is **pending** will run at its
+   time: cancel it in the document's schedule menu in `/admin`.
+2. Make a secret of letters and digits (`openssl rand -hex 32`), set it as
+   `SCHEDULE_RUNNER_SECRET` in Vercel for **Production only**, and redeploy.
+3. Check that a red run will reach you (GitHub → Settings → Notifications →
+   Actions, email on): a schedule that failed is reported once. Then set the same
+   value as the Actions secret `SCHEDULE_RUNNER_SECRET`. From then on the
+   workflow calls production; before that it does nothing.
+4. Run it by hand (Actions → scheduled-publishes → Run workflow, on `master`)
+   and read its counts. If step 1 found overdue schedules, the first run after
+   step 3 is red once and counts them. That may be an automatic one before
+   yours, so look at that run when yours does not show them.
+
+**When a run is red**, list what is stored. `failed`, `missed`, `interrupted`
+and `invalid` count schedules that were not carried out. They are never retried.
+Each says why in `error`; a failure's detail is in the server log.
+
+- Check the document, and schedule it again in `/admin` if it should still
+  happen. Then delete the old row.
+- `interrupted`, a 5xx or no answer means a run died half way, so the document
+  may already have changed while its cached page has not. Compare the two; if
+  they differ, purge (`/api/revalidate`). If no row is left, the server log
+  names the document (`[schedules] running a schedule`).
+- A 500 with `could not be claimed` in the server log ran nothing. Every call
+  stops at that job, the earliest due, until it is six hours late: delete its
+  row and schedule it again.
+- "The site answered 401" means the two values differ, or the deployment
+  predates the secret.
+- "Another run is under way" clears by itself within minutes. If it repeats,
+  something else holds the queue's lock: look for the connection in Supabase.
+
+**Stopping it:** disable the workflow in the Actions tab. That takes effect at
+once and loses nothing; a schedule that is then more than six hours late is
+refused when it is enabled again. Removing the Actions secret does the same.
+Neither ends a run that is already going: cancel it in the Actions tab, or wait
+for it, at most ten minutes. A request the site has taken still finishes. Both
+stop the caller only. **To close the route as well**, remove the variable in
+Vercel and redeploy.
+
+**Rotating:** set the new value in Vercel, redeploy, then in Actions. Runs in
+between are red with a 401 and run nothing. After a leak, do not roll back to a
+deployment from before the rotation: it was built with the old value.
+
+**Rolling back** the code needs nothing in the database: there is no migration,
+and the jobs wait. Disable the workflow and let its last run end first, or each
+run is red with a 404.
 
 ## Watchpoints
 

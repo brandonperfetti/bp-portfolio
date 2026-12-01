@@ -957,6 +957,61 @@ describe('email redaction, the rest (#409)', () => {
   })
 })
 
+describe('credentials in a captured request (#510)', () => {
+  it('removes them, whatever their case, and keeps the rest', () => {
+    const out = sentryRedactEventRequest({
+      request: {
+        cookies: { 'payload-token': 'secret' },
+        headers: {
+          authorization: 'Bearer secret',
+          Authorization: 'Bearer secret',
+          Cookie: 'payload-token=secret',
+          cookie: 'payload-token=secret',
+          'proxy-authorization': 'Basic secret',
+          'X-Vercel-Protection-Bypass': 'secret',
+          'x-vercel-protection-bypass': 'secret',
+          'x-clerk-auth-signature': 'secret',
+          'x-clerk-auth-token': 'secret',
+          'x-vercel-oidc-token': 'secret',
+          'x-vercel-proxy-signature': 'secret',
+          'x-vercel-sc-headers': 'secret',
+          'x-vercel-ip-country': 'US',
+          'user-agent': 'curl/8',
+        },
+        url: '/api/scheduled-publishes',
+      },
+    })
+    expect(out.request).toEqual({
+      headers: { 'user-agent': 'curl/8', 'x-vercel-ip-country': 'US' },
+      url: '/api/scheduled-publishes',
+    })
+  })
+
+  it('removes them from a span as well, as the SDK spells them there', () => {
+    const kept = {
+      'http.request.header.user_agent': 'curl/8',
+      'http.request.header.x_vercel_ip_country': 'US',
+      'http.response.status_code': 200,
+    }
+    const out = sentryRedactSpan({
+      data: {
+        ...kept,
+        'http.request.header.authorization': 'Bearer secret',
+        'http.request.header.cookie.payload_token': 'secret',
+        'http.request.header.proxy_authorization': 'Basic secret',
+        'http.request.header.x-vercel-protection-bypass': 'secret',
+        'http.request.header.x_clerk_auth_signature': 'secret',
+        'http.request.header.x_clerk_auth_token': 'secret',
+        'http.request.header.x_vercel_oidc_token': 'secret',
+        'http.request.header.x_vercel_protection_bypass': 'secret',
+        'http.request.header.x_vercel_proxy_signature': 'secret',
+        'http.request.header.x_vercel_sc_headers': 'secret',
+      },
+    })
+    expect(out.data).toEqual(kept)
+  })
+})
+
 describe('email redaction, round 2 (#409)', () => {
   it('redacts a whole address whose local part has an apostrophe', () => {
     expect(redactEmailAddresses("alice.o'brien@example.com")).toBe('[email]')

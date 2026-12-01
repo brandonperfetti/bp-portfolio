@@ -10,7 +10,7 @@
 
 1. Draft in `/admin` → Posts (autosave + versions are on).
 2. Fill SEO tab (plugin-seo checks) and Meta tab (categories/tags).
-3. Publish (or schedule) — `revalidatePost` makes the article's detail
+3. Publish (or schedule, see [Scheduling](#scheduling)) — `revalidatePost` makes the article's detail
    page live at `/articles/[slug]` immediately. List surfaces converge on
    their TTLs, not instantly (measured 2026-08-10, docs/MAINTENANCE.md →
    Watchpoints): `/articles` and the search palette within ≤5 minutes.
@@ -50,6 +50,34 @@
    pinned by the "title-only PATCH with the unlock" cases in
    `evals/post-placement-integration.test.ts` and
    `evals/pages-hierarchy-integration.test.ts`].
+
+## Scheduling
+
+**Schedule publish** in `/admin` (the menu beside Publish, on a post or a page)
+stores a job that publishes or unpublishes it at a time you pick. **Nothing runs
+it by itself until the owner has turned the runner on** by setting
+`SCHEDULE_RUNNER_SECRET`; ask before you rely on a schedule. How to turn it on
+and stop it is in [`docs/MAINTENANCE.md`](MAINTENANCE.md) § Scheduled publishes.
+
+Once it is on, a GitHub workflow has production run what is due every 15 minutes
+(#510), but GitHub starts it late: usually within the hour, occasionally about
+four hours. Do not schedule something that must be out at an exact minute.
+
+- **Check the type before you save.** For a post or page that was never
+  published, the menu preselects Unpublish, which would change nothing.
+- It publishes the draft as it is **stored when the job runs**, as the account
+  that scheduled it, with that account's access at that moment.
+- Cancel before the time, not at it: one that has started publishes anyway.
+- A schedule that did not run within **six hours** of its time never runs. One
+  that failed is not retried. Schedule it again in either case.
+- It does not wait for anyone who is editing. With the document open in `/admin`
+  its half-finished draft is published, and the editor's lock is removed.
+- Staging has no clock: nothing scheduled there runs by itself.
+
+**A future `publishedAt` is not a schedule.** A published post with one is kept
+off `/articles`, search, the sitemap, the feed, `llms.txt` and Corvus until
+that date, but it is published: its own page opens, and the API and some blocks
+show it. To keep a post private until a date, leave it a draft and schedule it.
 
 ## Draft preview
 
@@ -314,9 +342,10 @@ Cloudinary = archive of the original + the 16:9 derivation; Blob = serving copy.
 
 1. `updatePosts` → `heroImage` and `meta.image: <media id>`, SEO meta,
    categories/tags.
-2. Publish now (`_status: "published"`) or schedule (future
-   `publishedAt` — scheduled publish is native; no hidden-until-date
-   conventions needed).
+2. Publish now (`_status: "published"`), or leave it a draft and schedule it in
+   `/admin` ([Scheduling](#scheduling)). A future `publishedAt` does not
+   schedule anything: a published post with one is public now. Steps 3 and 4
+   wait for a scheduled publish until it has run.
 3. **No hand purge needed** on a deployment that carries the
    [#274](https://github.com/brandonperfetti/bp-portfolio/issues/274) fix:
    the publish write purges like `/admin` does. On a deployment built
