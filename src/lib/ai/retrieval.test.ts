@@ -816,6 +816,8 @@ describe('the career-intent nudge (#236)', () => {
     'What jobs has Brandon had?',
     'What does Brandon do for work?',
     'What experience does Brandon have?',
+    'Where has Brandon worked?',
+    'Where did he work before Brytecore?',
   ]
 
   /**

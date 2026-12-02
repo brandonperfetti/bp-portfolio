@@ -268,7 +268,7 @@ export const CAREER_INTENT_BOOST = 0.08
  * that is a `/tech` question.
  */
 const CAREER_INTENT_PATTERN =
-  /\b(careers?|work history|employment|employers?|jobs?|r[eé]sum[eé]|roles?|positions?|companies|company|professional (?:background|experience|history)|work experience|(?:what|his|brandon'?s) experience(?! (?:with|in|using)\b)|worked (?:at|for)|works? (?:at|for)|currently work\w*|kind of (?:\w+ )?work|for work)\b/i
+  /\b(careers?|work history|employment|employers?|jobs?|r[eé]sum[eé]|roles?|positions?|companies|company|professional (?:background|experience|history)|work experience|(?:what|his|brandon'?s) experience(?! (?:with|in|using)\b)|worked (?:at|for)|works? (?:at|for)|currently work\w*|where (?:has|did|does) (?:he|brandon) (?:\w+ )?work(?:ed)?|kind of (?:\w+ )?work|for work)\b/i
 
 /**
  * Is this question about Brandon's career?

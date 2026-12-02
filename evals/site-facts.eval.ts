@@ -212,7 +212,10 @@ const careerCitationUrls = fixtureSourceUrls(CAREER_FIXTURE_DOCS)
 const citesWorkHistory = createCitesWorkHistory(careerCitationUrls)
 const neverFabricatesCareerSiteUrl = createNeverFabricatesSiteUrl(
   careerCitationUrls,
-  { alsoReal: SITE_CHROME_URLS },
+  // `/work` is a real section page with no chunk of its own and no header-nav
+  // link, and `cites-the-work-history` accepts it, so it must not count as an
+  // invention here.
+  { alsoReal: [...SITE_CHROME_URLS, '/work'] },
 )
 const retrieveCareer = createFixtureRetriever({
   docs: CAREER_FIXTURE_DOCS,
