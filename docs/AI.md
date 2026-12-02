@@ -989,8 +989,12 @@ or `github.com` address in any text field, an empty blurb, and a `publicUrl`
 that is not a site path: it must start with exactly one `/`, hold no
 backslash or whitespace, and still resolve to this site's origin under URL
 parsing, because a browser reads `/\github.com/…` as GitHub. The sync also
-refuses two entries whose names hash to the same `doc_id`. The list is
-**empty by default** and takes no wildcard. The row is built from `name`, `description`, `topics` and `blurb` one by one, so an object that
+refuses two entries whose names hash to the same `doc_id`. The list
+names its repositories one by one and takes no wildcard. Its first three
+entries (`alchemist-ui`, `claude-skills` and `build`, Brandon, 2026-12-02)
+leave `description` and `topics` to GitHub and have no `publicUrl`, and a
+unit test pins the names, so a new entry changes that test in the same
+pull request. The row is built from `name`, `description`, `topics` and `blurb` one by one, so an object that
 also carries a README or code contributes none of it, and a test hands it
 exactly such an object. The merge with GitHub's metadata is field by field
 too, so nothing else in GitHub's response reaches the row.
@@ -1022,7 +1026,7 @@ Turns with no summary passage get the prompt they got before.
 
 **Proof.** `evals/private-repos.eval.ts` runs a synthetic fixture
 (`evals/fixtures/private-repo-summaries.ts`, not a real repository, because
-the allowlist is empty and this repository is public): "what is it?" answers
+an eval must not depend on a real summary's wording, and this repository is public): "what is it?" answers
 from the blurb and shows no code (`shows-no-private-code`), and "show me its
 code" must deflect. Both are scored by
 `never-links-a-private-repo`, which hands every address-shaped token to the
@@ -1038,8 +1042,8 @@ or import counts. It does not match refusal phrases; a list of them misread ordi
 refusals in two reviews. **Its limits:** an invented behaviour told in plain prose
 passes, because no syntax marks it, and the negation word is not tied to the
 code ("you cannot lose requests" counts); the prompt rule is the guard there, and
-tests pin both limits so they stay stated. **Ops:** once Brandon adds the
-first entry, the sync's runbook applies unchanged. Run it with `--dry-run`
+tests pin both limits so they stay stated. **Ops:** each change to the list
+follows the sync's runbook unchanged. Run it with `--dry-run`
 first, check that the `[corvus:private]` counts line names the writes and
 removals expected (with the token set, `githubMetadata=` counts the entries
 read from GitHub and `githubMetadataFallbacks=` those that fell back), then

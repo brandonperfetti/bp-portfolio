@@ -23,9 +23,25 @@ const entry: PrivateRepoSummary = {
 }
 
 describe('PRIVATE_REPO_SUMMARIES', () => {
-  it('is empty by default: adding a repository is a reviewed act', () => {
-    expect(PRIVATE_REPO_SUMMARIES).toEqual([])
+  // Adding a repository is a reviewed act (#193): the names are pinned here,
+  // so a new entry changes this test in the same pull request.
+  it('names exactly the repositories Brandon chose', () => {
+    expect(PRIVATE_REPO_SUMMARIES.map((summary) => summary.name)).toEqual([
+      'alchemist-ui',
+      'claude-skills',
+      'build',
+    ])
   })
+
+  it.each(PRIVATE_REPO_SUMMARIES.map((summary) => [summary.name, summary]))(
+    '%s is publishable and leaves its metadata to GitHub',
+    (_name, summary) => {
+      expect(() => chunkPrivateRepoSummary(summary)).not.toThrow()
+      expect(summary.description).toBeUndefined()
+      expect(summary.topics).toBeUndefined()
+      expect(summary.publicUrl ?? null).toBeNull()
+    },
+  )
 })
 
 describe('chunkPrivateRepoSummary', () => {
