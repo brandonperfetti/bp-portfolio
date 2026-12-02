@@ -15,7 +15,9 @@
   enabled only when `BLOB_READ_WRITE_TOKEN` is set. Local work runs without
   it: on local disk, or read-only from the store's public origin when only
   `STORAGE_VERCEL_BLOB_BASE_URL` is set (`src/lib/storage/readOnlyMedia.ts`,
-  #328).
+  #328). Every Blob upload gets a random pathname suffix, so it can never
+  overwrite an existing object in the store staging and production share
+  (`src/lib/storage/mediaBlobStorage.ts`, #452).
 - Clerk middleware runs from `src/proxy.ts` (Next 16 proxy convention), gated
   on `isClerkEnabled()` so the app boots without Clerk keys. On Vercel the
   proxy is its own function, and Next awaits `src/instrumentation.ts` inside

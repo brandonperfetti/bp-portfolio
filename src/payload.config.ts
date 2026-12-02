@@ -3,7 +3,6 @@ import { fileURLToPath } from 'url'
 
 import { postgresAdapter, type PostgresAdapter } from '@payloadcms/db-postgres'
 import { resendAdapter } from '@payloadcms/email-resend'
-import { vercelBlobStorage } from '@payloadcms/storage-vercel-blob'
 import { buildConfig } from 'payload'
 import sharp from 'sharp'
 
@@ -38,7 +37,7 @@ import {
   releaseOnFailedBegin,
   stopOnLostConnection,
 } from './lib/db/poolWaits'
-import { buildMediaBlobUrl } from './lib/storage/mediaBlobUrl'
+import { mediaBlobStorage } from './lib/storage/mediaBlobStorage'
 import { plugins } from './plugins'
 
 const filename = fileURLToPath(import.meta.url)
@@ -166,30 +165,8 @@ export default buildConfig({
   globals: [SiteSettings, Navigation, Footer, Identity, CookieConsent],
   plugins: [
     ...plugins,
-    vercelBlobStorage({
-      // Insert the adapter's Media fields (`prefix`, `_objectKey`) whether or
-      // not a token is set, so the schema is the same everywhere (#257).
-      // Since 3.90 an enabled adapter always adds `_objectKey`; without this,
-      // the tokenless `migrate:create` (CI's drift check, local dev) never
-      // sees the column, the migration omits it, and every Media read on a
-      // tokened deploy fails with Postgres 42703
-      // [source: plugin-cloud-storage 3.90.2 dist/fields/getFields.js;
-      // storage-vercel-blob 3.90.2 dist/index.js].
-      alwaysInsertFields: true,
-      enabled: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
-      collections: {
-        media: {
-          // Emit the public blob origin as `media.url` instead of the
-          // canonical-domain `/api/media/file/**` route, so OG/social and every
-          // media URL resolves to where the bytes live regardless of the serving
-          // host (fixes production-pinned OG image URLs that 404 off-production).
-          // `generateFileURL` is checked before `disablePayloadAccessControl` in
-          // the url afterRead hook, so the static file route stays registered.
-          generateFileURL: ({ filename, prefix }) =>
-            buildMediaBlobUrl({ filename, prefix }),
-        },
-      },
-      token: process.env.BLOB_READ_WRITE_TOKEN || '',
-    }),
+    // Media in Vercel Blob; new uploads never overwrite an existing object
+    // (#452). The options and why: `src/lib/storage/mediaBlobStorage.ts`.
+    mediaBlobStorage({ token: process.env.BLOB_READ_WRITE_TOKEN }),
   ],
 })

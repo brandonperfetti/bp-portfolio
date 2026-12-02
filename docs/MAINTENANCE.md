@@ -157,7 +157,9 @@
   guard (SQL, a restore of a non-flat dump); find it with
   `select id from media where prefix <> '' or _objectkey is not null`.
   Adopting a prefix or client uploads means teaching the backup the full
-  path first.
+  path first. Random upload suffixes (#452) need nothing here: the adapter
+  stores the suffixed name the store chose as the row's filename, so it is
+  still the pathname.
   It holds **no Blob credential**: Vercel Blob has no read-only token, and the
   read-write one can overwrite or delete the store. Keys mirror the Blob
   layout: `objects/<pathname>` for the first copy,
