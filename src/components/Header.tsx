@@ -169,9 +169,7 @@ function NavItem({
         href={href}
         className={clsx(
           'relative block rounded-md px-3 py-2 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/80 dark:focus-visible:ring-teal-400/80',
-          isActive
-            ? 'text-link-accent'
-            : 'hover:text-teal-500 dark:hover:text-teal-400',
+          isActive ? 'text-link-accent' : 'hover:text-link-accent-hover',
         )}
       >
         {children}
