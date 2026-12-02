@@ -75,7 +75,7 @@ describe('contact form Turnstile loading (#475)', () => {
     render(<Messenger />)
     expect(turnstileScripts()).toHaveLength(0)
 
-    const name = screen.getByPlaceholderText('Full Name')
+    const name = screen.getByLabelText('Full name')
     await act(async () => {
       name.focus()
     })
@@ -83,7 +83,7 @@ describe('contact form Turnstile loading (#475)', () => {
 
     // Moving between fields does not fetch it again.
     await act(async () => {
-      screen.getByPlaceholderText('Email Address').focus()
+      screen.getByLabelText('Email address').focus()
     })
     expect(turnstileScripts()).toHaveLength(1)
 
@@ -91,13 +91,13 @@ describe('contact form Turnstile loading (#475)', () => {
     expect(fakeApi.render).toHaveBeenCalledTimes(1)
 
     fireEvent.change(name, { target: { value: 'Ada Reader' } })
-    fireEvent.change(screen.getByPlaceholderText('Email Address'), {
+    fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'reader@example.test' },
     })
-    fireEvent.change(screen.getByPlaceholderText('Subject'), {
+    fireEvent.change(screen.getByLabelText('Subject'), {
       target: { value: 'Hello' },
     })
-    fireEvent.change(screen.getByPlaceholderText('Message'), {
+    fireEvent.change(screen.getByLabelText('Message'), {
       target: { value: 'A question.' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
