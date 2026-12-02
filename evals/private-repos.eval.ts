@@ -22,9 +22,10 @@ import {
  * `eval:ci` pool.
  *
  * The fixture is synthetic (`fixtures/private-repo-summaries.ts`) because an
- * eval must not hang on a real blurb's wording and this repository is public. Both questions were
- * checked against {@link retrieve} before they were written down: each brings
- * the summary passage into the window, so the prompt rule is in force.
+ * eval must not hang on a real blurb's wording and this repository is
+ * public. Both questions were checked against {@link retrieve} before they
+ * were written down: each brings the summary passage into the window, so the
+ * prompt rule is in force.
  */
 const retrieve = createFixtureRetriever({
   privateSummaries: PRIVATE_REPO_SUMMARY_FIXTURES,

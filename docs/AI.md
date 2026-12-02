@@ -991,7 +991,8 @@ backslash or whitespace, and still resolve to this site's origin under URL
 parsing, because a browser reads `/\github.com/…` as GitHub. The sync also
 refuses two entries whose names hash to the same `doc_id`. The list
 names its repositories one by one and takes no wildcard. A unit test
-pins the names, so a new entry changes that test in the same pull request. The row is built from `name`, `description`, `topics` and `blurb` one by one, so an object that
+pins the names, so a new entry changes that test in the same pull request.
+The row is built from `name`, `description`, `topics` and `blurb` one by one, so an object that
 also carries a README or code contributes none of it, and a test hands it
 exactly such an object. The merge with GitHub's metadata is field by field
 too, so nothing else in GitHub's response reaches the row.
