@@ -596,16 +596,21 @@ describe.skipIf(!connectionString)(
           expect((await send(email)).status).toBe(200)
           const earlier = await row(email)
           await passInterval(email)
-          const response = await post(
-            new Request('http://localhost:3000/api/graphql', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                query: `mutation { forgotPasswordUser(email: "${email}") }`,
+          // One connection at a time: the transaction was released, so the
+          // restore, not Payload's rollback, is what keeps the earlier link.
+          const most = await peak(async () => {
+            const response = await post(
+              new Request('http://localhost:3000/api/graphql', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  query: `mutation { forgotPasswordUser(email: "${email}") }`,
+                }),
               }),
-            }),
-          )
-          expect((await response.json()).errors).toBeTruthy()
+            )
+            expect((await response.json()).errors).toBeTruthy()
+          })
+          expect(most).toBe(1)
           expect((await row(email)).resetPasswordToken).toBe(
             earlier.resetPasswordToken,
           )
