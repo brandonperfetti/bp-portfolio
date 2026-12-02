@@ -15,16 +15,7 @@ import {
   parsePageParam,
 } from '@/components/ui/pagination'
 import type { CmsUseSection } from '@/lib/cms/types'
-
-/**
- * Uses entries per page (#88).
- *
- * @remarks Sized above the current corpus (16 items measured when #88 was
- * filed) on purpose: the shared `total > pageSize` threshold makes `/uses` an
- * automatic no-op today — the control renders nothing and every section shows
- * in full — while inheriting the URL contract the moment the collection grows.
- */
-const USES_PAGE_SIZE = 48
+import { USES_PAGE_SIZE } from '@/lib/listPageSizes'
 
 /**
  * The `/uses` list surface: category sections of tool cards, paginated by the
