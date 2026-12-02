@@ -75,9 +75,9 @@ export interface PrivateRepoSummary {
  * leaves `description` and `topics` out, so the sync takes GitHub's (#470),
  * and none has a `publicUrl`, because no page on this site is about it yet.
  * Each blurb was drafted from the repository's GitHub description (which the
- * sync reads and publishes anyway) and from what is already public on this
- * site and in public repositories, never from the private repository's own
- * files, README or issues.
+ * sync publishes anyway once its metadata token is set) and from what is
+ * already public on this site and in public repositories, never from the
+ * private repository's own files, README or issues.
  */
 export const PRIVATE_REPO_SUMMARIES: readonly PrivateRepoSummary[] = [
   {
