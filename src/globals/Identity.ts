@@ -33,7 +33,7 @@ export const Identity: GlobalConfig = {
     {
       name: 'jobTitle',
       type: 'text',
-      defaultValue: 'Technical PM + Software Engineer',
+      defaultValue: 'Senior Frontend Software Engineer',
     },
     {
       name: 'email',
