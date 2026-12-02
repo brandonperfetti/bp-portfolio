@@ -4,9 +4,9 @@ import type { PrivateRepoSummary } from '../../src/lib/ai/privateRepoSummaries'
  * A private-repository summary for the evals (#193). **Synthetic.**
  *
  * @remarks Not one of Brandon's repositories and not a claim about any: the
- * real allowlist is empty until he writes the first blurb, and this repo is
- * public, so a fixture that described a real private repository would publish
- * exactly what #193 keeps unpublished. The name says it is a fixture so no
+ * evals must not hang on a real blurb's wording, which Brandon may edit at
+ * any time, and this repo is public, so a fixture that described a real
+ * private repository would publish exactly what #193 keeps unpublished. The name says it is a fixture so no
  * eval output can be mistaken for a site fact.
  *
  * It goes through the REAL `chunkPrivateRepoSummary`, so the passage the eval
