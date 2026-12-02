@@ -1,4 +1,4 @@
-import { APIError } from 'payload'
+import { APIError, killTransaction } from 'payload'
 import type {
   CollectionAfterChangeHook,
   CollectionBeforeChangeHook,
@@ -24,6 +24,8 @@ import {
 import { readPreviousStoredPath } from '@/hooks/capturePublishedSlug'
 import { containRevalidation } from '@/hooks/containRevalidation'
 import type { Page } from '@/payload-types'
+
+import { setAsidePendingDraft } from './pendingDraft'
 
 /**
  * Reject a `parent` that would make the tree cyclic.
@@ -229,6 +231,32 @@ const readSubtree = async (
 }
 
 /**
+ * Refuse a move of published descendants that has no transaction (#443).
+ *
+ * @remarks {@link cascadePagePaths} needs one to set a pending draft aside, and
+ * runs after the moved page is written: without one it would stop halfway, with
+ * nothing to roll back. Runs last in `beforeChange`, once the old and the new
+ * path are known.
+ */
+export const refuseMoveWithoutTransaction: CollectionBeforeChangeHook<
+  Page
+> = async ({ context, data, operation, originalDoc, req }) => {
+  if (operation !== 'update' || (await req.transactionID)) return data
+  const bag = req.context ?? context
+  if (bag?.disablePathCascade) return data
+  const oldPath = readPreviousStoredPath(bag, 'pages', originalDoc?.id)
+  if (!oldPath || !data.path || data.path === oldPath) return data
+  const descendants = await readSubtree(req, oldPath)
+  if (descendants.some(({ status }) => status === 'published')) {
+    throw new APIError(
+      'A move of published descendants needs a transaction.',
+      400,
+    )
+  }
+  return data
+}
+
+/**
  * `afterChange` hook that moves a page's whole subtree with it (#150).
  *
  * Recomputes every descendant Page's and placed Post's stored `path` by
@@ -299,7 +327,11 @@ const readSubtree = async (
  * save. When that result carries a path change, confirm the new path is in
  * the main row before moving its descendants. Draft main-row moves require
  * draft descendants, and each write explicitly keeps its draft status.
- * Publishing an existing subtree with pending descendant edits is #443.
+ *
+ * **A published descendant's pending draft stays a draft (#443).** An update
+ * by id starts from the latest version, so the empty `data` above would publish
+ * a pending draft or unpublish the descendant. `setAsidePendingDraft` makes the
+ * update start from the published document and puts the draft back on top.
  *
  * **Failure posture.** The cascade runs on the caller's transaction. A
  * descendant write error rolls back the move. The redirect hook also stops
@@ -323,7 +355,22 @@ const readSubtree = async (
  * cascade's writes to run — it is a caller saying "no cache work", not "no
  * move".
  */
-export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
+export const cascadePagePaths: CollectionAfterChangeHook<Page> = async (
+  args,
+) => {
+  try {
+    return await moveSubtree(args)
+  } catch (error) {
+    // An update by `where` catches a document's error and commits the rest:
+    // without this, half a move and its set-aside drafts (#443). A failed
+    // nested update has ended the transaction already.
+    await killTransaction(args.req)
+    throw error
+  }
+}
+
+/** The move itself; {@link cascadePagePaths} has the contract. */
+const moveSubtree: CollectionAfterChangeHook<Page> = async ({
   context,
   doc,
   operation,
@@ -357,8 +404,13 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
     throw new APIError('A draft move can only move draft descendants.', 400)
   }
 
+  const restoreDrafts: (() => Promise<void>)[] = []
   for (const descendant of descendants) {
-    await req.payload.update({
+    const restoreDraft =
+      descendant.status === 'published'
+        ? await setAsidePendingDraft(req, descendant.collection, descendant.id)
+        : null
+    const moved = await req.payload.update({
       collection: descendant.collection,
       context: {
         // NOT a spread of the caller's context: the only flags that should
@@ -375,6 +427,15 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
       overrideAccess: true,
       req,
     })
+    // A draft of it was saved after the pending one was set aside, and the
+    // update started from that. Its result is checked, not who saved it.
+    if (descendant.status === 'published' && moved._status !== 'published') {
+      throw new APIError(
+        'A page below this one was edited during the move. Save again.',
+        409,
+      )
+    }
+    if (restoreDraft) restoreDrafts.push(restoreDraft)
 
     // The vacated URL, purged in the same expression that moved the document —
     // the ownership rule `createPathRedirect` states for a renamed row applies
@@ -395,6 +456,10 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async ({
         )
     }
   }
+
+  // After every move: a draft may sit under a page this loop moved later, and
+  // its path is composed from that page's row.
+  for (const restoreDraft of restoreDrafts) await restoreDraft()
 
   req.payload.logger.info(
     `Subtree moved: ${oldPath} -> ${newPath} (${descendants.length} descendant${

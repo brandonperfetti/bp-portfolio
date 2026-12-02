@@ -111,6 +111,23 @@ export async function getAllArticles(): Promise<ArticleWithSlug[]> {
   }))
 }
 
+/**
+ * {@link getAllArticles} without the articles whose publish date is still
+ * ahead, for a list on a page (#511).
+ *
+ * @remarks A cache scope for the reason {@link getSearchArticles} gives: the
+ * date gate reads `Date.now()`, so a post appears when the entry is next
+ * regenerated after its date. The remote tier, so a `posts` purge reaches every
+ * instance (#118).
+ */
+export async function getListedArticles(): Promise<ArticleWithSlug[]> {
+  'use cache: remote'
+  cacheTag(CMS_TAGS.articles)
+  cacheLife('cmsContent')
+  const articles = await getAllArticles()
+  return articles.filter((article) => !isFuturePublicationDate(article.date))
+}
+
 export async function getArticleBySlug(
   slug: string,
   viewer?: { isAuthenticated: boolean },
