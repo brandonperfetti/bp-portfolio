@@ -54,7 +54,17 @@ are already described — so the doctrine lives here rather than in
   teal-800 in light (it **darkens**, Brandon's call; the old literal
   `hover:text-teal-600` lightened and measured 3.66:1 on white), teal-300 in
   dark. Write the one class; never a literal `hover:text-teal-*` beside
-  `text-link-accent`.
+  `text-link-accent`. **Neutral ink that turns teal on hover uses the same
+  `hover:text-link-accent-hover`** `[2026-12-02, #464]`: zinc text in the
+  site chrome (header nav, footer links, "Manage Cookies", the byline, social
+  links, Corvus's send button, TechCard's details toggle, the chat's "scroll
+  to latest" pill) hovers to the link's hover ink. Light went from the
+  literal teal-500/600 (2.42:1 and 3.66:1 on white) to teal-800 (7.53:1);
+  dark went from teal-400 to teal-300. In the header it also keeps a hovered
+  link distinct from the active one, which rests on `text-link-accent`. An
+  icon that hovers with its label takes `group-hover:fill-link-accent-hover`.
+  `shadcn-token-contrast.test.ts` pins the ink on the surfaces these sites
+  paint and fails on any literal teal text hover in `src/`.
 - **`--badge-accent` / `--badge-accent-surface` are the teal chip — ink on
   its own tint, not the link ink.** `[2026-11-25, #230]` Consume them as
   **`bg-badge-accent-surface text-badge-accent`** (the topic chips in

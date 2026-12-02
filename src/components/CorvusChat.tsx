@@ -901,7 +901,7 @@ export default function CorvusChat({
             data-slot="composer-send"
             aria-label="Send"
             disabled={isBusy || signInRequired}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-teal-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-teal-400"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-link-accent-hover disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800"
           >
             <SendIcon className="h-[19px] w-[19px] rotate-90" />
           </button>

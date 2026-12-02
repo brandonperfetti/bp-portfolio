@@ -125,6 +125,15 @@ export const LabeledListFromIdentity: Story = {
     // About's list is flush at the top and spaced by `mt-4` after that.
     await expect(items[0]).not.toHaveClass('mt-4')
     await expect(items[1]).toHaveClass('mt-4')
+    // The zinc label and its icon hover to the link-accent hover ink (#464), one
+    // class each because the token inverts on `.dark`; the literal teal-500
+    // they carried was 2.42:1 on white.
+    const link = canvas.getByRole('link', { name: /Follow on X/ })
+    await expect(link).toHaveClass('hover:text-link-accent-hover')
+    await expect(link.className).not.toMatch(/hover:text-teal-\d/)
+    await expect(link.querySelector('svg')).toHaveClass(
+      'group-hover:fill-link-accent-hover',
+    )
   },
 }
 
