@@ -69,8 +69,7 @@ import {
  * own pass with its own sweep: always on, `--no-prune`
  * notwithstanding, because the allowlist is code and cannot be partially read,
  * so a summary it no longer names is one that was removed on purpose. With the
- * allowlist empty — the default — it writes nothing and removes any row left
- * over. `--dry-run` reports what it would write and remove.
+ * allowlist emptied it writes nothing and removes every row left over. `--dry-run` reports what it would write and remove.
  *
  * Usage:
  *   pnpm corvus:sync-github

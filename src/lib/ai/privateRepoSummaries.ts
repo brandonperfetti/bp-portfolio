@@ -74,30 +74,29 @@ export interface PrivateRepoSummary {
  * The first three entries are Brandon's choice (2026-12-02, #193). Each one
  * leaves `description` and `topics` out, so the sync takes GitHub's (#470),
  * and none has a `publicUrl`, because no page on this site is about it yet.
- * Each blurb was written only from what is already public: the repository's
- * GitHub description, this site and public repositories, never the private
- * repository's own files.
+ * Each blurb was drafted from the repository's GitHub description (which the
+ * sync reads and publishes anyway) and from what is already public on this
+ * site and in public repositories, never from the private repository's own
+ * files, README or issues.
  */
 export const PRIVATE_REPO_SUMMARIES: readonly PrivateRepoSummary[] = [
   {
     name: 'alchemist-ui',
     blurb:
-      "Alchemist UI is a user-interface project I'm building, and like the " +
-      "rest of my current work, it's delivered by AI agents under my written " +
-      "working agreements. It's private while it takes shape; when it's " +
-      "ready to share, I'll write about it here.",
+      "Alchemist UI is a user-interface project I'm building. It's private " +
+      "while it takes shape, and when it's ready to share, I'll write about " +
+      'it here.',
   },
   {
     name: 'claude-skills',
     blurb:
       'claude-skills is my personal library of agent skills, packaged as a ' +
       'Claude plugin. Each skill turns a piece of recurring work, such as ' +
-      "reviewing a change, cutting a release or making an article's cover, " +
-      'into instructions, reference material and executable checks that an ' +
-      'AI coding agent loads only when that work comes up. I test a skill ' +
-      'before I trust it by scoring an agent that uses it against one that ' +
-      'doesn\'t, the method I wrote up in "From Runbook to Agent Skill". The ' +
-      'skills follow the same rules as my public Agent Working Agreements.',
+      "reviewing a change or making an article's cover, into instructions, " +
+      'reference material and executable checks that an AI coding agent ' +
+      'loads only when that work comes up. The approach behind them is the ' +
+      'one I wrote up in "From Runbook to Agent Skill". The skills follow ' +
+      'the same rules as my public Agent Working Agreements.',
   },
   {
     name: 'build',
