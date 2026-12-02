@@ -21,7 +21,7 @@ import {
  * and the label. The placeholders the fields used to carry are gone with
  * them, since they only repeated the label.
  *
- *  The mailing-list box is unchecked by default and the server
+ * The mailing-list box is unchecked by default and the server
  * captures only when it is ticked and the message delivered. The Turnstile
  * check is invisible unless Cloudflare escalates, and its script loads on
  * the form's first focus, not when the page arrives (#475). A submit made

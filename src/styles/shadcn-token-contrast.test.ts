@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
@@ -571,6 +571,39 @@ describe('shadcn token layer — WCAG floors in both themes (#190)', () => {
         ).toBeGreaterThan(rest)
       })
 
+      it('link accent hover as the hover of neutral ink: on the hover surfaces (#464)', () => {
+        // Nine chrome sites rest on zinc ink and turn teal on hover: the
+        // header nav, the footer links and its agent row, "Manage Cookies",
+        // the article byline, the social links, Corvus's send button,
+        // TechCard's details toggle and the chat's "scroll to latest" pill.
+        // They carried literal teal-500 and teal-600 hovers (2.42:1 and
+        // 3.66:1 on white, under 1.4.3) and now take the link's hover ink,
+        // `hover:text-link-accent-hover` (teal-800 light, teal-300 dark).
+        // Its page/card/popover floors are pinned above; these are the extra
+        // surfaces those sites paint under the hovered ink: the header pill
+        // (white/90 light, zinc-800/90 dark, read as the opaque step, which
+        // is the worse case in dark), Corvus's send-button hover fill
+        // (zinc-100 light, zinc-800 dark) and the chat pill (white light,
+        // zinc-900 dark).
+        const surfaces =
+          theme === 'light'
+            ? (['white', 'zinc-100'] as const)
+            : (['zinc-800', 'zinc-900'] as const)
+        for (const step of surfaces) {
+          expectRatio(
+            token(sel, 'link-accent-hover'),
+            RAMP[step] as unknown as Oklch,
+            TEXT_AA,
+            `[${theme}] --link-accent-hover on ${step}`,
+          )
+        }
+        // The header's hovered nav link stays distinct from the active one,
+        // which rests on --link-accent: hover is never the active ink.
+        expect(token(sel, 'link-accent-hover')).not.toEqual(
+          token(sel, 'link-accent'),
+        )
+      })
+
       it('badge accent: chip ink on its own tint, over the page and a card (#230)', () => {
         // Measured against the TINT, not the page — the chip's ink never sits
         // on the page directly. The tint is translucent in dark, so it is
@@ -736,5 +769,43 @@ describe('base-layer focus-visible outline (#190)', () => {
       NON_TEXT_AA,
       `[dark] base-layer outline (${step}) on --background`,
     )
+  })
+})
+
+/**
+ * No call site writes a literal teal hover on text (#231, #464).
+ *
+ * @remarks The hover ink is a token, `hover:text-link-accent-hover`, whether
+ * the text rests on `text-link-accent` or on zinc. A
+ * literal `hover:text-teal-*` is how both regressions shipped: teal-500 and
+ * teal-600 are under 4.5:1 on white, and a light-only literal overrode the
+ * dark ink. Tests and stories are skipped because they quote the class to
+ * assert its absence; comments are stripped because prose naming the old
+ * class is not a use of it.
+ */
+describe('no literal teal hover on text (#464)', () => {
+  const root = path.resolve(__dirname, '..')
+
+  /** Every `.ts`/`.tsx` source file under `src/`, tests and stories excluded. */
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) return sourceFiles(full)
+      if (!/\.tsx?$/.test(entry.name)) return []
+      if (/\.(test|stories)\.tsx?$/.test(entry.name)) return []
+      return [full]
+    })
+  }
+
+  it('finds none outside tests and stories', () => {
+    const offenders = sourceFiles(root).flatMap((file) => {
+      const code = readFileSync(file, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, ' ')
+        .replace(/(^|[^:])\/\/.*$/gm, '$1')
+      return [...code.matchAll(/hover:text-teal-\d+/g)].map(
+        (match) => `${path.relative(root, file)}: ${match[0]}`,
+      )
+    })
+    expect(offenders, 'use hover:text-link-accent-hover instead').toEqual([])
   })
 })
