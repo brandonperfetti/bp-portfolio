@@ -12,6 +12,76 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.02.1
+
+The contact form gets real labels, Corvus answers career questions from the
+work history and can describe three private repositories, and new media
+uploads can no longer overwrite an image the other environment serves.
+Release PR [#532](https://github.com/brandonperfetti/bp-portfolio/pull/532) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.02.1).
+
+**Visitors**
+
+- The contact form's four fields have visible labels and names, so screen
+  readers, autofill and agents can tell them apart. On a touch screen the
+  field text stays 16px, so an iPad no longer zooms in on focus (#456).
+- Nine links and buttons in the header, footer, article bylines, social links,
+  tech cards and Corvus chat hover to a teal you can read in light mode
+  (7.53:1 on white, where it was 2.42:1 or 3.66:1). A hovered header link no
+  longer looks like the active one (#464).
+- Broad career questions to Corvus ("what has he done in his career", "what
+  roles has he held") cite the work history and its `/work` pages first, where
+  they cited `/about` and the GitHub profile README. `/about` can still appear
+  alongside (#529).
+- Corvus can describe three of Brandon's private repositories (`alchemist-ui`,
+  `claude-skills` and `build`) from a short summary he wrote, and still never
+  sees their code. They reach Corvus at the next sync, Sunday's or one run by
+  hand (#530).
+- Error reports from the Clerk webhook no longer carry your Clerk user id
+  (#506).
+
+**CMS operators and MCP users**
+
+- If you ask for a second password-reset email and that email fails to send,
+  the link from the first email still works (#505).
+- Updating a published page through the API or MCP with a `select` projection
+  no longer takes it out of Corvus until its next full save (#524).
+- Moving a section twice in one request moves its pages both times, and
+  restoring a section to a version at another path works, where it failed with
+  a 400 (#525).
+- A new upload to the media store gets a name of its own, such as
+  `cover-1-<random>.png`, so a staging upload can no longer replace an image
+  production serves. Existing images keep their names. `POST /api/media/ingest`
+  returns the stored `url` and `filename`, and a 500 with the new id if it
+  cannot read them back (#528).
+
+**Developers**
+
+- The production build runs one migration: the `identity.job_title` column
+  default becomes "Senior Frontend Software Engineer". No rows change, and
+  `down` restores the old default (#521).
+- The eight pagination e2e specs run in CI: the e2e seed writes 24 posts, 60
+  tech rows, 60 uses rows and 48 projects. The page sizes move unchanged to
+  `src/lib/listPageSizes.ts` (#526).
+- The private-repository sync reads each entry's `description` and `topics`
+  from GitHub's metadata endpoint, with its own read-only
+  `CORVUS_GITHUB_PRIVATE_METADATA_TOKEN` Actions secret, and the owner's values
+  win. Its counts line gains `githubMetadata=` and `githubMetadataFallbacks=`
+  (#527).
+- A section move's page updates run on their own `req.context`, so the
+  cascade's flags no longer stay on the caller's (#525).
+- `docs/cover-history.json` records the approved post 52 cover replacement
+  (#531).
+
+**Known limits.** Deleting a media row, replacing its file, or editing its crop
+or focal point still deletes its old object, which the other environment may
+use under the same name; separating the stores stays with #328. Re-uploading a
+file stacks suffixes (`a-X.png` becomes `a-X-Y.png`). The career nudge also
+reaches a few questions that only sound like career ones, such as "background
+jobs" or "ARIA roles"; it changes their order, never what counts as grounded.
+The career answers and the private-repository answers are not yet checked on
+production (#236, #193).
+
 ## v2026.12.02
 
 Future-dated posts stay out of article lists, a save whose commit failed is
