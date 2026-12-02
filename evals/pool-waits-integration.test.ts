@@ -586,6 +586,32 @@ describe.skipIf(!connectionString)(
         })
       })
 
+      it('keeps the earlier link when a repeat email fails over GraphQL', async () => {
+        const { GRAPHQL_POST } = await import('@payloadcms/next/routes')
+        const post = GRAPHQL_POST(Promise.resolve(payload.config))
+        await withUser(async (email) => {
+          vi.spyOn(payload.email, 'sendEmail')
+            .mockResolvedValueOnce(undefined)
+            .mockRejectedValueOnce(new Error('mail is down'))
+          expect((await send(email)).status).toBe(200)
+          const earlier = await row(email)
+          await passInterval(email)
+          const response = await post(
+            new Request('http://localhost:3000/api/graphql', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                query: `mutation { forgotPasswordUser(email: "${email}") }`,
+              }),
+            }),
+          )
+          expect((await response.json()).errors).toBeTruthy()
+          expect((await row(email)).resetPasswordToken).toBe(
+            earlier.resetPasswordToken,
+          )
+        })
+      })
+
       it('CONTROL: without the restore the earlier link stops working', async () => {
         const { hooks } = payload.collections.users.config
         const original = hooks.beforeChange

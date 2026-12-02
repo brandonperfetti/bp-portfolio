@@ -2,9 +2,9 @@ import type { Access, CollectionConfig } from 'payload'
 
 import { authenticated, isStaff } from '@/access/authenticated'
 import { releaseRequestTransaction } from '@/hooks/releaseRequestTransaction'
-import { rememberReplacedReset } from './hooks/keepEarlierResetLink'
 import type { User } from '@/payload-types'
 
+import { rememberReplacedReset } from './hooks/keepEarlierResetLink'
 import {
   rememberResetAccount,
   rememberUpdatedAccount,

@@ -522,9 +522,12 @@ stay there.
     Logs, so on the Clerk webhook's path (`src/app/api/clerk/webhook/route.ts`,
     `src/lib/email/resendContactMirror.ts`) those lines carry no Clerk user
     id, and the id is withheld from any error message they quote
-    (`boundedErrorMessage`'s `withheld`; #506). They keep the Resend contact
-    id, which names the contact to repair by hand; the `console.info` lines,
-    which are not sent, keep the Clerk id. The webhook tests pin it.
+    (`boundedErrorMessage`'s `withheld`; #506). Those that have a Resend
+    contact id keep it, to name the contact to repair by hand. The mirror's
+    read and delete failures on `user.deleted` carry neither id: find that
+    delivery by its time in the Clerk dashboard's webhook log and redeliver
+    it. The `console.info` lines, which are not sent, keep the Clerk id. The
+    webhook tests pin it.
   - The browser applies the same request, breadcrumb and span redaction.
     It also redacts email addresses from event messages, exceptions (type,
     value, mechanism and each stack frame's strings), `extra` data,
