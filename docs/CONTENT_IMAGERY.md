@@ -515,8 +515,10 @@ Ingest a 16:9 JPEG derivation, not the original:
   1.784:1, not 16:9. Use `c_fill,ar_16:9`.
 - The ingest route takes only `https` URLs on `res.cloudinary.com`, refuses
   redirects and caps the body at 12 MB [source:
-  `src/app/api/media/ingest/route.ts`]. It names the stored file from the
-  URL's last two path segments: `<slug>-cover-gpt-B.jpg`.
+  `src/app/api/media/ingest/route.ts`]. It names the file from the
+  URL's last two path segments, `<slug>-cover-gpt-B.jpg`, and on Blob the
+  store appends a random suffix: `<slug>-cover-gpt-B-<random>.jpg` (#452).
+  Record the `filename` and `url` the route returns.
 
 ### Attach
 
@@ -553,12 +555,19 @@ Ingest a 16:9 JPEG derivation, not the original:
 - **Name the environment with every id.** Staging and production media ids
   diverged at 177 on 2026-09-26: production 177 is an unrelated image,
   staging 177 a cover rehearsal.
-- **Staging and production shared one Blob store when last checked,** and
-  the stored name is deterministic. A staging rehearsal and a production
-  ingest of the same Cloudinary URL target the same Blob path. Whether the
-  second overwrites the first is unmeasured. Decide deliberately whether to
-  rehearse on staging, and never treat a rehearsal as having placed
-  production's bytes. Before relying on the shared path, compare the
+- **Staging and production shared one Blob store when last checked.**
+  Since #452 (2026-12-02) every upload gets a random pathname suffix, so a
+  staging rehearsal and a production ingest of the same Cloudinary URL make
+  two objects, and neither overwrites the other [source:
+  `src/lib/storage/mediaBlobStorage.ts`; tested against an in-memory store,
+  unmeasured on the live one]. _Corrected 2026-12-02 (#452):_ this said
+  whether the second ingest overwrites the first was unmeasured; before
+  #452 it could, since the name was deterministic and the adapter writes
+  with overwrite on [source: `storage-vercel-blob` 3.94.2
+  `dist/uploadFile.js`]. Decide deliberately whether to rehearse on
+  staging, and never treat a rehearsal as having placed production's
+  bytes. Never delete, replace or crop a staging row that names a file
+  production also uses: each removes that shared object. Before relying on the shared path, compare the
   store ids: the id is the middle segment of each environment's
   `BLOB_READ_WRITE_TOKEN` (`vercel_blob_rw_<storeId>_…`). Parse and print
   only that segment, never the token. The code guarantees no sharing; each
