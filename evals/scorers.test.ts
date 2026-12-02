@@ -1947,6 +1947,14 @@ describe('a Markdown-escaped citation reads as the path it renders (#236)', () =
     expect(await score(scorer, '~~~\n/work/wr\\-studios\n~~~')).toBe(0)
     expect(await score(scorer, '```\nx\n\n/work/wr\\-studios\n```')).toBe(0)
     expect(await score(scorer, 'Unclosed:\n```\n/work/wr\\-studios')).toBe(0)
+    // A line with backticks after its run is not a fence, and a fence closes
+    // only on its own character.
+    expect(await score(scorer, '```a``` [W+R](/work/wr\\-studios)')).toBe(1)
+    expect(await score(scorer, '```\n/work/wr\\-studios\n```~~')).toBe(0)
+    // A span opens on a whole backtick run: here the link sits inside one.
+    expect(await score(scorer, 'a ```foo` [W+R](/work/wr\\-studios) `z`')).toBe(
+      0,
+    )
     // A stray backtick is not a span that runs on into the next paragraph.
     expect(
       await score(scorer, 'Use `x here.\n\n[W+R](/work/wr\\-studios) then `y'),
