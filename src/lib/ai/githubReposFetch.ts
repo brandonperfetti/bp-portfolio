@@ -98,12 +98,15 @@ interface RepoListEntry {
  * @remarks Its own function so the private-summary pass (#470) resolves the
  * same owner without needing the public pass's `GITHUB_TOKEN`.
  *
+ * @param env - The environment to read; `process.env` by default.
  * @returns The owner login.
  */
-export function repoSyncOwner(): string {
+export function repoSyncOwner(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
   return (
-    process.env.CORVUS_GITHUB_OWNER?.trim() ||
-    process.env.GITHUB_OWNER?.trim() ||
+    env.CORVUS_GITHUB_OWNER?.trim() ||
+    env.GITHUB_OWNER?.trim() ||
     DEFAULT_GITHUB_OWNER
   )
 }

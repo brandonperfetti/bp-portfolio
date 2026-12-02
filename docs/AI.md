@@ -947,6 +947,13 @@ waits on GitHub, and each is caught on its own: a failed read logs
 `[corvus:private] metadata read failed for "<name>" (HTTP <status>); using the
 owner-written fields` and the pass moves to the next entry. The line names the
 status only, never the URL or response body, because Actions logs are public.
+A fallback writes the owner-only row, so a transient failure on an entry that
+had GitHub's fields re-embeds it without them until the next good read. A dry
+run reads the metadata too (a GitHub read, no provider call and no write), so
+its counts match the apply's. A renamed repository answers with a redirect to
+its `/repositories/{id}` resource, which `fetch` follows; that is the same
+metadata resource, and the token's Metadata-only scope means no redirect can
+reach a file.
 `privateRepoSummariesSync.test.ts` stubs GitHub and fails if any other URL is
 requested. The owner comes from the public sync's resolution
 (`CORVUS_GITHUB_OWNER`, then `GITHUB_OWNER`, then `brandonperfetti`).
@@ -966,7 +973,7 @@ that is not a site path: it must start with exactly one `/`, hold no
 backslash or whitespace, and still resolve to this site's origin under URL
 parsing, because a browser reads `/\github.com/…` as GitHub. The sync also
 refuses two entries whose names hash to the same `doc_id`. The list is
-**empty by default** and takes no wildcard. The row is built from those four fields one by one, so an object that
+**empty by default** and takes no wildcard. The row is built from `name`, `description`, `topics` and `blurb` one by one, so an object that
 also carries a README or code contributes none of it, and a test hands it
 exactly such an object. The merge with GitHub's metadata is field by field
 too, so nothing else in GitHub's response reaches the row.
