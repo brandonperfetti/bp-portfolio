@@ -475,17 +475,21 @@ draft-only write needs no call: nothing public changed.
   media 175 exist in both) [measured 2026-09-17], and the two environments
   share one Blob store. Always name the environment alongside any id in
   a receipt, handoff, or ticket — a bare "media 175" is ambiguous.
-  _Since #452 (2026-12-02):_ every Blob upload, Duplicate and ingest gets a
-  random pathname suffix, so a new upload on one environment can no longer
+  _Since #452 (2026-12-02):_ every Blob upload and ingest gets a random
+  pathname suffix (a Duplicate too, through the same upload path
+  `[inference]`, untested), so a new upload on one environment can no longer
   overwrite an object the other uses; before, Payload checked only its own
   environment's rows for a free `-N` name, and the adapter wrote with
   overwrite on [source: `src/lib/storage/mediaBlobStorage.ts`; unmeasured
   on the live store, which no test writes to]. Rows stored before then keep
-  their names and URLs. Still shared: **deleting** a row deletes its
-  object, so a row whose filename the other environment also uses (staging
-  media 176 and production media 175 both name `cover-ds-A.png`, or any row
-  in a database restored from the other environment) takes the other
-  environment's bytes with it. Separating the stores is deferred (#328).
+  their names and URLs. Still shared: **deleting** a row, **replacing** its
+  file, or a **crop or focal-point edit** (which re-uploads under a new
+  suffixed name) deletes the row's old object [source: `plugin-cloud-storage`
+  `hooks/afterChange.js`, `hooks/afterDelete.js`; unmeasured on Blob]. So a
+  row whose filename the other environment also uses (staging media 176 and
+  production media 175 both name `cover-ds-A.png`, or any row in a database
+  restored from the other environment) takes the other environment's bytes
+  with it. Separating the stores is deferred (#328).
   _Corrected 2026-11-22 (#415):_ the media sequences no longer coincide
   past 176. On 2026-09-26 staging media 177 became a cover rehearsal and
   production media 177 an unrelated image [measured, first-9 rollout

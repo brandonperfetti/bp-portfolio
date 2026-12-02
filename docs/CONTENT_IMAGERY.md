@@ -559,11 +559,15 @@ Ingest a 16:9 JPEG derivation, not the original:
   Since #452 (2026-12-02) every upload gets a random pathname suffix, so a
   staging rehearsal and a production ingest of the same Cloudinary URL make
   two objects, and neither overwrites the other [source:
-  `src/lib/storage/mediaBlobStorage.ts`]. Before that the stored name was
-  deterministic and the second ingest could replace the first's bytes.
-  Never treat a rehearsal as having placed production's bytes, and never
-  delete a staging row that names a file production also uses: the delete
-  removes the shared object. Before relying on the shared path, compare the
+  `src/lib/storage/mediaBlobStorage.ts`; tested against an in-memory store,
+  unmeasured on the live one]. _Corrected 2026-12-02 (#452):_ this said
+  whether the second ingest overwrites the first was unmeasured; before
+  #452 it could, since the name was deterministic and the adapter writes
+  with overwrite on [source: `storage-vercel-blob` 3.94.2
+  `dist/uploadFile.js`]. Decide deliberately whether to rehearse on
+  staging, and never treat a rehearsal as having placed production's
+  bytes. Never delete, replace or crop a staging row that names a file
+  production also uses: each removes that shared object. Before relying on the shared path, compare the
   store ids: the id is the middle segment of each environment's
   `BLOB_READ_WRITE_TOKEN` (`vercel_blob_rw_<storeId>_…`). Parse and print
   only that segment, never the token. The code guarantees no sharing; each

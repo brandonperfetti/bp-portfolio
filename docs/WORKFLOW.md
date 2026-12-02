@@ -159,8 +159,8 @@ image 404s locally. **Do not put `BLOB_READ_WRITE_TOKEN` in `.env.local`:**
 staging and production share one Blob store, so that token lets any local
 upload write to production media (#328). Since #452 a new upload cannot
 overwrite an existing object (each gets a random pathname suffix), but a
-delete still removes one, and a restored database's rows name production's
-objects. Set only the store's public origin
+delete, file replacement or crop still removes the row's old object, and a
+restored database's rows name production's objects. Set only the store's public origin
 instead — `STORAGE_VERCEL_BLOB_BASE_URL=https://<storeId>.public.blob.vercel-storage.com`,
 the host of any image on the live site. Blob objects are public to read, so
 images resolve with no token, and uploads, crops and duplicates are refused

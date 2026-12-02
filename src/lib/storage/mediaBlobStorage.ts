@@ -22,8 +22,17 @@ import { buildMediaBlobUrl } from './mediaBlobUrl'
  * `filename` to the pathname the store chose (`uploadFile.js`, through the
  * plugin's metadata write-back, `plugin-cloud-storage` `hooks/afterChange.js`),
  * so `url`, the media backup's filename-is-the-pathname check and a later
- * delete all name the row's own object. Existing rows keep their filename and
- * URL: nothing rewrites a stored row.
+ * delete all name the row's own object. Nothing backfills: an existing row
+ * keeps its filename and URL until its file is re-uploaded (a replacement,
+ * crop or focal-point edit), which stores a suffixed name like any upload.
+ *
+ * One caller-facing cost: the doc a `create` returns carries the new
+ * `filename` but the `url` built from the pre-suffix name, because the
+ * plugin's `afterChange` merges the write-back onto a doc read before it
+ * [source: plugin-cloud-storage 3.94.2 `hooks/afterChange.js`; payload
+ * 3.94.2 `collections/operations/create.js`]. The stored row is right; a
+ * caller that needs the URL reads the row back, as `POST /api/media/ingest`
+ * does.
  *
  * Client uploads stay off: for those the adapter turns the suffix off
  * (`dist/adapter.js`, `addRandomSuffix && !isClientUpload`) and they would
