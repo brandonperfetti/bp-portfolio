@@ -57,7 +57,9 @@ export interface PrivateRepoMetadataSource {
 
 /** The two fields this sync ever takes from GitHub. */
 export interface PrivateRepoMetadata {
+  /** GitHub's description, or `null` when absent or not publishable. */
   description: string | null
+  /** GitHub's topics that are GitHub-shaped topic words; possibly empty. */
   topics: string[]
 }
 
@@ -75,7 +77,7 @@ export function resolvePrivateMetadataSource(
 ): PrivateRepoMetadataSource | null {
   const token = env[PRIVATE_METADATA_TOKEN_ENV]?.trim()
   if (!token) return null
-  return { owner: repoSyncOwner(), token }
+  return { owner: repoSyncOwner(env), token }
 }
 
 /**
@@ -135,12 +137,24 @@ export async function fetchPrivateRepoMetadata(
   return { description, topics }
 }
 
-/** Does the owner's entry already hold a description and topics? */
+/** The owner's description, or `undefined` when they left it blank. */
+function ownerDescription(entry: PrivateRepoSummary): string | undefined {
+  return entry.description?.trim() ? entry.description : undefined
+}
+
+/** The owner's non-blank topics; empty when they wrote none. */
+function ownerTopics(entry: PrivateRepoSummary): string[] {
+  return (entry.topics ?? []).filter((topic) => topic.trim())
+}
+
+/**
+ * Does the owner's entry already hold both fields GitHub could fill?
+ *
+ * @remarks Uses the same two helpers as {@link mergePrivateRepoMetadata}, so
+ * "skip the read" and "the merge would ignore it" cannot drift apart.
+ */
 function ownerWroteBoth(entry: PrivateRepoSummary): boolean {
-  return (
-    Boolean(entry.description?.trim()) &&
-    (entry.topics ?? []).some((topic) => topic.trim())
-  )
+  return ownerDescription(entry) !== undefined && ownerTopics(entry).length > 0
 }
 
 /**
@@ -158,13 +172,11 @@ export function mergePrivateRepoMetadata(
   entry: PrivateRepoSummary,
   metadata: PrivateRepoMetadata,
 ): PrivateRepoSummary {
-  const ownerTopics = (entry.topics ?? []).filter((topic) => topic.trim())
+  const topics = ownerTopics(entry)
   return {
     name: entry.name,
-    description: entry.description?.trim()
-      ? entry.description
-      : (metadata.description ?? undefined),
-    topics: ownerTopics.length > 0 ? ownerTopics : metadata.topics,
+    description: ownerDescription(entry) ?? metadata.description ?? undefined,
+    topics: topics.length > 0 ? topics : metadata.topics,
     blurb: entry.blurb,
     publicUrl: entry.publicUrl,
   }

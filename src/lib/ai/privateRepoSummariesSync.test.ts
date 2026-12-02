@@ -568,6 +568,15 @@ describe('resolvePrivateMetadataSource', () => {
         ?.token,
     ).toBe('private')
   })
+
+  it('resolves the owner from the same environment it is given', () => {
+    expect(
+      resolvePrivateMetadataSource({
+        [PRIVATE_METADATA_TOKEN_ENV]: 'private',
+        CORVUS_GITHUB_OWNER: 'someone-else',
+      })?.owner,
+    ).toBe('someone-else')
+  })
 })
 
 describe('mergePrivateRepoMetadata', () => {
