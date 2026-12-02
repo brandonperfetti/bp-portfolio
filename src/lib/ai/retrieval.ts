@@ -220,22 +220,125 @@ export function toRows(result: unknown): RetrievalRow[] {
 }
 
 /**
+ * How far a career source is lifted, in cosine-similarity units, when the
+ * question is about Brandon's career (#236).
+ *
+ * @remarks Measured, not guessed [measured, text-embedding-3-small over
+ * production's public corpus, 2026-12-02; the experiment is in the sansfaux
+ * agent store under evidence/2026-12-02-bp-236-career-intent/]. On "What has
+ * Brandon done in his career?", "What roles has Brandon held?" and "What kind
+ * of engineering work has Brandon done recently?", the GitHub profile README's
+ * chunks and the `/about` Page sat 0.01–0.05 above the best work-history row,
+ * so the top five held no `/work` passage at all and the answers cited
+ * `/about` and the profile. At +0.05 a work-history row reached the window on
+ * every career phrasing measured; at +0.08 one ranked first on every one, and
+ * `/about` still appeared alongside on most. Past +0.10 nothing more changed
+ * for those questions, and a larger lift only widens what a mis-read question
+ * would cost.
+ *
+ * It is a nudge and not a reservation: a passage more than this far ahead
+ * still wins, and a career row under the floor is never lifted into the
+ * window (see {@link applySimilarityFloor}).
+ */
+export const CAREER_INTENT_BOOST = 0.08
+
+/**
+ * Phrasings that ask about Brandon's employment: who he has worked for, in
+ * what roles, and what that work was.
+ *
+ * @remarks Built from the career nouns and verbs, not from "work" alone,
+ * because "work" alone is three other questions: "How does Brandon work?"
+ * (`/how-i-work`), "What work has Brandon done with Next.js?" (`/tech` and the
+ * repositories) and "Tell me about Brandon's work on this site" (the site's
+ * own repository). `kind of … work` is in the set because #236's production
+ * phrasing "What kind of engineering work has Brandon done recently?" carries
+ * no other career word. Bare "engineering work" is not: "How does Brandon use
+ * AI in his engineering work?" is a question about his process.
+ *
+ * A question about one named employer ("What did Brandon do at Brytecore?")
+ * is not matched and does not need to be: the company name already puts that
+ * role's row and Page first (#208).
+ */
+const CAREER_INTENT_PATTERN =
+  /\b(careers?|work history|employment|employers?|jobs?|r[eé]sum[eé]|roles?|positions?|companies|company|professional (?:background|experience|history)|work experience|(?:what|his|brandon'?s) experience|worked (?:at|for)|works? (?:at|for)|currently work\w*|kind of (?:\w+ )?work|for work)\b/i
+
+/**
+ * Is this question about Brandon's career?
+ *
+ * @param query - The visitor's latest message.
+ * @returns True when the question asks about his jobs, roles or employers.
+ */
+export function isCareerIntentQuestion(
+  query: string | null | undefined,
+): boolean {
+  return typeof query === 'string' && CAREER_INTENT_PATTERN.test(query)
+}
+
+/**
+ * Does this passage come from Brandon's work history?
+ *
+ * @remarks Two shapes carry it: a `work-history` row (cited at `/work/<slug>`,
+ * or `/` when seeded before its slug existed) and a role Page under the
+ * `/work` section (#137, embedded since #208). `/about` is deliberately not
+ * one: #236's acceptance is that a career question cites `/work` or a role,
+ * and `/about` may sit alongside but must not take that place.
+ *
+ * @param snippet - A passage's collection and citation.
+ * @returns True for work-history rows and `/work` Pages.
+ */
+export function isCareerSource(
+  snippet: Pick<CorvusSnippet, 'collection' | 'sourceUrl'>,
+): boolean {
+  if (snippet.collection === 'work-history') return true
+  return (
+    snippet.collection === 'pages' &&
+    typeof snippet.sourceUrl === 'string' &&
+    /^\/work(?:\/|$)/.test(snippet.sourceUrl)
+  )
+}
+
+/**
  * Map rows to snippets, drop everything below the floor, and take the top k.
  *
  * @remarks Pure, so the "a total miss yields `[]`" behavior is unit-testable
  * without a database. Rows arrive already distance-sorted from Postgres; the
  * sort here is defensive and free at these sizes.
  *
+ * ## The career-intent nudge (#236)
+ *
+ * When `query` asks about Brandon's career ({@link isCareerIntentQuestion}),
+ * work-history rows and `/work` role Pages ({@link isCareerSource}) sort as if
+ * they scored {@link CAREER_INTENT_BOOST} higher. Three things stay as they
+ * were, each on purpose:
+ *
+ * - **The floor reads the raw score.** A career row the embedding did not
+ *   match is still a miss, so the nudge orders grounding and never invents it.
+ * - **The reported `score` is the raw one.** It is what the embedding said.
+ * - **No query, or any other question, sorts exactly as before.** The nudge
+ *   only reorders the over-fetched rows Postgres already returned, so it adds
+ *   no query and no index change.
+ *
+ * It lives here rather than in SQL because this is the one function both the
+ * production retriever and the eval tier's fixture retriever call, so the
+ * eval measures the same ordering production serves.
+ *
  * @param rows - Raw rows from {@link buildRetrievalQuery}.
  * @param topK - Maximum snippets to return.
  * @param floor - Minimum similarity, defaulting to {@link CORVUS_SIMILARITY_FLOOR}.
+ * @param query - The visitor's question, which turns the career nudge on.
  * @returns Snippets above the floor, best first.
  */
 export function applySimilarityFloor(
   rows: RetrievalRow[],
   topK: number,
   floor: number = CORVUS_SIMILARITY_FLOOR,
+  query?: string,
 ): CorvusSnippet[] {
+  const careerIntent = isCareerIntentQuestion(query)
+  const rank = (snippet: CorvusSnippet): number =>
+    careerIntent && isCareerSource(snippet)
+      ? snippet.score + CAREER_INTENT_BOOST
+      : snippet.score
   return rows
     .map((row) => ({
       collection: String(row.collection ?? ''),
@@ -250,7 +353,7 @@ export function applySimilarityFloor(
         Number.isFinite(snippet.score) &&
         snippet.score >= floor,
     )
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => rank(b) - rank(a))
     .slice(0, topK)
 }
 
@@ -446,7 +549,15 @@ export async function retrieveCorvusContext(
 
     return markSiteSubject(
       query,
-      withAboutCorvusSnippet(query, applySimilarityFloor(toRows(result), topK)),
+      withAboutCorvusSnippet(
+        query,
+        applySimilarityFloor(
+          toRows(result),
+          topK,
+          CORVUS_SIMILARITY_FLOOR,
+          query,
+        ),
+      ),
     )
   } catch (error) {
     console.error('[corvus] retrieval failed; answering ungrounded:', error)

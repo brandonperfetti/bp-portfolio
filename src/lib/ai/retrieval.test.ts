@@ -37,8 +37,12 @@ import {
   buildGroundedSystem,
 } from '@/lib/ai/groundedSystem'
 import type { CorvusSnippet } from '@/lib/ai/retrieval'
+import { RECORDED_CAREER_WINDOWS } from '@/lib/ai/retrieval.careerWindows.test-data'
 import {
+  CAREER_INTENT_BOOST,
   CORVUS_SIMILARITY_FLOOR,
+  isCareerIntentQuestion,
+  isCareerSource,
   isSiteSubjectQuestion,
   markSiteSubject,
   DEFAULT_RETRIEVAL_TOP_K,
@@ -793,4 +797,331 @@ describe('the daily-driver summary and #167 routing (#165)', () => {
       SUBJECT_DISAMBIGUATION_RULE,
     )
   })
+})
+
+describe('the career-intent nudge (#236)', () => {
+  /**
+   * The five phrasings #236's production measurement asked on 2026-12-02,
+   * plus the near neighbours a reader asks the same way. Three of the five
+   * cited `/about` and the GitHub profile instead of `/work`.
+   */
+  const CAREER_QUESTIONS = [
+    "Tell me about Brandon's work history and the companies he's worked at.",
+    'What kind of engineering work has Brandon done recently?',
+    "Where does Brandon currently work and what's his role?",
+    'What has Brandon done in his career?',
+    'What roles has Brandon held?',
+    'What companies has Brandon worked for?',
+    "What is Brandon's professional background?",
+    'What jobs has Brandon had?',
+    'What does Brandon do for work?',
+    'What experience does Brandon have?',
+  ]
+
+  /**
+   * Questions that say "work" or sit next to the career shape but are not
+   * about his employment. Each one has its own right source: `/how-i-work`,
+   * `/tech`, a repository, `/privacy`, `/projects`.
+   */
+  const NOT_CAREER_QUESTIONS = [
+    'How does Brandon work?',
+    'How does Brandon use AI in his engineering work?',
+    'What work has Brandon done with Next.js?',
+    "Tell me about Brandon's work on this site.",
+    'What tech does Brandon use?',
+    'What does this site run on?',
+    'Has Brandon built anything with Next.js?',
+    'What projects has Brandon built?',
+    'Does it store my conversation?',
+    'What did Brandon do at Brytecore?',
+  ]
+
+  it.each(CAREER_QUESTIONS)('reads %j as a career question', (q) => {
+    expect(isCareerIntentQuestion(q)).toBe(true)
+  })
+
+  it.each(NOT_CAREER_QUESTIONS)('does not read %j as one', (q) => {
+    expect(isCareerIntentQuestion(q)).toBe(false)
+  })
+
+  it('tolerates a non-string query', () => {
+    expect(isCareerIntentQuestion(undefined)).toBe(false)
+    expect(isCareerIntentQuestion(null)).toBe(false)
+  })
+
+  it('counts the work-history rows and the /work role Pages as career sources, nothing else', () => {
+    const snippet = (collection: string, sourceUrl: string | null) =>
+      ({ collection, sourceUrl }) as Pick<
+        CorvusSnippet,
+        'collection' | 'sourceUrl'
+      >
+    expect(isCareerSource(snippet('work-history', '/work/brytecore'))).toBe(
+      true,
+    )
+    // A row seeded before its role slug existed is cited at `/`.
+    expect(isCareerSource(snippet('work-history', '/'))).toBe(true)
+    expect(isCareerSource(snippet('pages', '/work/brytecore'))).toBe(true)
+    expect(isCareerSource(snippet('pages', '/work'))).toBe(true)
+    expect(isCareerSource(snippet('pages', '/about'))).toBe(false)
+    expect(isCareerSource(snippet('pages', '/workshop'))).toBe(false)
+    expect(isCareerSource(snippet('pages', null))).toBe(false)
+    expect(isCareerSource(snippet('posts', '/work/brytecore'))).toBe(false)
+    expect(
+      isCareerSource(
+        snippet(
+          'github-repos',
+          'https://github.com/brandonperfetti/brandonperfetti',
+        ),
+      ),
+    ).toBe(false)
+  })
+
+  /**
+   * The window production served "What roles has Brandon held?" on
+   * 2026-12-02, reduced: GitHub profile README chunks and `/about` above the
+   * work-history row and its role Page [measured, text-embedding-3-small over
+   * production's public corpus, 2026-12-02].
+   */
+  const rolesWindow = () => [
+    row({
+      collection: 'github-repos',
+      content: 'profile 1',
+      source_url: 'https://github.com/brandonperfetti/brandonperfetti',
+      score: 0.433,
+    }),
+    row({
+      collection: 'github-repos',
+      content: 'profile 2',
+      source_url: 'https://github.com/brandonperfetti/brandonperfetti',
+      score: 0.426,
+    }),
+    row({
+      collection: 'github-repos',
+      content: 'profile 3',
+      source_url: 'https://github.com/brandonperfetti/brandonperfetti',
+      score: 0.41,
+    }),
+    row({
+      collection: 'pages',
+      content: 'about',
+      source_url: '/about',
+      score: 0.406,
+    }),
+    row({
+      collection: 'work-history',
+      content: 'wr row',
+      source_url: '/work/wr-studios',
+      score: 0.402,
+    }),
+    row({
+      collection: 'pages',
+      content: 'wr page',
+      source_url: '/work/wr-studios',
+      score: 0.393,
+    }),
+    row({
+      collection: 'work-history',
+      content: 'brytecore row',
+      source_url: '/work/brytecore',
+      score: 0.368,
+    }),
+  ]
+
+  it('lifts the work-history row and role Page over the profile and /about on a career question', () => {
+    const top = applySimilarityFloor(
+      rolesWindow(),
+      5,
+      CORVUS_SIMILARITY_FLOOR,
+      'What roles has Brandon held?',
+    )
+    expect(top.map((s) => s.content)).toEqual([
+      'wr row',
+      'wr page',
+      'brytecore row',
+      'profile 1',
+      'profile 2',
+    ])
+  })
+
+  it('leaves /about in the window when there is room for it', () => {
+    const top = applySimilarityFloor(
+      rolesWindow().filter((r) => r.collection !== 'github-repos'),
+      5,
+      CORVUS_SIMILARITY_FLOOR,
+      'What roles has Brandon held?',
+    )
+    expect(top.map((s) => s.sourceUrl)).toContain('/about')
+    expect(top[0].sourceUrl).toMatch(/^\/work\//)
+  })
+
+  it('changes nothing for a question that is not about his career', () => {
+    const query = 'How does Brandon work?'
+    expect(
+      applySimilarityFloor(rolesWindow(), 5, CORVUS_SIMILARITY_FLOOR, query),
+    ).toEqual(applySimilarityFloor(rolesWindow(), 5))
+  })
+
+  it('changes nothing when no query is given', () => {
+    expect(
+      applySimilarityFloor(rolesWindow(), 5).map((s) => s.content),
+    ).toEqual(['profile 1', 'profile 2', 'profile 3', 'about', 'wr row'])
+  })
+
+  it('never lifts a career row that is under the floor', () => {
+    // The floor is what makes "the corpus does not answer this" a real path.
+    // The nudge orders passages that already count as grounding; it never
+    // turns a miss into grounding.
+    const below = row({
+      collection: 'work-history',
+      content: 'below',
+      source_url: '/work/freelance',
+      score: CORVUS_SIMILARITY_FLOOR - CAREER_INTENT_BOOST / 2,
+    })
+    const top = applySimilarityFloor(
+      [below],
+      5,
+      CORVUS_SIMILARITY_FLOOR,
+      'What roles has Brandon held?',
+    )
+    expect(top).toEqual([])
+  })
+
+  it('reports the raw similarity, not the nudged one', () => {
+    const [first] = applySimilarityFloor(
+      rolesWindow(),
+      5,
+      CORVUS_SIMILARITY_FLOOR,
+      'What roles has Brandon held?',
+    )
+    expect(first.score).toBe(0.402)
+  })
+
+  it('is a nudge, not an override: a far stronger passage still wins', () => {
+    const strong = row({
+      collection: 'tech-stack',
+      content: 'strong',
+      source_url: '/tech',
+      score: 0.402 + CAREER_INTENT_BOOST + 0.01,
+    })
+    const top = applySimilarityFloor(
+      [strong, ...rolesWindow()],
+      5,
+      CORVUS_SIMILARITY_FLOOR,
+      'What roles has Brandon held?',
+    )
+    expect(top[0].content).toBe('strong')
+  })
+
+  it('retrieveCorvusContext applies it to the rows Postgres returns', async () => {
+    embedQueryMock.mockResolvedValue([0.1])
+    executeMock.mockResolvedValue({ rows: rolesWindow() })
+
+    const result = await retrieveCorvusContext({
+      query: 'What roles has Brandon held?',
+      isAuthenticated: true,
+    })
+
+    expect(result[0].sourceUrl).toBe('/work/wr-studios')
+    expect(result.slice(0, 3).every((s) => isCareerSource(s))).toBe(true)
+  })
+})
+
+describe('the career-intent nudge on the windows production had (#236)', () => {
+  /** A recorded window as the raw rows Postgres hands `applySimilarityFloor`. */
+  const recorded = (query: string) =>
+    RECORDED_CAREER_WINDOWS[query].map(([collection, sourceUrl, score], i) =>
+      row({ collection, source_url: sourceUrl, score, content: `row ${i}` }),
+    )
+
+  /** #236's five production phrasings (2026-12-02). */
+  const FIVE = [
+    "Tell me about Brandon's work history and the companies he's worked at.",
+    'What kind of engineering work has Brandon done recently?',
+    "Where does Brandon currently work and what's his role?",
+    'What has Brandon done in his career?',
+    'What roles has Brandon held?',
+  ]
+
+  it('recorded every phrasing it tests', () => {
+    for (const query of FIVE)
+      expect(RECORDED_CAREER_WINDOWS[query]).toHaveLength(20)
+  })
+
+  it.each(FIVE)('puts a /work passage first for %j', (query) => {
+    const top = applySimilarityFloor(
+      recorded(query),
+      DEFAULT_RETRIEVAL_TOP_K,
+      CORVUS_SIMILARITY_FLOOR,
+      query,
+    )
+    expect(isCareerSource(top[0])).toBe(true)
+    expect(top[0].sourceUrl).toMatch(/^\/work\//)
+  })
+
+  it('reproduces the failure without the nudge: two windows had no /work passage, a third had one in last place', () => {
+    // The production measurement: "recent engineering work", "done in his
+    // career" and "roles has he held" cited `/about` and the GitHub profile.
+    // Their recorded windows held no career source in the top five.
+    const missing = FIVE.filter(
+      (query) =>
+        !applySimilarityFloor(recorded(query), DEFAULT_RETRIEVAL_TOP_K).some(
+          isCareerSource,
+        ),
+    )
+    expect(missing).toEqual([
+      'What kind of engineering work has Brandon done recently?',
+      'What has Brandon done in his career?',
+    ])
+    // "What roles" had one, in fifth place, under three profile chunks and
+    // `/about`: the answer named role types and no employer.
+    const roles = applySimilarityFloor(
+      recorded('What roles has Brandon held?'),
+      DEFAULT_RETRIEVAL_TOP_K,
+    )
+    expect(roles.findIndex(isCareerSource)).toBe(4)
+  })
+
+  it('names more than one employer in the "what roles" window', () => {
+    const query = 'What roles has Brandon held?'
+    const top = applySimilarityFloor(
+      recorded(query),
+      DEFAULT_RETRIEVAL_TOP_K,
+      CORVUS_SIMILARITY_FLOOR,
+      query,
+    )
+    const employers = new Set(
+      top
+        .filter((s) => s.collection === 'work-history')
+        .map((s) => s.sourceUrl),
+    )
+    expect(employers.size).toBeGreaterThanOrEqual(2)
+  })
+
+  it('leaves the Brytecore question (#208) exactly as it was', () => {
+    // A named employer is not a career-intent phrasing, and its window was
+    // already the role's row and Page. The nudge must not touch it.
+    const query = 'What did Brandon do at Brytecore?'
+    expect(
+      applySimilarityFloor(
+        recorded(query),
+        DEFAULT_RETRIEVAL_TOP_K,
+        CORVUS_SIMILARITY_FLOOR,
+        query,
+      ),
+    ).toEqual(applySimilarityFloor(recorded(query), DEFAULT_RETRIEVAL_TOP_K))
+  })
+
+  it.each(['How does Brandon work?', 'What tech does Brandon use?'])(
+    'leaves the control %j exactly as it was',
+    (query) => {
+      expect(
+        applySimilarityFloor(
+          recorded(query),
+          DEFAULT_RETRIEVAL_TOP_K,
+          CORVUS_SIMILARITY_FLOOR,
+          query,
+        ),
+      ).toEqual(applySimilarityFloor(recorded(query), DEFAULT_RETRIEVAL_TOP_K))
+    },
+  )
 })
