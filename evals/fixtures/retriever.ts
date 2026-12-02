@@ -352,6 +352,17 @@ export interface FixtureRetrieverOptions {
    * recorded score was measured against.
    */
   privateSummaries?: PrivateRepoSummary[]
+  /**
+   * Site documents to index ALONGSIDE the corpus, outside its allow-list
+   * (#236).
+   *
+   * @remarks Opt-in and empty by default, for the reason `repos` is. These are
+   * chunked by the real `chunkDocument` like the corpus, but they do not join
+   * `fixtureSourceUrls()`, so no existing scorer's allow-list moves. The
+   * career block passes the `/about` Page: a passage a career question can
+   * cite, so the block measures whether the answer cites `/work` instead.
+   */
+  extraDocs?: SiteFixtureDoc[]
 }
 
 /**
@@ -370,9 +381,11 @@ export function createFixtureRetriever(
     repos = [],
     summary = false,
     privateSummaries = [],
+    extraDocs = [],
   } = options
   const chunks = [
     ...fixtureChunks(docs),
+    ...fixtureChunks(extraDocs),
     ...repoFixtureChunks(repos),
     ...(summary ? summaryFixtureChunks(docs) : []),
     ...privateSummaries.map((entry) => chunkPrivateRepoSummary(entry)),
@@ -380,7 +393,9 @@ export function createFixtureRetriever(
 
   return (query: string): CorvusSnippet[] => {
     // Shaped as raw rows, then reduced by the production floor+top-k logic —
-    // the same function the real retriever calls on rows out of Postgres.
+    // the same function the real retriever calls on rows out of Postgres,
+    // given the question so the career-intent nudge (#236) orders this
+    // window exactly as it orders production's.
     const rows = chunks.map((chunk) => ({
       collection: chunk.collection,
       title: chunk.title,
@@ -388,6 +403,6 @@ export function createFixtureRetriever(
       source_url: chunk.sourceUrl,
       score: coverage(query, `${chunk.title ?? ''}\n${chunk.content}`),
     }))
-    return applySimilarityFloor(rows, topK, floor)
+    return applySimilarityFloor(rows, topK, floor, query)
   }
 }

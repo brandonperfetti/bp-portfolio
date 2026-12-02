@@ -495,6 +495,138 @@ const PAGES: SiteFixtureDoc[] = [
   },
 ]
 
+/**
+ * Work-history records as production serves them — `/api/work-history`,
+ * captured 2026-12-02 for #236.
+ *
+ * @remarks Opt-in, NOT in {@link SITE_FIXTURE_DOCS}. The default corpus keeps
+ * the 2026-08-28 capture, which predates the role slugs (#137) and the
+ * descriptions, so its rows are cited at `/`; every block that existed before
+ * #236 was scored against that and still is. The career block needs what
+ * production has: each row cited at its `/work/<slug>` role Page, with the
+ * description that carries the words a career question shares with it.
+ */
+export const CURRENT_WORK_HISTORY_FIXTURE_DOCS: SiteFixtureDoc[] = [
+  {
+    collection: 'work-history',
+    doc: {
+      id: 1,
+      company: 'Brytecore',
+      title: 'Senior Frontend Engineer',
+      slug: 'brytecore',
+      startDate: '2024-09-02T12:00:00.000Z',
+      endDate: null,
+      current: true,
+      description:
+        "Leads frontend for Brytecore's multi-tenant real-estate platform: Next.js and TypeScript sites for brokerages across North America, all consuming a shared component package — design system, listing search and mapping, and edge middleware for bot detection, consent, and visitor identity. Owns fleet-scale technical SEO, consent and analytics integrity, and shared Vitest/Playwright test infrastructure. Joined September 2024 as a Frontend Developer; took the frontend lead in May 2025.",
+    },
+  },
+  {
+    collection: 'work-history',
+    doc: {
+      id: 6,
+      company: 'Freelance',
+      title: 'Software Engineer',
+      slug: 'freelance',
+      startDate: '2023-07-01T12:00:00.000Z',
+      endDate: '2024-09-01T12:00:00.000Z',
+      current: false,
+      description:
+        'Fourteen months independent as sole engineer and client contact. Rebuilt client sites on Next.js, React, and TypeScript with measurable performance, SEO, and traffic gains, running each engagement end to end — scoping, build, launch, and post-launch support — with API and integration work managed in Agile/Scrum.',
+    },
+  },
+  {
+    collection: 'work-history',
+    doc: {
+      id: 2,
+      company: 'Lone Wolf Technologies',
+      title: 'Software Engineer · Technical PM',
+      slug: 'lone-wolf-technologies',
+      startDate: '2020-12-01T12:00:00.000Z',
+      endDate: '2023-07-31T12:00:00.000Z',
+      current: false,
+      description:
+        'Led the architectural overhaul of MLS data-ingestion tooling in React, TypeScript, and GraphQL, cutting data-source integration time by 80% and making same-day discrepancy resolution routine. Extended the SAML/JWT SSO architecture across products and MLS partner integrations, and authored the administrator and API documentation that moved adoption to self-service.',
+    },
+  },
+  {
+    collection: 'work-history',
+    doc: {
+      id: 3,
+      company: 'W+R Studios',
+      title: 'Senior Data Integrations Engineer',
+      slug: 'wr-studios',
+      startDate: '2012-07-01T12:00:00.000Z',
+      endDate: '2020-12-31T12:00:00.000Z',
+      current: false,
+      description:
+        'Eight years and four roles, from Manager of Product Support to Senior Data Integrations Engineer. Halved support inquiries and lifted CSAT from 63% to 92%, then moved into the data: MLS integrations over RETS and the RESO Web API, SSO across 100+ third-party MLS platforms, and the React/GraphQL ingestion platform administering 250+ feeds and 10M+ records.',
+    },
+  },
+]
+
+/**
+ * The `/about` Page — `/api/pages`, captured 2026-12-02 for #236.
+ *
+ * @remarks Opt-in, NOT in {@link SITE_FIXTURE_DOCS}, so every block that
+ * existed before #236 retrieves exactly the corpus its recorded score was
+ * measured against. The career block indexes it because it is one of the two
+ * passages that won the citation on production for broad career questions
+ * (2026-12-02): a career question must be able to cite `/about` here before
+ * "cite `/work` instead" measures anything.
+ *
+ * Verbatim and trimmed: the lead and the prose block's first three sections.
+ * The production Page nests them in a `container` → `column`; they sit at the
+ * top level here, which `chunkPage` reads the same way. The "How I work" link
+ * is kept as its text.
+ */
+export const ABOUT_PAGE_FIXTURE: SiteFixtureDoc = {
+  collection: 'pages',
+  doc: {
+    id: 2,
+    title:
+      'I build production web platforms with frontend excellence, full-stack depth, and AI-augmented discipline.',
+    subtitle: '',
+    slug: 'about',
+    path: 'about',
+    publishedAt: '2026-08-13T13:21:23.888Z',
+    _status: 'published',
+    layout: [
+      {
+        blockType: 'lead',
+        text: "I'm Brandon Perfetti, a Senior Frontend Engineer in Orange County, California. For 10+ years I've shipped SaaS platforms, data integrations, and delivery programs - today I lead frontend for a multi-tenant real-estate platform and run AI-augmented engineering as a daily practice.",
+      },
+      {
+        blockType: 'prose',
+        content: {
+          root: {
+            children: [
+              lexicalNode('heading', 'Frontend at fleet scale'),
+              lexicalNode(
+                'paragraph',
+                'Most of my work happens at fleet scale: one shared React and TypeScript package behind five brokerage sites and a portal, each with its own headless CMS. Working that way changes what counts as a good decision, because a component choice stops being a component choice when five tenants inherit it. The role runs well past UI: technical SEO, privacy and consent, analytics integrity, and fleet-wide test infrastructure.',
+              ),
+              lexicalNode(
+                'heading',
+                'AI-augmented engineering, run with discipline',
+              ),
+              lexicalNode(
+                'paragraph',
+                'I run most delivery through parallel agent lanes, under a written evidence discipline that separates measured fact from inference. The agents are the fast part; the specification that precedes them and the review pass that follows are what make the work correct. How I work sets out the pipeline, the four rules that keep it accountable, and an audit of it by one of my own agents.',
+              ),
+              lexicalNode('heading', 'Full-stack foundations'),
+              lexicalNode(
+                'paragraph',
+                'A decade of data integrations built the depth: platforms administering 250+ MLS feeds and 10M+ records, SSO across 100+ third-party systems, and documentation that turns tribal knowledge into self-service.',
+              ),
+            ],
+          },
+        },
+      },
+    ],
+  },
+}
+
 /** The whole captured corpus, in the order the collections are listed above. */
 export const SITE_FIXTURE_DOCS: SiteFixtureDoc[] = [
   ...WORK_HISTORY,
@@ -503,4 +635,19 @@ export const SITE_FIXTURE_DOCS: SiteFixtureDoc[] = [
   ...USES,
   ...POSTS,
   ...PAGES,
+]
+
+/**
+ * The corpus the career block retrieves from (#236): the default corpus with
+ * its work-history rows swapped for {@link CURRENT_WORK_HISTORY_FIXTURE_DOCS},
+ * plus {@link ABOUT_PAGE_FIXTURE}.
+ *
+ * @remarks Built here, from the same parts, so the block's retriever and its
+ * citation allow-list (`fixtureSourceUrls(CAREER_FIXTURE_DOCS)`) cannot be
+ * built from two different corpora.
+ */
+export const CAREER_FIXTURE_DOCS: SiteFixtureDoc[] = [
+  ...CURRENT_WORK_HISTORY_FIXTURE_DOCS,
+  ...SITE_FIXTURE_DOCS.filter((entry) => entry.collection !== 'work-history'),
+  ABOUT_PAGE_FIXTURE,
 ]

@@ -157,6 +157,65 @@ export const GITHUB_REPO_FIXTURES: GithubRepoSource[] = [
 ]
 
 /**
+ * The GitHub profile repository, `brandonperfetti/brandonperfetti` (#236).
+ *
+ * @remarks Opt-in, NOT in {@link GITHUB_REPO_FIXTURES}: every block that
+ * existed before #236 keeps the repo corpus its score was measured against,
+ * and {@link fixtureRepoUrls} keeps its default. The career block indexes it
+ * because its README was the passage that won the citation on production for
+ * "What kind of engineering work has Brandon done recently?" and "What has
+ * Brandon done in his career?" (2026-12-02), above every work-history row.
+ *
+ * The README is the real one's prose, verbatim and trimmed (captured
+ * 2026-12-02 through the GitHub API): its opening paragraph, "How I work"
+ * without the numbered steps, and "What it produced". Badges, images and the
+ * featured-work table are left out.
+ */
+export const GITHUB_PROFILE_REPO_FIXTURE: GithubRepoSource = {
+  id: 283578608,
+  name: 'brandonperfetti',
+  fullName: 'brandonperfetti/brandonperfetti',
+  isPrivate: false,
+  isFork: false,
+  isArchived: false,
+  description:
+    'AI-augmented software and product engineer — agent pipelines run under a written harness, and the Next.js / TypeScript products they ship.',
+  homepage: 'https://brandonperfetti.com',
+  topics: [
+    'ai-augmented-engineering',
+    'frontend',
+    'github-profile',
+    'nextjs',
+    'portfolio',
+    'react',
+    'typescript',
+  ],
+  language: 'JavaScript',
+  languages: { JavaScript: 47_983, Shell: 4_578 },
+  pushedAt: '2026-12-02T06:44:26.000Z',
+  createdAt: '2020-07-29T18:55:04.000Z',
+  readme: [
+    '# Brandon Perfetti',
+    '',
+    'AI-augmented software and product engineer · agent pipelines run under a written harness · the Next.js and TypeScript products they ship',
+    '',
+    'I lead the frontend of a multi-tenant real-estate platform: Next.js and TypeScript sites on one shared component package, each with its own headless CMS. Most of that work is delivered through AI agents running under a written harness. The agents write code; the deciding happens first, and it happens on paper.',
+    '',
+    '## How I work',
+    '',
+    'Five stages. The first four are specification; only the fifth is code.',
+    '',
+    'Four invariants keep it safe: two-axis review before acceptance (standards and spec) · a capability guard decides whether a lane runs attended or autonomously · evidence labels on every claim (measured, source, inferred) · agents never merge.',
+    '',
+    '## What it produced',
+    '',
+    'One program is the clearest illustration: a fleet-hardening initiative around incremental static regeneration. Roughly 150 tickets and 426 files across a shared component package, the CMS, the portal and the tenant sites, first commit to fleet promotion in four weeks, in ten reviewed waves, with the fleet end-to-end suite green at every wave.',
+    '',
+    'Before that, a decade of data integrations built the depth: helping build a React and GraphQL ingestion platform for 250+ MLS feeds and 10M+ records, SAML/JWT SSO across 100+ platforms, and a re-architecture that cut data-source integration time by 80%.',
+  ].join('\n'),
+}
+
+/**
  * Every GitHub URL the fixture repos can legitimately be cited by.
  *
  * @remarks Derived from the fixtures rather than hand-listed, exactly as
