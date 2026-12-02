@@ -876,7 +876,10 @@ describe('9. refreshes from the stored document, not the projected one (#468)', 
     )
   })
 
-  it('leaves the rows and the save alone when the read fails', async () => {
+  it('removes a Page’s rows when the read fails, and the save completes', async () => {
+    // Fail closed: the stored Page may be unpublished or embargoed now, and
+    // only the read could tell. The next save or the backfill restores rows.
+    deleteDocumentEmbeddingsMock.mockResolvedValue(undefined)
     const findByID = vi.fn(async () => {
       throw new Error('db down')
     })
@@ -885,6 +888,40 @@ describe('9. refreshes from the stored document, not the projected one (#468)', 
     await expect(refreshCorvusEmbeddings('pages')(args)).resolves.toEqual({
       id: 7,
     })
+
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'pages',
+      7,
+    )
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('backfill-corvus-embeddings.ts'),
+    )
+  })
+
+  it('still completes the save when that delete fails too', async () => {
+    deleteDocumentEmbeddingsMock.mockRejectedValue(new Error('db down'))
+    const { args, log } = changeArgs({
+      doc: { id: 7 },
+      findByID: vi.fn(async () => {
+        throw new Error('db down')
+      }),
+    })
+
+    await expect(refreshCorvusEmbeddings('pages')(args)).resolves.toEqual({
+      id: 7,
+    })
+    expect(log.error).toHaveBeenCalled()
+  })
+
+  it('leaves a draft-free collection’s rows when the read fails', async () => {
+    const findByID = vi.fn(async () => {
+      throw new Error('db down')
+    })
+    const { args, log } = changeArgs({ doc: { id: 7 }, findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
 
     expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
     expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()

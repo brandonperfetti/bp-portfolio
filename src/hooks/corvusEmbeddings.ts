@@ -500,10 +500,15 @@ export const refreshCorvusEmbeddings = (
   /**
    * The refresh of a write with no transaction to wait for.
    *
-   * @remarks A failed read leaves the rows as they are and never fails the
-   * save, like every other refresh failure; the backfill repairs them. With
-   * no transaction there is none for the read to kill. The hook returns
-   * Payload's own `doc`, so the response keeps the caller's projection.
+   * @remarks A failed read never fails the save. For Pages and Posts it fails
+   * closed: the save may have unpublished the document or dated it into the
+   * future, and only the read could show it, so the document's rows are
+   * removed rather than left publicly eligible (the transactional path makes
+   * those changes inside the transaction for the same reason). The next save
+   * or the backfill restores them. A draft-free collection has no such state
+   * and keeps its rows. With no transaction there is none for the read to
+   * kill. The hook returns Payload's own `doc`, so the response keeps the
+   * caller's projection.
    */
   const refreshNow = async (args: Parameters<CollectionAfterChangeHook>[0]) => {
     const { doc, req } = args
@@ -512,6 +517,22 @@ export const refreshCorvusEmbeddings = (
     try {
       await refreshStored(args, id, false)
     } catch (error) {
+      if (
+        !(error instanceof DraftLookupError) &&
+        (collection === 'pages' || collection === 'posts')
+      ) {
+        const db = drizzleOf(req.payload)
+        try {
+          if (db) await deleteDocumentEmbeddings(db, collection, id)
+          req.payload.logger.error(
+            `[corvus] could not read ${collection}#${id} after its save; its ` +
+              `embeddings were removed (payload run scripts/backfill-corvus-embeddings.ts restores them): ${String(error)}`,
+          )
+          return doc
+        } catch (deleteError) {
+          failOpen(req.payload, deleteError, collection)
+        }
+      }
       failOpen(req.payload, error, collection)
     }
     return doc

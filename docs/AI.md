@@ -688,8 +688,11 @@ Every refresh reads the stored document back in full first: after the commit,
 or straight away for a write with no transaction (a Local-API
 `disableTransaction` update of a Page or a flat collection; Posts refuse those
 writes). Pages and Posts read the published view (`draft: false`). A failed
-read leaves the rows for the backfill, and the hook still returns Payload's
-projected `doc`, so the response keeps the caller's `select`.
+read never fails the save. For a Page or Post it removes the document's rows,
+since the save may have unpublished or embargoed it and only the read could
+show that; the next save or the backfill restores them. A flat collection keeps
+its rows. The hook still returns Payload's projected `doc`, so the response
+keeps the caller's `select`.
 
 An unpublish, delete, or tighter visibility or publication date takes effect
 in the content transaction, so an older vector cannot stay publicly eligible
