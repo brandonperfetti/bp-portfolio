@@ -5,13 +5,18 @@ import {
   type PayloadRequest,
 } from 'payload'
 
+import { keepEarlierResetLink } from '@/collections/Users/hooks/keepEarlierResetLink'
+
 /**
  * Ends the operation's still-empty transaction before its first write, so the
  * request uses one pooled connection at a time.
  *
  * @remarks Payload's later commit or rollback finds no transaction and does
- * nothing, and each write commits on its own. The trade: if the email then
- * fails, the stored token stays, unsent, and the next request replaces it.
+ * nothing, and each write commits on its own. So a failed email no longer
+ * rolls back the new token, and an account's earlier link would stop working
+ * with no email to replace it; {@link keepEarlierResetLink} puts an earlier
+ * unexpired link back when the send fails (#505). With no earlier link, the
+ * unsent token stays and the next request replaces it.
  *
  * Only a transaction this operation opened may end here. A Local API caller
  * can pass a request with its own, whatever `payloadAPI` that request carries,
@@ -25,6 +30,7 @@ import {
  */
 export const releaseRequestTransaction: CollectionBeforeOperationHook = async ({
   args,
+  collection,
   operation,
   req,
 }) => {
@@ -38,6 +44,7 @@ export const releaseRequestTransaction: CollectionBeforeOperationHook = async ({
   const { rows } = await session.db.execute(
     sql`SELECT pg_current_xact_id_if_assigned() IS NULL AS unwritten`,
   )
-  if (rows[0]?.unwritten) await commitTransaction(req as PayloadRequest)
-  return args
+  if (!rows[0]?.unwritten) return args
+  await commitTransaction(req as PayloadRequest)
+  return keepEarlierResetLink(args, collection.slug)
 }

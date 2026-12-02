@@ -278,9 +278,8 @@ async function writeExternalId(
     console.error(
       '[clerk-webhook] external_id write failed; user left unmapped',
       {
-        userId,
         contactId,
-        message: boundedErrorMessage(error),
+        message: boundedErrorMessage(error, [userId]),
       },
     )
   }
@@ -400,7 +399,6 @@ async function mirrorContact(
   }
   console.warn('[clerk-webhook] contact mirror not written', {
     context,
-    userId,
     contactId,
     mirror,
   })
@@ -521,7 +519,7 @@ async function handleUserUpdated(data: ClerkUserData): Promise<void> {
   if (!newContactId) {
     console.error(
       '[clerk-webhook] new contact unresolvable; old contact left intact',
-      { userId, contactId },
+      { contactId },
     )
     return
   }
