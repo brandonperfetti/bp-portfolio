@@ -55,8 +55,15 @@ export default defineConfig({
           // (BP-PORTFOLIO-S). c15t is inlined for the same reason: it keeps
           // its consent store in a module-level cache, so a test that stands
           // for a fresh page load needs a fresh copy of it
-          // (`ConsentManager.histories.test.tsx`, #375).
-          server: { deps: { inline: [/@clerk\//, /c15t/] } },
+          // (`ConsentManager.histories.test.tsx`, #375). The Vercel Blob
+          // storage adapter is inlined so a test can mock the `@vercel/blob`
+          // it imports and run the real adapter against an in-memory store,
+          // never the shared one (`mediaBlobStorage.test.ts`, #452).
+          server: {
+            deps: {
+              inline: [/@clerk\//, /c15t/, /@payloadcms\/storage-vercel-blob/],
+            },
+          },
         },
       },
       {
