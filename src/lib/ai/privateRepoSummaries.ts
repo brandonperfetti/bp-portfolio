@@ -63,15 +63,52 @@ export interface PrivateRepoSummary {
 }
 
 /**
- * The allowlist. **Empty by default, and that is the point.**
+ * The allowlist. **Named entries only, each added on purpose.**
  *
  * @remarks Adding a repository is a deliberate act with a reviewer: an entry
  * here, in a pull request, with every word that will reach the index visible
  * in the diff. There is no wildcard, no pattern and no "all private repos"
  * switch, and there must never be one. `docs/AI.md` § Private repositories
  * has the workflow.
+ *
+ * The first three entries are Brandon's choice (2026-12-02, #193). Each one
+ * leaves `description` and `topics` out, so the sync takes GitHub's (#470),
+ * and none has a `publicUrl`, because no page on this site is about it yet.
+ * Each blurb was drafted from the repository's GitHub description (which the
+ * sync publishes anyway once its metadata token is set) and from what is
+ * already public on this site and in public repositories, never from the
+ * private repository's own files, README or issues.
  */
-export const PRIVATE_REPO_SUMMARIES: readonly PrivateRepoSummary[] = []
+export const PRIVATE_REPO_SUMMARIES: readonly PrivateRepoSummary[] = [
+  {
+    name: 'alchemist-ui',
+    blurb:
+      "Alchemist UI is a user-interface project I'm building. It's private " +
+      "while it takes shape, and when it's ready to share, I'll write about " +
+      'it here.',
+  },
+  {
+    name: 'claude-skills',
+    blurb:
+      'claude-skills is my personal library of agent skills, packaged as a ' +
+      'Claude plugin. Each skill turns a piece of recurring work, such as ' +
+      "reviewing a change or making an article's cover, into instructions, " +
+      'reference material and executable checks that an AI coding agent ' +
+      'loads only when that work comes up. The approach behind them is the ' +
+      'one I wrote up in "From Runbook to Agent Skill". The skills follow ' +
+      'the same rules as my public Agent Working Agreements.',
+  },
+  {
+    name: 'build',
+    blurb:
+      'Build is a dashboard of the shipping signal in my GitHub work: ' +
+      'contributions, pull requests, reviews and releases, and what actually ' +
+      'moved. Every figure is counted from what GitHub records, with no ' +
+      "spreadsheets and no self-reporting, and a view that can't be read says " +
+      "so instead of showing zeros. It's the public showcase of my " +
+      'engineering work, read straight from the source.',
+  },
+]
 
 /** The fields a summary row is built from, and the only ones it can contain. */
 export const PRIVATE_SUMMARY_FIELDS = [

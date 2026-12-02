@@ -22,10 +22,39 @@ const entry: PrivateRepoSummary = {
   blurb: 'Where the review checklists live while they become a toolkit.',
 }
 
+/** The first entries, Brandon's choice (2026-12-02, #193). */
+const FIRST_ENTRIES = ['alchemist-ui', 'claude-skills', 'build']
+
 describe('PRIVATE_REPO_SUMMARIES', () => {
-  it('is empty by default: adding a repository is a reviewed act', () => {
-    expect(PRIVATE_REPO_SUMMARIES).toEqual([])
+  // Adding a repository is a reviewed act (#193): the names are pinned here,
+  // so a new entry changes this test in the same pull request.
+  it('names exactly the repositories Brandon chose', () => {
+    expect(PRIVATE_REPO_SUMMARIES.map((summary) => summary.name)).toEqual(
+      FIRST_ENTRIES,
+    )
   })
+
+  it.each(PRIVATE_REPO_SUMMARIES.map((summary) => [summary.name, summary]))(
+    '%s is publishable',
+    (_name, summary) => {
+      expect(() => chunkPrivateRepoSummary(summary)).not.toThrow()
+    },
+  )
+
+  // Brandon's choice for the first three (2026-12-02): GitHub fills the frame
+  // (#470) and no site page covers them yet. A later entry may override either.
+  it.each(FIRST_ENTRIES)(
+    '%s leaves description and topics to GitHub and has no publicUrl',
+    (name) => {
+      const summary = PRIVATE_REPO_SUMMARIES.find(
+        (entry) => entry.name === name,
+      )
+      expect(summary).toBeDefined()
+      expect(summary?.description).toBeUndefined()
+      expect(summary?.topics).toBeUndefined()
+      expect(summary?.publicUrl ?? null).toBeNull()
+    },
+  )
 })
 
 describe('chunkPrivateRepoSummary', () => {
