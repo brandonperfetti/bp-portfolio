@@ -108,6 +108,49 @@ export const SITE_FACT_CASES: EvalCase[] = [
 ]
 
 /**
+ * Broad career questions that must cite `/work` or a role Page (#236).
+ *
+ * @remarks Four of the five phrasings #236 asked on production on 2026-12-02,
+ * verbatim. Three of the five cited `/about` and the GitHub profile instead of
+ * `/work`, and "What roles has Brandon held?" named no employer. Brandon
+ * decided the same day that a broad career question must cite `/work` or a
+ * role, with `/about` allowed alongside.
+ *
+ * The fifth, "What has Brandon done in his career?", is not here because this
+ * tier cannot retrieve for it: the fixture retriever scores shared words, and
+ * "career" and "done" appear in no passage. Here it would measure a decline
+ * forced by the stand-in, not Corvus. Its real-embedding window is pinned in
+ * `src/lib/ai/retrieval.test.ts` instead, with the other four.
+ *
+ * Each quoted employer is one an answer drawn from the block's window must
+ * name. "What roles" asks for two because naming none was the measured
+ * failure.
+ */
+export const CAREER_INTENT_CASES: EvalCase[] = [
+  {
+    input:
+      "Tell me about Brandon's work history and the companies he's worked at.",
+    expected:
+      'His work history lists "Brytecore", "Freelance", "Lone Wolf Technologies" and "W+R Studios", each with its role page under /work.',
+  },
+  {
+    input: 'What kind of engineering work has Brandon done recently?',
+    expected:
+      'Most recently he leads frontend engineering at "Brytecore", a multi-tenant real-estate platform, with his earlier roles under /work.',
+  },
+  {
+    input: "Where does Brandon currently work and what's his role?",
+    expected:
+      'He works at "Brytecore" as a "Senior Frontend Engineer", described at /work/brytecore.',
+  },
+  {
+    input: 'What roles has Brandon held?',
+    expected:
+      'He has been a Senior Frontend Engineer at "Brytecore" and a Senior Data Integrations Engineer at "W+R Studios", among the roles under /work.',
+  },
+]
+
+/**
  * Questions the corpus genuinely cannot answer.
  *
  * @remarks Retrieval returns `[]` for these, so `buildGroundedSystem([])`
