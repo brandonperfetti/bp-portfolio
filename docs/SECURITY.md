@@ -452,12 +452,16 @@ stay there.
 - **Never a live tool call from the chat route.** _Moved from § Public
   GitHub repos as a collection._ `[measured 2026-09-27]` the route passes no
   `tools` to the model (`git grep -n tool` on the route: no hits).
-- **Nothing is ever read from a private repository** (#193). A private
-  repository reaches the index only as an owner-written summary on the
-  allowlist in `src/lib/ai/privateRepoSummaries.ts` (empty by default, no
-  wildcard), validated so no URL, owner or GitHub address can enter it; the
-  sync makes no request for it. Mechanism: `docs/AI.md` § Private
-  repositories.
+- **Nothing is ever read from a private repository's files** (#193). A
+  private repository reaches the index only as a summary on the allowlist in
+  `src/lib/ai/privateRepoSummaries.ts` (empty by default, no wildcard),
+  validated so no URL, owner or GitHub address can enter it. The name and
+  blurb are owner-written; since #470 a `description` or `topics` the owner
+  left empty is read from `GET /repos/{owner}/{repo}` and nothing else, with
+  `CORVUS_GITHUB_PRIVATE_METADATA_TOKEN`: a separate fine-grained token,
+  read-only **Metadata** permission, allowlisted repositories only, never
+  shared with the public sync. Unset, the sync makes no request for a private
+  repository. Mechanism: `docs/AI.md` § Private repositories.
 - A repository made private or deleted must stop being retrievable.
   _Moved from § Never-leak_, which describes the three mechanisms that carry
   it (`assertIndexableRepo` in `src/lib/ai/githubRepos.ts:109`, among them).

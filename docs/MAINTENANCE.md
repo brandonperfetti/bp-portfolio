@@ -58,7 +58,14 @@
   fine-grained PAT with Public Repositories read, set ONLY if a run reports
   403/404 on public repos; the workflow falls back to its own automatic
   `GITHUB_TOKEN` otherwise. Distinct from the tech-signal PAT above: different
-  job, different lifecycle. Run by hand with
+  job, different lifecycle. A third, OPTIONAL secret,
+  `CORVUS_GITHUB_PRIVATE_METADATA_TOKEN` (#470), lets the private-summary pass
+  read `description` and `topics` for allowlisted private repositories: a
+  fine-grained PAT with read-only Metadata on those repositories only, set as
+  a GitHub Actions secret (and in a local `.env` for a terminal run). Rotate
+  it on its expiry, and add each newly allowlisted repository to its
+  repository list; a repository it cannot read falls back to the owner's
+  fields and logs `metadata read failed`. Run by hand with
   `pnpm corvus:sync-github` (add `-- --dry-run` to see what a run would index
   without writing). Details in `docs/AI.md`.
 - **Supabase/Blob**: staging DB is Supabase project `bp-portfolio`
