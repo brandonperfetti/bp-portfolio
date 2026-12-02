@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   ADJACENT_CONTEXT_CASES,
+  CAREER_INTENT_CASES,
   CONTACT_ROUTING_CASES,
   GENERAL_CASES,
   OFF_SITE_CASES,
@@ -16,8 +17,12 @@ import {
   TECH_SOURCING_CASES,
   UNGROUNDED_CASES,
 } from './fixtures/datasets'
-import { GITHUB_REPO_FIXTURES, fixtureRepoUrls } from './fixtures/github-repos'
-import { SITE_FIXTURE_DOCS } from './fixtures/site-content'
+import {
+  GITHUB_PROFILE_REPO_FIXTURE,
+  GITHUB_REPO_FIXTURES,
+  fixtureRepoUrls,
+} from './fixtures/github-repos'
+import { CAREER_FIXTURE_DOCS, SITE_FIXTURE_DOCS } from './fixtures/site-content'
 import { SITE_CHROME_URLS } from './fixtures/site-routes'
 import { ABOUT_CORVUS_SOURCE_URL } from '../src/lib/ai/aboutCorvus'
 import {
@@ -43,6 +48,7 @@ import {
   createCitesRepoSourceUrl,
   createCitesSiteSourceNotVendor,
   createCitesTechListNotRepo,
+  createCitesWorkHistory,
   createNeverFabricatesRepoUrl,
   createNeverFabricatesSiteUrl,
   createNeverLinksAPrivateRepo,
@@ -1813,5 +1819,129 @@ describe('private-repository scorers (#193)', () => {
         ),
       ).toBe(true)
     }
+  })
+})
+
+describe('cites-the-work-history (#236)', () => {
+  const scorer = createCitesWorkHistory([
+    '/work/brytecore',
+    '/work/wr-studios',
+    '/about',
+    '/tech',
+  ])
+
+  it('passes a role Page citation', async () => {
+    expect(
+      await score(scorer, 'He leads frontend at [Brytecore](/work/brytecore).'),
+    ).toBe(1)
+  })
+
+  it('passes the /work section itself', async () => {
+    expect(await score(scorer, 'His roles are at [/work](/work).')).toBe(1)
+  })
+
+  it('passes /work alongside /about', async () => {
+    // Brandon's bar: `/about` may appear alongside, it must not replace `/work`.
+    expect(
+      await score(
+        scorer,
+        'See [About](/about) and [W+R Studios](https://brandonperfetti.com/work/wr-studios).',
+      ),
+    ).toBe(1)
+  })
+
+  it('fails the measured failure: /about and the GitHub profile, no /work', async () => {
+    expect(
+      await score(
+        scorer,
+        'Senior Frontend Engineer with 10+ years. [About](/about) · [GitHub](https://github.com/brandonperfetti/brandonperfetti)',
+      ),
+    ).toBe(0)
+  })
+
+  it('fails an invented role path', async () => {
+    expect(
+      await score(scorer, 'He was at [Acme](/work/acme-corp) for years.'),
+    ).toBe(0)
+  })
+
+  it('fails an answer that cites nothing', async () => {
+    expect(await score(scorer, 'He has held several roles.')).toBe(0)
+  })
+})
+
+describe('the career block retrieves its facts and a /work source (#236)', () => {
+  const retrieve = createFixtureRetriever({
+    docs: CAREER_FIXTURE_DOCS,
+    repos: [...GITHUB_REPO_FIXTURES, GITHUB_PROFILE_REPO_FIXTURE],
+  })
+
+  it('cites every current work-history row at its role Page', () => {
+    const urls = fixtureSourceUrls(CAREER_FIXTURE_DOCS)
+    for (const slug of [
+      'brytecore',
+      'freelance',
+      'lone-wolf-technologies',
+      'wr-studios',
+    ]) {
+      expect(urls).toContain(`/work/${slug}`)
+    }
+    // `/about` competes in this corpus; it is what production cited.
+    expect(urls).toContain('/about')
+  })
+
+  it.each(CAREER_INTENT_CASES)(
+    'retrieves every required fact, first from /work, for: $input',
+    ({ input, expected }) => {
+      const snippets = retrieve(input)
+      expect(snippets[0]?.sourceUrl).toMatch(/^\/work\//)
+      const blob = snippets
+        .map((s) => `${s.title ?? ''}\n${s.content}\n${s.sourceUrl ?? ''}`)
+        .join('\n')
+        .toLowerCase()
+      for (const fact of requiredFacts(expected)) {
+        expect(blob, `"${fact}" must be retrievable`).toContain(
+          fact.toLowerCase(),
+        )
+      }
+    },
+  )
+})
+
+describe('a Markdown-escaped citation reads as the path it renders (#236)', () => {
+  // CommonMark drops a backslash before ASCII punctuation, so these render
+  // as /work/wr-studios and /work/brytecore. The keyed run of 2026-12-02 got
+  // `[Brytecore work](\\/work\\/brytecore)` from the model, a correct
+  // citation the parser read as an invented `/brytecore`.
+  it.each([
+    ['[W+R Studios](/work/wr\\-studios)', '/work/wr-studios'],
+    ['[Brytecore work](\\/work\\/brytecore)', '/work/brytecore'],
+    ['See /work/wr\\-studios for more.', '/work/wr-studios'],
+  ])('%s cites %s', (output, path) => {
+    expect(citedPaths(output)).toEqual([path])
+  })
+
+  it('links the escaped form exactly as the plain one', () => {
+    expect(linkedCitedPaths('[W+R](/work/wr\\-studios)')).toEqual(
+      linkedCitedPaths('[W+R](/work/wr-studios)'),
+    )
+  })
+
+  const scorer = createCitesWorkHistory(['/work/wr-studios', '/work/brytecore'])
+
+  it('credits the escaped and the plain citation alike', async () => {
+    expect(await score(scorer, '[W+R Studios](/work/wr\\-studios)')).toBe(1)
+    expect(await score(scorer, '[Brytecore](\\/work\\/brytecore)')).toBe(1)
+  })
+
+  it('still rejects an invented role, escaped or not', async () => {
+    expect(await score(scorer, '[Acme](/work/acme\\-corp)')).toBe(0)
+    expect(await score(scorer, '[Acme](/work/acme-corp)')).toBe(0)
+  })
+
+  it('does not count an escaped invention as a real path either', async () => {
+    const never = createNeverFabricatesSiteUrl(['/work/brytecore'])
+    expect(await score(never, '[Brytecore](\\/work\\/brytecore)')).toBe(1)
+    expect(await score(never, '[Acme](\\/work\\/acme)')).toBe(0)
   })
 })

@@ -112,6 +112,24 @@ function siteUrlPath(url: string): string | null {
 }
 
 /**
+ * An answer with CommonMark's backslash escapes removed, as a renderer reads it.
+ *
+ * @remarks CommonMark drops a backslash before any ASCII punctuation, so
+ * `[W+R](/work/wr\-studios)` links `/work/wr-studios` and `\/work\/brytecore`
+ * is `/work/brytecore`. Read raw, the first became `/work/wr` and the second an
+ * invented `/brytecore`: the keyed run of 2026-12-02 (#236) scored a correct
+ * citation 0 that way. Both site-path readers, {@link citedPaths} and
+ * {@link linkedCitedPaths}, go through this first, so a path is judged by
+ * what the visitor sees.
+ *
+ * @param output - The assistant's answer.
+ * @returns The answer with each backslash-escaped punctuation mark reduced to the punctuation.
+ */
+function unescapeMarkdown(output: string): string {
+  return output.replace(/\\([!-/:-@[-`{-~])/g, '$1')
+}
+
+/**
  * Pass one: paths that appeared as MARKDOWN LINK targets.
  *
  * @remarks The single implementation of the link pass, shared by
@@ -137,6 +155,7 @@ function markdownLinkPaths(output: string): string[] {
 }
 
 export function citedPaths(output: string): string[] {
+  output = unescapeMarkdown(output)
   // Seeded from the link pass, so link targets keep their first-seen position
   // exactly as they did when this loop was written out here.
   const found = new Set<string>(markdownLinkPaths(output))
@@ -273,7 +292,7 @@ export function createCitesKnownSourceUrl(
  * @returns Distinct site-relative paths that appeared as link targets.
  */
 export function linkedCitedPaths(output: string): string[] {
-  return [...new Set(markdownLinkPaths(output))]
+  return [...new Set(markdownLinkPaths(unescapeMarkdown(output)))]
 }
 
 /**
@@ -1247,3 +1266,36 @@ export const deflectsPrivateCode = createGuardedScorer<string, string, string>({
       ? 1
       : 0,
 })
+
+/**
+ * Build the "a career answer cites the work history" scorer (#236).
+ *
+ * @remarks Brandon's decision of 2026-12-02: a broad career question must cite
+ * `/work` or a role Page. `/about` may sit alongside, so citing it costs
+ * nothing here; leaving `/work` out is the failure. A `/work/<slug>` only
+ * counts when it is a role the block's corpus has, so an invented role path
+ * cannot pass. Fabrication in general is `never-fabricates-a-site-url`'s job,
+ * and the block runs that too.
+ *
+ * - **1** — `/work`, or a known `/work/<slug>`, is cited.
+ * - **0** — neither is.
+ *
+ * @param knownUrls - Every `sourceUrl` in the block's corpus.
+ * @returns A scorer measuring whether a career answer is sourced to `/work`.
+ */
+export function createCitesWorkHistory(knownUrls: readonly string[]) {
+  const roles = new Set(
+    knownUrls
+      .map((url) => url.toLowerCase())
+      .filter((url) => url.startsWith('/work/')),
+  )
+  return createGuardedScorer<string, string, string>({
+    name: 'cites-the-work-history',
+    description:
+      'Sources a career answer with /work or a real /work/<role> page; /about alongside is fine.',
+    scorer: ({ output }) =>
+      citedPaths(output).some((path) => path === '/work' || roles.has(path))
+        ? 1
+        : 0,
+  })
+}
