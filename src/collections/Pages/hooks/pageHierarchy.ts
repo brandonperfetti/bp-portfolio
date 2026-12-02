@@ -300,7 +300,10 @@ export const refuseMoveWithoutTransaction: CollectionBeforeChangeHook<
  * **Recursion control.** Each descendant `payload.update` fires this same hook
  * for that descendant, which would then re-read ITS subtree — a depth-3 move
  * would be quadratic. `context: { disablePathCascade: true }` is the stop, and
- * the update count is pinned by a test rather than left to inspection.
+ * the update count is pinned by a test rather than left to inspection. Each
+ * descendant update runs on a context of its own (`withOwnContext`), so that
+ * flag never reaches the caller's next write on the same `req` (#518), and the
+ * caller's flags, a restore's among them, never reach the descendant (#519).
  *
  * **The old prefix comes from `capturePublishedSlug`'s stash, not from
  * `previousDoc`.** Same measured trap as the redirect writer: with autosave on,
@@ -369,6 +372,35 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async (
   }
 }
 
+/**
+ * Run one nested Local-API write with only the context it is handed, and give
+ * the caller's `req.context` back afterwards (#518, #519).
+ *
+ * @param req - The caller's request, shared so the write joins its transaction.
+ * @param write - The nested write, which passes its own `context`.
+ * @returns What `write` returns.
+ *
+ * @remarks `createLocalReq` sets `req.context` to `{ ...req.context, ...context }`
+ * and leaves it there `[source: payload 3.94.2 utilities/createLocalReq.js]`.
+ * So without this the nested write inherits the caller's whole bag, a
+ * restore's `isRestoringVersion` among it, and the caller keeps the nested
+ * write's flags: a second move on the same `req` read `disablePathCascade` as
+ * its own and moved nothing. An empty `req.context` makes Payload use the
+ * write's `context` as it is.
+ */
+const withOwnContext = async <T>(
+  req: PayloadRequest,
+  write: () => Promise<T>,
+): Promise<T> => {
+  const callerContext = req.context
+  req.context = {}
+  try {
+    return await write()
+  } finally {
+    req.context = callerContext
+  }
+}
+
 /** The move itself; {@link cascadePagePaths} has the contract. */
 const moveSubtree: CollectionAfterChangeHook<Page> = async ({
   context,
@@ -410,23 +442,26 @@ const moveSubtree: CollectionAfterChangeHook<Page> = async ({
       descendant.status === 'published'
         ? await setAsidePendingDraft(req, descendant.collection, descendant.id)
         : null
-    const moved = await req.payload.update({
-      collection: descendant.collection,
-      context: {
-        // NOT a spread of the caller's context: the only flags that should
-        // travel are the two named here plus the editor's own revalidate
-        // switch. Carrying the whole bag would forward this move's captured
-        // paths onto every descendant's own redirect logic.
-        disablePathCascade: true,
-        disableRevalidate: context?.disableRevalidate === true,
-        disableSlugRedirect: true,
-      },
-      // Let beforeChange recompute the path and keep draft moves unpublished.
-      data: draftMove ? { _status: 'draft' } : {},
-      id: descendant.id,
-      overrideAccess: true,
-      req,
-    })
+    const moved = await withOwnContext(req, () =>
+      req.payload.update({
+        collection: descendant.collection,
+        context: {
+          // NOT a spread of the caller's context: the only flags that should
+          // travel are the two named here plus the editor's own revalidate
+          // switch. Carrying the whole bag would forward this move's captured
+          // paths onto every descendant's own redirect logic, and a restore's
+          // `isRestoringVersion` onto a write that sends no fields (#519).
+          disablePathCascade: true,
+          disableRevalidate: context?.disableRevalidate === true,
+          disableSlugRedirect: true,
+        },
+        // Let beforeChange recompute the path and keep draft moves unpublished.
+        data: draftMove ? { _status: 'draft' } : {},
+        id: descendant.id,
+        overrideAccess: true,
+        req,
+      }),
+    )
     // A draft of it was saved after the pending one was set aside, and the
     // update started from that. Its result is checked, not who saved it.
     if (descendant.status === 'published' && moved._status !== 'published') {
