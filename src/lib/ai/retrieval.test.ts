@@ -834,6 +834,7 @@ describe('the career-intent nudge (#236)', () => {
     'What projects has Brandon built?',
     'Does it store my conversation?',
     'What did Brandon do at Brytecore?',
+    'What is his experience with Next.js?',
   ]
 
   it.each(CAREER_QUESTIONS)('reads %j as a career question', (q) => {
