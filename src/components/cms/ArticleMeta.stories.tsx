@@ -43,6 +43,10 @@ export const SiteOwner: Story = {
 
     const link = canvas.getByRole('link', { name: 'Brandon Perfetti' })
     await expect(link).toHaveAttribute('href', '/about')
+    // Zinc ink that hovers to the #231 link hover token (#464): one class,
+    // inverting on `.dark`, where a literal teal-500/600 was under 4.5:1.
+    await expect(link).toHaveClass('hover:text-link-accent-hover')
+    await expect(link.className).not.toMatch(/hover:text-teal-\d/)
     await expect(
       canvas.getByText('Technical PM + Software Engineer'),
     ).toBeVisible()

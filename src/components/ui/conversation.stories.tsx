@@ -105,6 +105,10 @@ export const ScrolledUp: Story = {
     const scrollButton = await canvas.findByRole('button', {
       name: /scroll to latest message/i,
     })
+    // Zinc ink that hovers to the #231 link hover token (#464): one class,
+    // inverting on `.dark`, where a literal teal-500/600 was under 4.5:1.
+    await expect(scrollButton).toHaveClass('hover:text-link-accent-hover')
+    await expect(scrollButton.className).not.toMatch(/hover:text-teal-\d/)
     await userEvent.click(scrollButton)
 
     await waitFor(() =>
