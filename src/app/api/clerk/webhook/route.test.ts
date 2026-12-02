@@ -1136,7 +1136,9 @@ describe('POST /api/clerk/webhook — failure lines sent to Sentry (#506)', () =
       created,
       () => {
         contactsGet.mockResolvedValue(contact('con_1', 'ada@example.test'))
-        redisSet.mockRejectedValue(new Error('upstash down'))
+        redisSet.mockRejectedValue(
+          new Error(`upstash down for clerk:resend-contact:${CLERK_ID}`),
+        )
       },
     ],
     [
@@ -1167,14 +1169,18 @@ describe('POST /api/clerk/webhook — failure lines sent to Sentry (#506)', () =
         contactsGet
           .mockResolvedValueOnce(contact('con_old', 'old@example.test'))
           .mockResolvedValueOnce(contact('con_new', 'ada.new@example.test'))
-        redisSet.mockRejectedValue(new Error('upstash down'))
+        redisSet.mockRejectedValue(
+          new Error(`upstash down for clerk:resend-contact:${CLERK_ID}`),
+        )
       },
     ],
     [
       'the mirror read fails on user.deleted',
       deleted,
       () => {
-        redisGet.mockRejectedValue(new Error('upstash down'))
+        redisGet.mockRejectedValue(
+          new Error(`upstash down for clerk:resend-contact:${CLERK_ID}`),
+        )
       },
     ],
     [
@@ -1182,7 +1188,9 @@ describe('POST /api/clerk/webhook — failure lines sent to Sentry (#506)', () =
       deleted,
       () => {
         redisGet.mockResolvedValue('con_1')
-        redisDel.mockRejectedValue(new Error('upstash down'))
+        redisDel.mockRejectedValue(
+          new Error(`upstash down for clerk:resend-contact:${CLERK_ID}`),
+        )
       },
     ],
   ]
