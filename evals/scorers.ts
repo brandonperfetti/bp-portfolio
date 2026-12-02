@@ -120,14 +120,27 @@ function siteUrlPath(url: string): string | null {
  * invented `/brytecore`: the keyed run of 2026-12-02 (#236) scored a correct
  * citation 0 that way. Both site-path readers, {@link citedPaths} and
  * {@link linkedCitedPaths}, go through this first, so a path is judged by
- * what the visitor sees.
+ * what the visitor sees. Code spans and backtick fences are copied as they
+ * are, because CommonMark keeps a backslash there: the code span
+ * `/work/wr\-studios` shows the backslash and is not the role's path.
  *
  * @param output - The assistant's answer.
- * @returns The answer with each backslash-escaped punctuation mark reduced to the punctuation.
+ * @returns The answer with each backslash-escaped punctuation mark outside code reduced to the punctuation.
  */
 function unescapeMarkdown(output: string): string {
-  return output.replace(/\\([!-/:-@[-`{-~])/g, '$1')
+  return output.replace(
+    MARKDOWN_CODE_OR_ESCAPE,
+    (match, _ticks: string | undefined, punctuation: string | undefined) =>
+      punctuation ?? match,
+  )
 }
+
+/**
+ * A code span or backtick fence (a run of backticks up to the next run of the
+ * same length), or one backslash-escaped ASCII punctuation mark outside them.
+ */
+const MARKDOWN_CODE_OR_ESCAPE =
+  /(?<!`)(`+)[\s\S]*?(?<!`)\1(?!`)|\\([!-/:-@[-`{-~])/g
 
 /**
  * Pass one: paths that appeared as MARKDOWN LINK targets.
