@@ -92,6 +92,23 @@ interface RepoListEntry {
 }
 
 /**
+ * The account the sync reads: `CORVUS_GITHUB_OWNER`, then `GITHUB_OWNER`,
+ * then {@link DEFAULT_GITHUB_OWNER}.
+ *
+ * @remarks Its own function so the private-summary pass (#470) resolves the
+ * same owner without needing the public pass's `GITHUB_TOKEN`.
+ *
+ * @returns The owner login.
+ */
+export function repoSyncOwner(): string {
+  return (
+    process.env.CORVUS_GITHUB_OWNER?.trim() ||
+    process.env.GITHUB_OWNER?.trim() ||
+    DEFAULT_GITHUB_OWNER
+  )
+}
+
+/**
  * Which account to index, and which token to read it with.
  *
  * @remarks `CORVUS_GITHUB_OWNER` first so the sync can be pointed elsewhere
@@ -102,10 +119,7 @@ interface RepoListEntry {
  */
 export function resolveRepoSyncConfig():
   { ok: true; owner: string; token: string } | { ok: false; reason: string } {
-  const owner =
-    process.env.CORVUS_GITHUB_OWNER?.trim() ||
-    process.env.GITHUB_OWNER?.trim() ||
-    DEFAULT_GITHUB_OWNER
+  const owner = repoSyncOwner()
 
   const token = process.env.GITHUB_TOKEN?.trim()
   if (!token) {

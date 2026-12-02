@@ -42,6 +42,8 @@ const PRODUCTION_ENV = {
   openai: 'OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}',
   payloadSecret: 'PAYLOAD_SECRET:',
   githubToken: 'GITHUB_TOKEN: ${{ secrets.CORVUS_GITHUB_SYNC_TOKEN',
+  privateMetadataToken:
+    'CORVUS_GITHUB_PRIVATE_METADATA_TOKEN: ${{ secrets.CORVUS_GITHUB_PRIVATE_METADATA_TOKEN }}',
 } as const
 
 /** The job split into the scope every step shares and the steps themselves. */
@@ -139,6 +141,7 @@ describe('corvus-github-sync workflow', () => {
     expect(jobScope).not.toContain(PRODUCTION_ENV.openai)
     expect(jobScope).not.toContain(PRODUCTION_ENV.payloadSecret)
     expect(jobScope).not.toContain(PRODUCTION_ENV.githubToken)
+    expect(jobScope).not.toContain(PRODUCTION_ENV.privateMetadataToken)
     expect(jobScope).not.toMatch(/^ {4}env:$/m)
   })
 
@@ -152,7 +155,21 @@ describe('corvus-github-sync workflow', () => {
     // Only the run step reads GitHub or mints a Payload context; the check
     // step is two `test -n` calls.
     expect(stepsCarrying(PRODUCTION_ENV.githubToken)).toEqual([runStep])
+    expect(stepsCarrying(PRODUCTION_ENV.privateMetadataToken)).toEqual([
+      runStep,
+    ])
     expect(stepsCarrying(PRODUCTION_ENV.payloadSecret)).toEqual([runStep])
+  })
+
+  it('keeps the private-metadata token its own secret, with no fallback (#470)', () => {
+    // A fallback to the public token (or the reverse) would hand one job the
+    // other's reach. The private pass must read nothing when it is unset.
+    expect(workflow).not.toMatch(
+      /CORVUS_GITHUB_PRIVATE_METADATA_TOKEN \|\||\|\| secrets\.CORVUS_GITHUB_PRIVATE_METADATA_TOKEN/,
+    )
+    expect(workflow).not.toMatch(
+      /^ +GITHUB_TOKEN: .*CORVUS_GITHUB_PRIVATE_METADATA_TOKEN/m,
+    )
   })
 
   it('fails on a missing secret by name, before touching production', () => {
