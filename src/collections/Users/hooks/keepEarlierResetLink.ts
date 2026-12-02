@@ -6,15 +6,17 @@ import {
   type SendEmailOptions,
 } from 'payload'
 
+import { boundedErrorMessage } from '@/lib/observability/boundedErrorMessage'
+
 /** Where a forgot-password request keeps the link its new token replaced. */
 const SLOT = 'keepEarlierResetLink'
 
 /** The earlier, unexpired link, and the token written over it. */
 type Replaced = {
-  expiration: string
+  earlierExpiration: string
+  earlierToken: string
   id: number | string
-  next: string
-  token: string
+  newToken: string
 }
 
 type Slot = { replaced?: Replaced }
@@ -25,6 +27,7 @@ const slotOf = (req: PayloadRequest): Slot | undefined =>
 /**
  * Note the unexpired link a forgot-password request is about to replace, so
  * {@link keepEarlierResetLink} can put it back if the new one is never sent.
+ * The two share this module because they share the request-context slot.
  *
  * @remarks Acts only inside a request that {@link keepEarlierResetLink}
  * prepared, where the update is Payload's write of the new token. An earlier
@@ -38,17 +41,22 @@ export const rememberReplacedReset: CollectionBeforeChangeHook = ({
 }) => {
   const slot = slotOf(req)
   if (!slot || operation !== 'update' || !originalDoc) return data
-  const next: unknown = data.resetPasswordToken
-  const token: unknown = originalDoc.resetPasswordToken
-  const expiration: unknown = originalDoc.resetPasswordExpiration
+  const newToken: unknown = data.resetPasswordToken
+  const earlierToken: unknown = originalDoc.resetPasswordToken
+  const earlierExpiration: unknown = originalDoc.resetPasswordExpiration
   if (
-    typeof next === 'string' &&
-    typeof token === 'string' &&
-    token !== next &&
-    typeof expiration === 'string' &&
-    Date.parse(expiration) > Date.now()
+    typeof newToken === 'string' &&
+    typeof earlierToken === 'string' &&
+    earlierToken !== newToken &&
+    typeof earlierExpiration === 'string' &&
+    Date.parse(earlierExpiration) > Date.now()
   ) {
-    slot.replaced = { expiration, id: originalDoc.id, next, token }
+    slot.replaced = {
+      earlierExpiration,
+      earlierToken,
+      id: originalDoc.id,
+      newToken,
+    }
   }
   return data
 }
@@ -71,6 +79,10 @@ export const rememberReplacedReset: CollectionBeforeChangeHook = ({
  * still holds the token that failed, so a newer link is never overwritten.
  * No transaction is held through the send. Payload's minimum email interval
  * is untouched: its own catch still frees it after a failed send.
+ *
+ * Only the send is wrapped. A custom `generateEmailHTML` or
+ * `generateEmailSubject` that threw would still leave the new token; this
+ * collection configures neither.
  */
 export function keepEarlierResetLink<A extends { req: PayloadRequest }>(
   args: A,
@@ -85,27 +97,32 @@ export function keepEarlierResetLink<A extends { req: PayloadRequest }>(
   const restore = async () => {
     const { replaced } = slot
     if (!replaced) return
-    const alone = isolateObjectProperty(req, 'transactionID')
-    alone.transactionID = undefined
+    const untransacted = isolateObjectProperty(req, 'transactionID')
+    untransacted.transactionID = undefined
     try {
       await payload.db.updateOne({
         collection,
         data: {
-          resetPasswordExpiration: replaced.expiration,
-          resetPasswordToken: replaced.token,
+          resetPasswordExpiration: replaced.earlierExpiration,
+          resetPasswordToken: replaced.earlierToken,
         },
         options: { atomic: true },
-        req: alone,
+        req: untransacted,
         where: {
           and: [
             { id: { equals: replaced.id } },
-            { resetPasswordToken: { equals: replaced.next } },
+            { resetPasswordToken: { equals: replaced.newToken } },
           ],
         },
       })
-    } catch (err) {
+    } catch (error) {
+      // A query error can quote its parameters, and both tokens are live
+      // credentials, so only a bounded message with them withheld is logged.
       payload.logger.error({
-        err,
+        message: boundedErrorMessage(error, [
+          replaced.earlierToken,
+          replaced.newToken,
+        ]),
         msg: 'Failed to restore the earlier password-reset link',
       })
     }
