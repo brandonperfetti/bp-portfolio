@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -780,7 +781,7 @@ describe('base-layer focus-visible outline (#190)', () => {
  * literal `hover:text-teal-*` is how both regressions shipped: teal-500 and
  * teal-600 are under 4.5:1 on white, and a light-only literal overrode the
  * dark ink. Tests and stories are skipped because they quote the class to
- * assert its absence; comments are stripped because prose naming the old
+ * assert its absence; comments are skipped because prose naming the old
  * class is not a use of it.
  */
 describe('no literal teal hover on text (#464)', () => {
@@ -797,15 +798,68 @@ describe('no literal teal hover on text (#464)', () => {
     })
   }
 
+  /**
+   * Every literal teal text hover in a file's code, comments excluded.
+   *
+   * @remarks Reads the parsed AST, not the raw text, so a comment is never
+   * a match (comments are not nodes) and a string that merely looks like one
+   * is still read: a regex that strips `//…` as a line comment also eats
+   * `href="//example.com" className="hover:text-teal-500"` (CodeRabbit on
+   * #522). Class names reach the DOM through string literals, template
+   * literal parts and JSX text, so those are the nodes searched.
+   */
+  function tealHovers(fileName: string, code: string): string[] {
+    const source = ts.createSourceFile(
+      fileName,
+      code,
+      ts.ScriptTarget.Latest,
+      false,
+      fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    )
+    const found: string[] = []
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node) ||
+        ts.isJsxText(node)
+      ) {
+        found.push(...(node.text.match(/hover:text-teal-\d+/g) ?? []))
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
+    return found
+  }
+
+  it('reads strings, not comments', () => {
+    // A protocol-relative URL before the class must not hide it.
+    expect(
+      tealHovers(
+        'x.tsx',
+        'const a = <a href="//example.com" className="hover:text-teal-500" />',
+      ),
+    ).toEqual(['hover:text-teal-500'])
+    expect(
+      tealHovers('x.ts', 'const b = `x ${y} hover:text-teal-600`'),
+    ).toEqual(['hover:text-teal-600'])
+    // Prose about the old class is not a use of it.
+    expect(
+      tealHovers(
+        'x.ts',
+        '// was hover:text-teal-600\n/* hover:text-teal-500 */ const c = 1',
+      ),
+    ).toEqual([])
+  })
+
   it('finds none outside tests and stories', () => {
-    const offenders = sourceFiles(root).flatMap((file) => {
-      const code = readFileSync(file, 'utf8')
-        .replace(/\/\*[\s\S]*?\*\//g, ' ')
-        .replace(/(^|[^:])\/\/.*$/gm, '$1')
-      return [...code.matchAll(/hover:text-teal-\d+/g)].map(
-        (match) => `${path.relative(root, file)}: ${match[0]}`,
-      )
-    })
+    const offenders = sourceFiles(root).flatMap((file) =>
+      tealHovers(file, readFileSync(file, 'utf8')).map(
+        (match) => `${path.relative(root, file)}: ${match}`,
+      ),
+    )
     expect(offenders, 'use hover:text-link-accent-hover instead').toEqual([])
   })
 })
