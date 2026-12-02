@@ -1944,6 +1944,13 @@ describe('a Markdown-escaped citation reads as the path it renders (#236)', () =
     // so it is not the role's path and earns nothing.
     expect(await score(scorer, '`/work/wr\\-studios`')).toBe(0)
     expect(await score(scorer, '```\n/work/wr\\-studios\n```')).toBe(0)
+    expect(await score(scorer, '~~~\n/work/wr\\-studios\n~~~')).toBe(0)
+    expect(await score(scorer, '```\nx\n\n/work/wr\\-studios\n```')).toBe(0)
+    expect(await score(scorer, 'Unclosed:\n```\n/work/wr\\-studios')).toBe(0)
+    // A stray backtick is not a span that runs on into the next paragraph.
+    expect(
+      await score(scorer, 'Use `x here.\n\n[W+R](/work/wr\\-studios) then `y'),
+    ).toBe(1)
     // Outside the code, the same answer's link still counts.
     expect(
       await score(scorer, '`/work/wr\\-studios` or [W+R](/work/wr\\-studios)'),

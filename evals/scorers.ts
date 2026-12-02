@@ -120,7 +120,7 @@ function siteUrlPath(url: string): string | null {
  * invented `/brytecore`: the keyed run of 2026-12-02 (#236) scored a correct
  * citation 0 that way. Both site-path readers, {@link citedPaths} and
  * {@link linkedCitedPaths}, go through this first, so a path is judged by
- * what the visitor sees. Code spans and backtick fences are copied as they
+ * what the visitor sees. Code spans and fenced blocks are copied as they
  * are, because CommonMark keeps a backslash there: the code span
  * `/work/wr\-studios` shows the backslash and is not the role's path.
  *
@@ -130,17 +130,28 @@ function siteUrlPath(url: string): string | null {
 function unescapeMarkdown(output: string): string {
   return output.replace(
     MARKDOWN_CODE_OR_ESCAPE,
-    (match, _ticks: string | undefined, punctuation: string | undefined) =>
-      punctuation ?? match,
+    (
+      match,
+      _fence: string | undefined,
+      _ticks: string | undefined,
+      punctuation: string | undefined,
+    ) => punctuation ?? match,
   )
 }
 
 /**
- * A code span or backtick fence (a run of backticks up to the next run of the
- * same length), or one backslash-escaped ASCII punctuation mark outside them.
+ * Code, which keeps its backslashes, or one backslash-escaped ASCII
+ * punctuation mark outside it. Code is, in order:
+ *
+ * - a fenced block: a line opening with three or more backticks or tildes, up
+ *   to a line closing with the same run, or to the end of an unclosed fence;
+ * - a code span: a run of backticks up to the next run of the same length,
+ *   within one paragraph, since CommonMark never lets a span cross a blank line.
+ *
+ * Indented code blocks are read as text.
  */
 const MARKDOWN_CODE_OR_ESCAPE =
-  /(?<!`)(`+)[\s\S]*?(?<!`)\1(?!`)|\\([!-/:-@[-`{-~])/g
+  /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|(?![\s\S]))|(?![\s\S]))|(?<!`)(`+)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)|\\([!-/:-@[-`{-~])/gm
 
 /**
  * Pass one: paths that appeared as MARKDOWN LINK targets.
