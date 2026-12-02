@@ -143,15 +143,17 @@ function unescapeMarkdown(output: string): string {
  * Code, which keeps its backslashes, or one backslash-escaped ASCII
  * punctuation mark outside it. Code is, in order:
  *
- * - a fenced block: a line opening with three or more backticks or tildes, up
- *   to a line closing with the same run, or to the end of an unclosed fence;
+ * - a fenced block: a line opening with three or more backticks or tildes
+ *   (a backtick fence's line holds no other backtick), up to a line closing
+ *   with at least as long a run of the same character, or to the end of an
+ *   unclosed fence;
  * - a code span: a run of backticks up to the next run of the same length,
  *   within one paragraph, since CommonMark never lets a span cross a blank line.
  *
  * Indented code blocks are read as text.
  */
 const MARKDOWN_CODE_OR_ESCAPE =
-  /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|(?![\s\S]))|(?![\s\S]))|(?<!`)(`+)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)|\\([!-/:-@[-`{-~])/gm
+  /^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,})[^\n]*(?:\n[\s\S]*?)?(?:\n {0,3}\1(?:(?<=`)`*|(?<=~)~*)[ \t]*(?=\n|(?![\s\S]))|(?![\s\S]))|(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)|\\([!-/:-@[-`{-~])/gm
 
 /**
  * Pass one: paths that appeared as MARKDOWN LINK targets.
