@@ -912,7 +912,25 @@ describe('9. refreshes from the stored document, not the projected one (#468)', 
     await expect(refreshCorvusEmbeddings('pages')(args)).resolves.toEqual({
       id: 7,
     })
-    expect(log.error).toHaveBeenCalled()
+    expect(log.error).toHaveBeenCalledTimes(1)
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('nor remove its embeddings'),
+    )
+  })
+
+  it('keeps a Page’s rows when the provider fails after the read', async () => {
+    // Fail closed covers the read only: once the store has the stored
+    // document it applies restrictions before the provider call, so a
+    // provider outage leaves rows for the backfill, as before.
+    syncDocumentEmbeddingsMock.mockRejectedValue(new Error('provider down'))
+    const { args, log } = changeArgs({ doc: { id: 7, _status: 'published' } })
+
+    await refreshCorvusEmbeddings('pages')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('leaving the existing rows in place'),
+    )
   })
 
   it('leaves a draft-free collection’s rows when the read fails', async () => {

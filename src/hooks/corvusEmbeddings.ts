@@ -522,16 +522,22 @@ export const refreshCorvusEmbeddings = (
         (collection === 'pages' || collection === 'posts')
       ) {
         const db = drizzleOf(req.payload)
+        if (!db) return doc
         try {
-          if (db) await deleteDocumentEmbeddings(db, collection, id)
+          await deleteDocumentEmbeddings(db, collection, id)
           req.payload.logger.error(
             `[corvus] could not read ${collection}#${id} after its save; its ` +
               `embeddings were removed (payload run scripts/backfill-corvus-embeddings.ts restores them): ${String(error)}`,
           )
-          return doc
         } catch (deleteError) {
-          failOpen(req.payload, deleteError, collection)
+          req.payload.logger.error(
+            `[corvus] could not read ${collection}#${id} after its save, nor ` +
+              `remove its embeddings; rows that may now be withdrawn remain ` +
+              `(payload run scripts/backfill-corvus-embeddings.ts -- --drop-orphans repairs them): ` +
+              `read: ${String(error)}; delete: ${String(deleteError)}`,
+          )
         }
+        return doc
       }
       failOpen(req.payload, error, collection)
     }
