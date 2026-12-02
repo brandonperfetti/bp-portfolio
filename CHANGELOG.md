@@ -38,7 +38,8 @@ Release PR [#520](https://github.com/brandonperfetti/bp-portfolio/pull/520) ·
   the move published the draft or took the page offline (#517).
 - If a page below is saved as a draft during the move, the move is refused
   with a 409 and undone; save again. A bulk update that moves several sections
-  is undone as a whole when one fails (#517).
+  is undone when one fails. Check the pages afterwards: rarely, another page in
+  the same call is still saved (Known limits) (#517).
 
 **Developers**
 
