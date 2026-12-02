@@ -533,7 +533,12 @@ describe('cascadePagePaths', () => {
       previousDoc: doc,
       req: {
         context: postUpdate!.context,
-        payload: { db, logger: { error: vi.fn(), info: vi.fn() } },
+        // The hook chunks the stored document (#468), so the fake serves it.
+        payload: {
+          db,
+          findByID: vi.fn(async () => doc),
+          logger: { error: vi.fn(), info: vi.fn() },
+        },
         query: {},
       },
     } as never)

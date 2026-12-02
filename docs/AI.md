@@ -681,6 +681,22 @@ provider calls never hold the content transaction open. The hook honours
 `context.disableRevalidate` and skips autosaves and draft saves over live
 content.
 
+The hook never chunks the `doc` Payload hands it (#468). An update's `select`
+is applied before `afterChange` runs, so that `doc` can lack a Page's `layout`
+or a Post's `content`, and chunking it deleted a published document's rows.
+Every refresh reads the stored document back in full first: after the commit,
+or straight away for a write with no transaction (a Local-API
+`disableTransaction` update of a Page or a flat collection; Posts refuse those
+writes). Pages and Posts read the published view (`draft: false`). A failed
+read never fails the save. After a commit, a failed read is logged and the rows
+stay: any unpublish or tighter metadata was already applied in the content
+transaction. With no transaction, nothing applied it, so a failed read on a
+Page or Post removes the document's rows, since the save may have unpublished
+or embargoed it and only the read could show that; the next save or the
+backfill restores them. A flat collection keeps its rows. The hook still
+returns Payload's projected `doc`, so the response keeps the caller's
+`select`.
+
 An unpublish, delete, or tighter visibility or publication date takes effect
 in the content transaction, so an older vector cannot stay publicly eligible
 while the provider is running. Less restrictive metadata and citation paths
@@ -693,8 +709,9 @@ collections' row guard and the read of the committed document all run before
 it starts, as do the draft-status read and the published-to-unpublished delete
 for a Page or Post. A database that stalls there can hold the response after
 the content is saved. Work done before the commit is not under it either. A
-write with no transaction has no post-commit work, but its draft-status read
-and unpublish delete still precede the deadline. Bounding that work is #461.
+write with no transaction has no post-commit work, but its read of the stored
+document, draft-status read and unpublish delete still precede the deadline.
+Bounding that work is #461.
 
 Corvus checks Post visibility and Page and Post publication dates separately
 from Payload's millisecond edit timestamp. For work history, a Postgres row
