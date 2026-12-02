@@ -910,3 +910,30 @@ describe('9. refreshes from the stored document, not the projected one (#468)', 
     expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
   })
 })
+
+describe('9b. a draft saved over a published document, with no transaction (#468)', () => {
+  it('re-syncs the published row the read returns, and deletes nothing', async () => {
+    // The real read is `draft: false`, so it returns the collection row, which
+    // a draft save leaves published: the guard is not reached, and the store's
+    // hash skip makes the re-sync free.
+    syncDocumentEmbeddingsMock.mockResolvedValue({
+      written: 0,
+      deleted: 0,
+      metadataUpdated: 0,
+      skipped: true,
+    })
+    const published = { id: 7, _status: 'published', title: 'Live' }
+    const { args } = changeArgs({
+      doc: { id: 7, _status: 'draft', title: 'Draft' },
+      previousDoc: published,
+      findByID: vi.fn(async () => published),
+    })
+
+    await refreshCorvusEmbeddings('pages')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(syncDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ doc: published }),
+    )
+  })
+})

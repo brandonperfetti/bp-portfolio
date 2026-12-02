@@ -704,7 +704,8 @@ it starts, as do the draft-status read and the published-to-unpublished delete
 for a Page or Post. A database that stalls there can hold the response after
 the content is saved. Work done before the commit is not under it either. A
 write with no transaction has no post-commit work, but its read of the stored
-document, draft-status read and unpublish delete still precede the deadline. Bounding that work is #461.
+document, draft-status read and unpublish delete still precede the deadline.
+Bounding that work is #461.
 
 Corvus checks Post visibility and Page and Post publication dates separately
 from Payload's millisecond edit timestamp. For work history, a Postgres row

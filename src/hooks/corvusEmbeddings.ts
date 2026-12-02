@@ -208,6 +208,26 @@ function drizzleOf(payload: unknown): CorvusEmbeddingsDb | null {
 }
 
 /**
+ * Logs a failed refresh and lets the save complete, except a failed
+ * draft-status lookup, which fails the save (see `isDraftOverPublished`).
+ *
+ * @param payload - The Payload instance whose logger records the failure.
+ * @param error - What the refresh threw.
+ * @param collection - The collection being refreshed.
+ */
+function failOpen(
+  payload: Pick<PayloadRequest['payload'], 'logger'>,
+  error: unknown,
+  collection: CorvusCollectionSlug,
+): void {
+  if (error instanceof DraftLookupError) throw error
+  payload.logger.error(
+    `[corvus] embedding refresh failed for ${collection}; leaving the ` +
+      `existing rows in place (payload run scripts/backfill-corvus-embeddings.ts repairs it): ${String(error)}`,
+  )
+}
+
+/**
  * afterChange hook keeping one collection's Corvus embeddings fresh (#82).
  *
  * @remarks Refresh is hook-driven, not scheduled, which is what discharges
@@ -420,14 +440,10 @@ export const refreshCorvusEmbeddings = (
         )
       }
     } catch (error) {
-      // The one exception to the rule below: see `isDraftOverPublished`.
-      if (error instanceof DraftLookupError) throw error
-      // NEVER throw: a provider outage or a database hiccup must not fail the
-      // content save. The stale row stays; the backfill script repairs it.
-      payload.logger.error(
-        `[corvus] embedding refresh failed for ${collection}; leaving the ` +
-          `existing rows in place (payload run scripts/backfill-corvus-embeddings.ts repairs it): ${String(error)}`,
-      )
+      // NEVER throw (but for a failed draft-status lookup): a provider outage
+      // or a database hiccup must not fail the content save. The stale row
+      // stays; the backfill script repairs it.
+      failOpen(payload, error, collection)
     } finally {
       deadline?.done()
     }
@@ -447,16 +463,17 @@ export const refreshCorvusEmbeddings = (
    * A document that is gone is deleted from the index, as an afterDelete would.
    *
    * @param args - The hook's arguments, `req` already the one to refresh under.
+   * @param id - The saved document's id, already checked to be a number.
    * @param afterCommit - Whether the content transaction has committed.
    * @param guardedDb - A flat collection's row-guarded handle, after a commit.
    */
   const refreshStored = async (
     args: Parameters<CollectionAfterChangeHook>[0],
+    id: number,
     afterCommit: boolean,
     guardedDb?: CorvusEmbeddingsDb,
   ) => {
     const { doc, req } = args
-    const id = Number(doc?.id)
     const current = await req.payload.findByID({
       collection,
       id,
@@ -490,15 +507,12 @@ export const refreshCorvusEmbeddings = (
    */
   const refreshNow = async (args: Parameters<CollectionAfterChangeHook>[0]) => {
     const { doc, req } = args
-    if (!Number.isFinite(Number(doc?.id))) return doc
+    const id = Number(doc?.id)
+    if (!Number.isFinite(id)) return doc
     try {
-      await refreshStored(args, false)
+      await refreshStored(args, id, false)
     } catch (error) {
-      if (error instanceof DraftLookupError) throw error
-      req.payload.logger.error(
-        `[corvus] embedding refresh failed for ${collection}; leaving the ` +
-          `existing rows in place (payload run scripts/backfill-corvus-embeddings.ts repairs it): ${String(error)}`,
-      )
+      failOpen(req.payload, error, collection)
     }
     return doc
   }
@@ -537,7 +551,7 @@ export const refreshCorvusEmbeddings = (
                 id,
               )
         if (guardedDb === null) return
-        await refreshStored({ ...args, req: committedReq }, true, guardedDb)
+        await refreshStored({ ...args, req: committedReq }, id, true, guardedDb)
       },
     )
     return queued ? doc : refreshNow(args)
