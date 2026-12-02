@@ -454,7 +454,7 @@ stay there.
   `tools` to the model (`git grep -n tool` on the route: no hits).
 - **Nothing is ever read from a private repository's files** (#193). A
   private repository reaches the index only as a summary on the allowlist in
-  `src/lib/ai/privateRepoSummaries.ts` (empty by default, no wildcard),
+  `src/lib/ai/privateRepoSummaries.ts` (named entries only, no wildcard),
   validated so no URL, owner or GitHub address can enter it. The name and
   blurb are owner-written; since #470 a `description` or `topics` the owner
   left empty is read from `GET /repos/{owner}/{repo}` and nothing else, with
