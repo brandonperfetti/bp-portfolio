@@ -263,8 +263,9 @@ async function readIndexedSummaries(
  * that entry on its owner fields and moves to the next entry. A summary's
  * title and `doc_id` come from its name alone, so the metadata cannot change
  * which rows the sweep keeps. `abortSignal` covers the pass after the sweep:
- * an aborted run starts no further metadata read, store read or write, and
- * the sweep has already run.
+ * an aborted run starts no further metadata read, store read or write (an
+ * upsert already started finishes with its trailing-chunk cleanup), and the
+ * sweep has already run.
  *
  * A dry run reads the stored rows and counts each entry as the apply would
  * (written, skipped or metadata-updated), with no provider call and no
@@ -437,7 +438,8 @@ export async function syncPrivateRepoSummaries(args: {
         totals.metadataUpdated += 1
         continue
       }
-      // Re-checked after every await, right before a write (PR #527).
+      // Checked again right before each write, after the read it follows
+      // (PR #527).
       args.abortSignal?.throwIfAborted()
       await updateDocumentMetadata(
         db,
@@ -458,6 +460,8 @@ export async function syncPrivateRepoSummaries(args: {
       abortSignal:
         args.abortSignal ?? AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
     })
+    // After the embed, before the write. The upsert and its trailing-chunk
+    // cleanup then complete as a pair, so a row is never left half-updated.
     args.abortSignal?.throwIfAborted()
     await upsertChunk(db, chunk, embedding, getEmbeddingModelId())
     await deleteTrailingChunks(db, collection, chunk.docId, 1)

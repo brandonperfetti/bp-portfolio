@@ -579,6 +579,27 @@ describe('syncPrivateRepoSummaries with GitHub metadata (#470)', () => {
     expect(embedChunksMock).not.toHaveBeenCalled()
   })
 
+  it('writes nothing when the run is aborted during an embed', async () => {
+    embedChunksMock.mockClear()
+    const controller = new AbortController()
+    embedChunksMock.mockImplementationOnce(async (values) => {
+      controller.abort()
+      return values.map(() => new Array(1536).fill(0.001))
+    })
+    const db = createFakeDb()
+
+    await expect(
+      syncPrivateRepoSummaries({
+        db,
+        summaries: [entry],
+        abortSignal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(
+      db.statements.some((text) => /INSERT|UPDATE|DELETE/.test(text)),
+    ).toBe(false)
+  })
+
   it('reads metadata on a dry run but writes nothing', async () => {
     embedChunksMock.mockClear()
     const { fetchMock } = stubGithub({
