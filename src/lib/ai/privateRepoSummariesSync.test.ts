@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   type PrivateRepoSummary,
@@ -6,7 +6,13 @@ import {
   chunkPrivateRepoSummary,
   privateRepoSummaryDocId,
 } from '@/lib/ai/privateRepoSummaries'
-import { syncPrivateRepoSummaries } from '@/lib/ai/privateRepoSummariesSync'
+import {
+  PRIVATE_METADATA_TOKEN_ENV,
+  mergePrivateRepoMetadata,
+  privateRepoMetadataUrl,
+  resolvePrivateMetadataSource,
+  syncPrivateRepoSummaries,
+} from '@/lib/ai/privateRepoSummariesSync'
 
 /**
  * The `github-private-summary` write path (#193), asserted as counts: what is
@@ -106,6 +112,8 @@ describe('syncPrivateRepoSummaries', () => {
       skipped: 0,
       metadataUpdated: 0,
       deleted: 0,
+      metadataFetched: 0,
+      metadataFallbacks: 0,
     })
     expect(embedChunksMock).not.toHaveBeenCalled()
   })
@@ -261,5 +269,324 @@ describe('syncPrivateRepoSummaries', () => {
       }),
     ).rejects.toThrow(/bare repository name/)
     expect(embedChunksMock).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * #470: `description` and `topics` read from GitHub for what the owner left
+ * empty. GitHub is a stub throughout: `fetch` is replaced, and any URL other
+ * than the repository's metadata resource fails the test.
+ */
+describe('syncPrivateRepoSummaries with GitHub metadata (#470)', () => {
+  const source = { owner: 'brandonperfetti', token: 'test-not-a-token' }
+  const bare: PrivateRepoSummary = {
+    name: 'sample-bare',
+    blurb: 'A summary whose frame comes from GitHub.',
+  }
+  const other: PrivateRepoSummary = {
+    name: 'sample-other',
+    blurb: 'A second summary, so one failure can be shown not to spread.',
+  }
+
+  /** Metadata the stub serves, by repository name; `number` is an HTTP error. */
+  type Served = Record<string, number | Error | Record<string, unknown>>
+
+  /**
+   * Replace `fetch` with a stub that answers only the metadata resource of a
+   * known repository, and records every URL and header it is sent.
+   */
+  function stubGithub(served: Served, order?: string[]) {
+    const requests: Array<{ url: string; authorization: string | null }> = []
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input)
+      const headers = new Headers(init?.headers)
+      requests.push({ url, authorization: headers.get('Authorization') })
+      order?.push(`fetch ${url}`)
+      const name = Object.keys(served).find(
+        (key) => url === privateRepoMetadataUrl(source.owner, key),
+      )
+      if (name === undefined) {
+        throw new Error(`unexpected GitHub request: ${url}`)
+      }
+      const answer = served[name]
+      if (answer instanceof Error) throw answer
+      if (typeof answer === 'number') {
+        return new Response('{"message":"Not Found"}', { status: answer })
+      }
+      return new Response(JSON.stringify(answer), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return { requests, fetchMock }
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** The content each embed call was given, in order. */
+  const embeddedContents = () =>
+    embedChunksMock.mock.calls.map(([values]) => values[0] as string)
+
+  it('requests only GET /repos/{owner}/{repo}, nothing else', async () => {
+    embedChunksMock.mockClear()
+    const { requests } = stubGithub({
+      'sample-bare': { description: 'From GitHub.', topics: ['tooling'] },
+      'sample-other': { description: 'Also from GitHub.', topics: [] },
+    })
+
+    await syncPrivateRepoSummaries({
+      db: createFakeDb(),
+      summaries: [bare, other],
+      metadataSource: source,
+    })
+
+    // The guard is the stub: any other URL throws inside the pass and turns
+    // into a fallback, so assert on the recorded list too.
+    expect(requests.map((request) => request.url)).toEqual([
+      'https://api.github.com/repos/brandonperfetti/sample-bare',
+      'https://api.github.com/repos/brandonperfetti/sample-other',
+    ])
+    for (const { url, authorization } of requests) {
+      expect(url).not.toMatch(/readme|contents|git\/|trees|blob|issues/i)
+      expect(authorization).toBe(`Bearer ${source.token}`)
+    }
+  })
+
+  it('fails the test if the pass asks GitHub for anything but metadata', async () => {
+    // The stub's own contract, pinned: a README request is not answered.
+    stubGithub({ 'sample-bare': { description: 'x', topics: [] } })
+    await expect(
+      fetch('https://api.github.com/repos/brandonperfetti/sample-bare/readme'),
+    ).rejects.toThrow(/unexpected GitHub request/)
+  })
+
+  it('fills what the owner left empty, and the owner’s values win', async () => {
+    embedChunksMock.mockClear()
+    stubGithub({
+      'sample-bare': {
+        description: 'GitHub’s description.',
+        topics: ['github-topic'],
+      },
+      'sample-mixed': {
+        description: 'GitHub’s description, which must lose.',
+        topics: ['github-topic'],
+      },
+    })
+    const mixed: PrivateRepoSummary = {
+      name: 'sample-mixed',
+      description: 'The owner’s description.',
+      blurb: 'The owner’s blurb.',
+    }
+
+    const totals = await syncPrivateRepoSummaries({
+      db: createFakeDb(),
+      summaries: [bare, mixed],
+      metadataSource: source,
+    })
+
+    const [bareContent, mixedContent] = embeddedContents()
+    expect(bareContent).toContain('Description: GitHub’s description.')
+    expect(bareContent).toContain('Topics: github-topic')
+    expect(bareContent).toContain(
+      'About: A summary whose frame comes from GitHub.',
+    )
+    expect(mixedContent).toContain('Description: The owner’s description.')
+    expect(mixedContent).not.toContain('must lose')
+    expect(mixedContent).toContain('Topics: github-topic')
+    expect(mixedContent).toContain('About: The owner’s blurb.')
+    expect(totals).toMatchObject({ written: 2, metadataFetched: 2 })
+  })
+
+  it('makes no request for an entry whose owner wrote both fields', async () => {
+    embedChunksMock.mockClear()
+    const { fetchMock } = stubGithub({})
+
+    const totals = await syncPrivateRepoSummaries({
+      db: createFakeDb(),
+      summaries: [entry],
+      metadataSource: source,
+    })
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(totals).toMatchObject({ written: 1, metadataFetched: 0 })
+  })
+
+  it('makes no GitHub request at all without the token', async () => {
+    embedChunksMock.mockClear()
+    const { fetchMock } = stubGithub({})
+
+    const totals = await syncPrivateRepoSummaries({
+      db: createFakeDb(),
+      summaries: [bare],
+      metadataSource: resolvePrivateMetadataSource({}),
+    })
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(totals).toMatchObject({ written: 1, metadataFallbacks: 0 })
+    expect(embeddedContents()[0]).not.toContain('Description:')
+  })
+
+  it('falls back to the owner fields for a failed read, and the next entry still gets its metadata', async () => {
+    embedChunksMock.mockClear()
+    stubGithub({
+      'sample-bare': 404,
+      'sample-other': { description: 'Read fine.', topics: ['ok'] },
+      'sample-third': new Error('socket closed'),
+    })
+    const third: PrivateRepoSummary = {
+      name: 'sample-third',
+      description: 'Owner line kept.',
+      blurb: 'A third summary.',
+    }
+    const messages: string[] = []
+
+    const totals = await syncPrivateRepoSummaries({
+      db: createFakeDb(),
+      summaries: [bare, other, third],
+      metadataSource: source,
+      log: (message) => messages.push(message),
+    })
+
+    const [bareContent, otherContent, thirdContent] = embeddedContents()
+    expect(bareContent).not.toContain('Description:')
+    expect(otherContent).toContain('Description: Read fine.')
+    expect(thirdContent).toContain('Description: Owner line kept.')
+    expect(totals).toMatchObject({
+      written: 3,
+      metadataFetched: 1,
+      metadataFallbacks: 2,
+    })
+    expect(messages).toEqual([
+      expect.stringContaining('"sample-bare" (HTTP 404)'),
+      expect.stringContaining('"sample-third" (Error)'),
+    ])
+    // The log line reaches a public Actions log: no URL, no response body.
+    for (const message of messages) {
+      expect(message).not.toMatch(/https?:|api\.github|Not Found/)
+    }
+  })
+
+  it('stores no URL, github.com address or other response field', async () => {
+    embedChunksMock.mockClear()
+    stubGithub({
+      'sample-bare': {
+        description: 'See https://github.com/brandonperfetti/sample-bare',
+        topics: ['fine', 'github.com', 'Not A Topic', 'https://x.test'],
+        homepage: 'https://github.com/brandonperfetti/sample-bare',
+        html_url: 'https://github.com/brandonperfetti/sample-bare',
+        readme: 'SECRET README TEXT',
+        full_name: 'brandonperfetti/sample-bare',
+      },
+    })
+
+    await syncPrivateRepoSummaries({
+      db: createFakeDb(),
+      summaries: [bare],
+      metadataSource: source,
+    })
+
+    const [content] = embeddedContents()
+    expect(content).not.toMatch(/github\.com|https?:|SECRET|brandonperfetti/i)
+    expect(content).not.toContain('Description:')
+    expect(content).toContain('Topics: fine')
+  })
+
+  it('revokes a removed entry before any GitHub read, even when every read fails', async () => {
+    embedChunksMock.mockClear()
+    const order: string[] = []
+    stubGithub({ 'sample-bare': 500 }, order)
+    const removedId = privateRepoSummaryDocId('sample-removed')
+    const db = createFakeDb([
+      { doc_id: removedId, title: 'sample-removed (private repository)' },
+    ])
+    const execute = db.execute
+    db.execute = async (query: unknown) => {
+      const result = await execute(query)
+      const last = db.statements[db.statements.length - 1]
+      if (last.includes('DELETE')) order.push('delete')
+      return result
+    }
+    // 500 is retried with back-off; a fake clock keeps the test fast.
+    vi.useFakeTimers()
+    try {
+      const pass = syncPrivateRepoSummaries({
+        db,
+        summaries: [bare],
+        metadataSource: source,
+      })
+      await vi.runAllTimersAsync()
+      const totals = await pass
+      expect(totals).toMatchObject({ deleted: 1, metadataFallbacks: 1 })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(db.deletedParams.flat()).toContain(removedId)
+    expect(order[0]).toBe('delete')
+    expect(order.some((step) => step.startsWith('fetch '))).toBe(true)
+  })
+
+  it('reads metadata on a dry run but writes nothing', async () => {
+    embedChunksMock.mockClear()
+    const { fetchMock } = stubGithub({
+      'sample-bare': { description: 'From GitHub.', topics: [] },
+    })
+    const db = createFakeDb()
+
+    const totals = await syncPrivateRepoSummaries({
+      db,
+      summaries: [bare],
+      metadataSource: source,
+      dryRun: true,
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(totals).toMatchObject({ written: 1, metadataFetched: 1 })
+    expect(embedChunksMock).not.toHaveBeenCalled()
+    expect(
+      db.statements.some((text) => /INSERT|UPDATE|DELETE/.test(text)),
+    ).toBe(false)
+  })
+})
+
+describe('resolvePrivateMetadataSource', () => {
+  it('is null without the token, so the pass reads nothing', () => {
+    expect(resolvePrivateMetadataSource({})).toBeNull()
+    expect(
+      resolvePrivateMetadataSource({ [PRIVATE_METADATA_TOKEN_ENV]: '  ' }),
+    ).toBeNull()
+  })
+
+  it('never takes the public sync’s token', () => {
+    expect(
+      resolvePrivateMetadataSource({
+        GITHUB_TOKEN: 'public',
+        CORVUS_GITHUB_SYNC_TOKEN: 'public-pat',
+      }),
+    ).toBeNull()
+    expect(
+      resolvePrivateMetadataSource({ [PRIVATE_METADATA_TOKEN_ENV]: 'private' })
+        ?.token,
+    ).toBe('private')
+  })
+})
+
+describe('mergePrivateRepoMetadata', () => {
+  it('keeps the owner’s name, blurb and publicUrl and carries nothing else', () => {
+    const merged = mergePrivateRepoMetadata(
+      {
+        name: 'sample',
+        blurb: 'Owner blurb.',
+        publicUrl: '/articles/sample',
+        readme: 'never',
+      } as PrivateRepoSummary & { readme: string },
+      { description: 'GitHub line.', topics: ['t'] },
+    )
+    expect(merged).toEqual({
+      name: 'sample',
+      description: 'GitHub line.',
+      topics: ['t'],
+      blurb: 'Owner blurb.',
+      publicUrl: '/articles/sample',
+    })
   })
 })
