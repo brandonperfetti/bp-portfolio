@@ -13,6 +13,8 @@
  * the named rows keep their positions and their searches keep their results.
  */
 
+import type { TechStack, Use } from '../../src/payload-types'
+
 /** A published post the seed upserts by slug. */
 export type E2ePost = {
   slug: string
@@ -68,8 +70,7 @@ export const E2E_POSTS: E2ePost[] = [...NAMED_POSTS, ...FILLER_POSTS]
 /** A `tech-stack` row; `category` is the collection's lowercase select value. */
 export type E2eTech = {
   name: string
-  category:
-    'frontend' | 'framework' | 'backend' | 'testing' | 'data' | 'tooling' | 'ai'
+  category: TechStack['category']
   sortOrder: number
 }
 
@@ -77,20 +78,22 @@ export type E2eTech = {
  * The `/tech` rows `tech-viz.spec.ts` reads: its "Frontend"/"Testing"/… filter
  * chips and the TypeScript, Playwright and Vitest cards.
  */
-export const NAMED_TECH_STACK: E2eTech[] = [
-  { name: 'TypeScript', category: 'tooling' as const },
-  { name: 'Vitest', category: 'testing' as const },
-  { name: 'Playwright', category: 'testing' as const },
-  { name: 'React', category: 'frontend' as const },
-  { name: 'Next.js', category: 'framework' as const },
-  { name: 'Supabase', category: 'data' as const },
-  { name: 'Tailwind CSS', category: 'frontend' as const },
-].map((tech, index) => ({ ...tech, sortOrder: index }))
+export const NAMED_TECH_STACK: E2eTech[] = (
+  [
+    { name: 'TypeScript', category: 'tooling' },
+    { name: 'Vitest', category: 'testing' },
+    { name: 'Playwright', category: 'testing' },
+    { name: 'React', category: 'frontend' },
+    { name: 'Next.js', category: 'framework' },
+    { name: 'Supabase', category: 'data' },
+    { name: 'Tailwind CSS', category: 'frontend' },
+  ] satisfies Omit<E2eTech, 'sortOrder'>[]
+).map((tech, index) => ({ ...tech, sortOrder: index }))
 
 /** Filler tech rows: 53, so `/tech` holds 60 (48 on page 1, 12 on page 2). */
 export const FILLER_TECH_STACK: E2eTech[] = fill(53, (n) => ({
   name: `Pagination filler tool ${pad(n)}`,
-  category: 'tooling' as const,
+  category: 'tooling',
   sortOrder: 100 + n,
 }))
 
@@ -103,13 +106,7 @@ export const E2E_TECH_STACK: E2eTech[] = [
 /** A `uses` row; `category` is the collection's lowercase select value. */
 export type E2eUse = {
   title: string
-  category:
-    | 'workstation'
-    | 'development'
-    | 'design'
-    | 'podcasts'
-    | 'productivity'
-    | 'ai'
+  category: Use['category']
   sortOrder: number
 }
 
@@ -117,13 +114,15 @@ export type E2eUse = {
  * The `/uses` rows; `usesRepo` groups them into sections titled with the
  * display labels ("Workstation", "Development tools", …) `tech-viz` reads.
  */
-export const NAMED_USES: E2eUse[] = [
-  { title: 'Framework Laptop 16', category: 'workstation' as const },
-  { title: 'Herman Miller Aeron', category: 'workstation' as const },
-  { title: 'VS Code', category: 'development' as const },
-  { title: 'Warp Terminal', category: 'development' as const },
-  { title: 'Figma', category: 'design' as const },
-].map((use, index) => ({ ...use, sortOrder: index }))
+export const NAMED_USES: E2eUse[] = (
+  [
+    { title: 'Framework Laptop 16', category: 'workstation' },
+    { title: 'Herman Miller Aeron', category: 'workstation' },
+    { title: 'VS Code', category: 'development' },
+    { title: 'Warp Terminal', category: 'development' },
+    { title: 'Figma', category: 'design' },
+  ] satisfies Omit<E2eUse, 'sortOrder'>[]
+).map((use, index) => ({ ...use, sortOrder: index }))
 
 /**
  * Filler uses rows: 55, so `/uses` holds 60 (48 on page 1, 12 on page 2), all
@@ -131,7 +130,7 @@ export const NAMED_USES: E2eUse[] = [
  */
 export const FILLER_USES: E2eUse[] = fill(55, (n) => ({
   title: `Pagination filler use ${pad(n)}`,
-  category: 'productivity' as const,
+  category: 'productivity',
   sortOrder: 100 + n,
 }))
 
@@ -147,10 +146,11 @@ export type E2eProject = {
 }
 
 /**
- * Projects: 30, so `/projects` holds 24 on page 1 and 6 on page 2. No spec
- * reads a project by name, so every row is filler.
+ * Projects: 48, so `/projects` holds two full pages of 24, giving the anchor
+ * spec's page step a full page to land on. No spec reads a project by name, so
+ * every row is filler.
  */
-export const E2E_PROJECTS: E2eProject[] = fill(30, (n) => ({
+export const E2E_PROJECTS: E2eProject[] = fill(48, (n) => ({
   slug: `e2e-pagination-project-${pad(n)}`,
   title: `Pagination filler project ${pad(n)}`,
   description: `Filler project ${pad(n)} the e2e seed writes so the grid runs past one page.`,

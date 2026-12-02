@@ -72,16 +72,18 @@ describe('e2e seed content', () => {
   // Substring searches other specs make, which must keep matching only the
   // named rows they target (`article-discovery`, `command-palette-discovery`,
   // `tech-viz`).
-  it.each(['server components', 'no matching reader article'])(
-    'no filler post matches the query "%s"',
-    (query) => {
-      for (const post of E2E_POSTS.filter((p) => !NAMED_POSTS.includes(p))) {
-        expect(`${post.title} ${post.excerpt}`.toLowerCase()).not.toContain(
-          query,
-        )
-      }
-    },
-  )
+  // The palette ranks by word, not by phrase, so the words of its query are
+  // checked one by one too.
+  it.each([
+    'server components',
+    'server',
+    'components',
+    'no matching reader article',
+  ])('no filler post matches the query "%s"', (query) => {
+    for (const post of E2E_POSTS.filter((p) => !NAMED_POSTS.includes(p))) {
+      expect(`${post.title} ${post.excerpt}`.toLowerCase()).not.toContain(query)
+    }
+  })
 
   it.each(['typescript', 'playwright', 'vitest'])(
     'no filler tech row matches the query "%s"',
