@@ -1939,6 +1939,17 @@ describe('a Markdown-escaped citation reads as the path it renders (#236)', () =
     expect(await score(scorer, '[Acme](/work/acme-corp)')).toBe(0)
   })
 
+  it('keeps the backslash inside code, where CommonMark keeps it', async () => {
+    // A code span or fence renders `/work/wr\\-studios` with its backslash,
+    // so it is not the role's path and earns nothing.
+    expect(await score(scorer, '`/work/wr\\-studios`')).toBe(0)
+    expect(await score(scorer, '```\n/work/wr\\-studios\n```')).toBe(0)
+    // Outside the code, the same answer's link still counts.
+    expect(
+      await score(scorer, '`/work/wr\\-studios` or [W+R](/work/wr\\-studios)'),
+    ).toBe(1)
+  })
+
   it('does not count an escaped invention as a real path either', async () => {
     const never = createNeverFabricatesSiteUrl(['/work/brytecore'])
     expect(await score(never, '[Brytecore](\\/work\\/brytecore)')).toBe(1)
