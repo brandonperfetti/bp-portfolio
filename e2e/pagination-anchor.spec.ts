@@ -12,9 +12,10 @@ import { interactUntil } from './support/hydration'
  * The flag stays; this spec asserts the behavior that was missing beside it.
  *
  * @remarks Content-dependent, like every other pagination spec here: the
- * control only exists above the surface's page-size threshold and the e2e seed
- * (`scripts/seed-e2e.ts`) plants far fewer rows than that, so each case skips
- * itself when this environment renders a single page. Interactions go through
+ * control only exists above the surface's page-size threshold, so each case
+ * skips itself when this environment renders a single page. The e2e seed
+ * (`scripts/seed-e2e.ts`) writes past every surface's page size so all five
+ * run in CI (#446); its unit test keeps it there. Interactions go through
  * `interactUntil` because the explorers' handlers attach post-hydration under
  * cacheComponents/PPR (#114 mechanism A).
  *

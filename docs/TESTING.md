@@ -15,6 +15,18 @@
   catch-all, or a 500 becomes a green skip. Worked example: `hasStickyRail` in
   `e2e/ui-regression.spec.ts`. A skip whose condition is a settled owner
   decision rather than variable content is dead coverage: delete the spec.
+  **The e2e seed keeps every paginated list past one page (#446).**
+  `scripts/seed-e2e.ts` writes the rows in `scripts/lib/e2e-seed-content.ts`:
+  24 posts, 60 tech rows, 60 uses rows and 30 projects, against page sizes of
+  12, 48, 48 and 24 (`src/lib/listPageSizes.ts`). The eight pagination specs
+  (`articles-pagination.spec.ts`, `pagination-anchor.spec.ts`) skip when their
+  list fits on one page, so a seed below a page size turns all eight into skips
+  the run reports as green; before #446 every one skipped on every CI run.
+  `scripts/lib/e2e-seed-content.test.ts` fails the unit tier when a list drops
+  back to one page. The filler rows sort after the named rows the content specs
+  read (older dates, higher `sortOrder`) and avoid the strings those specs
+  search for, and the same test holds both. A change that raises a page size
+  raises its seed count in the same change.
 - **Storybook** — `pnpm build-storybook` is a CI gate (story breakage);
   a11y addon fails stories on serious violations. That gate is
   **compile-only**, though: it proves a story module builds, not that it
