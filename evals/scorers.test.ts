@@ -1907,3 +1907,41 @@ describe('the career block retrieves its facts and a /work source (#236)', () =>
     },
   )
 })
+
+describe('a Markdown-escaped citation reads as the path it renders (#236)', () => {
+  // CommonMark drops a backslash before ASCII punctuation, so these render
+  // as /work/wr-studios and /work/brytecore. The keyed run of 2026-12-02 got
+  // `[Brytecore work](\\/work\\/brytecore)` from the model, a correct
+  // citation the parser read as an invented `/brytecore`.
+  it.each([
+    ['[W+R Studios](/work/wr\\-studios)', '/work/wr-studios'],
+    ['[Brytecore work](\\/work\\/brytecore)', '/work/brytecore'],
+    ['See /work/wr\\-studios for more.', '/work/wr-studios'],
+  ])('%s cites %s', (output, path) => {
+    expect(citedPaths(output)).toEqual([path])
+  })
+
+  it('links the escaped form exactly as the plain one', () => {
+    expect(linkedCitedPaths('[W+R](/work/wr\\-studios)')).toEqual(
+      linkedCitedPaths('[W+R](/work/wr-studios)'),
+    )
+  })
+
+  const scorer = createCitesWorkHistory(['/work/wr-studios', '/work/brytecore'])
+
+  it('credits the escaped and the plain citation alike', async () => {
+    expect(await score(scorer, '[W+R Studios](/work/wr\\-studios)')).toBe(1)
+    expect(await score(scorer, '[Brytecore](\\/work\\/brytecore)')).toBe(1)
+  })
+
+  it('still rejects an invented role, escaped or not', async () => {
+    expect(await score(scorer, '[Acme](/work/acme\\-corp)')).toBe(0)
+    expect(await score(scorer, '[Acme](/work/acme-corp)')).toBe(0)
+  })
+
+  it('does not count an escaped invention as a real path either', async () => {
+    const never = createNeverFabricatesSiteUrl(['/work/brytecore'])
+    expect(await score(never, '[Brytecore](\\/work\\/brytecore)')).toBe(1)
+    expect(await score(never, '[Acme](\\/work\\/acme)')).toBe(0)
+  })
+})
