@@ -183,23 +183,34 @@ let db: CorvusEmbeddingsDb & {
   execute: (query: unknown) => Promise<unknown>
 }
 
-/** A `req` shaped like the one Payload hands an afterChange/afterDelete hook. */
-const hookReq = (extra: Record<string, unknown> = {}) =>
+/**
+ * A `req` shaped like the one Payload hands an afterChange/afterDelete hook.
+ *
+ * @param extra - Fields spread over the request.
+ * @param stored - The document `payload.findByID` returns: the afterChange
+ * hook chunks the stored document, not its `doc` argument (#468), and these
+ * synthetic documents exist only here, so the fake serves them as stored.
+ */
+const hookReq = (
+  extra: Record<string, unknown> = {},
+  stored: Record<string, unknown> | null = null,
+) =>
   ({
     payload: {
       db: { drizzle: db },
+      findByID: async () => stored,
       logger: { info: () => {}, error: () => {}, warn: () => {} },
     },
     context: {},
     ...extra,
   }) as never
 
-/** Run the real afterChange hook for a document. */
+/** Run the real afterChange hook for a document, served as the stored one. */
 async function runAfterChange(
   collection: 'posts' | 'work-history',
   doc: Record<string, unknown>,
   previousDoc?: Record<string, unknown>,
-  req = hookReq(),
+  req = hookReq({}, doc),
 ): Promise<void> {
   const hook = refreshCorvusEmbeddings(collection)
   await hook({ doc, previousDoc, req } as never)
