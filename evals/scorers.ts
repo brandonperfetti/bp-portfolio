@@ -112,19 +112,6 @@ function siteUrlPath(url: string): string | null {
 }
 
 /**
- * Pass one: paths that appeared as MARKDOWN LINK targets.
- *
- * @remarks The single implementation of the link pass, shared by
- * {@link citedPaths} (which goes on to two more passes) and
- * {@link linkedCitedPaths} (which stops here). Both spellings of a linked
- * citation — `/tech` and `https://brandonperfetti.com/tech` — fold to the same
- * path, and because there is one copy of this loop they cannot stop doing so
- * in one caller and not the other.
- *
- * @param output - The assistant's answer.
- * @returns Normalized paths in first-seen order; duplicates possible.
- */
-/**
  * An answer with CommonMark's backslash escapes removed, as a renderer reads it.
  *
  * @remarks CommonMark drops a backslash before any ASCII punctuation, so
@@ -142,6 +129,19 @@ function unescapeMarkdown(output: string): string {
   return output.replace(/\\([!-/:-@[-`{-~])/g, '$1')
 }
 
+/**
+ * Pass one: paths that appeared as MARKDOWN LINK targets.
+ *
+ * @remarks The single implementation of the link pass, shared by
+ * {@link citedPaths} (which goes on to two more passes) and
+ * {@link linkedCitedPaths} (which stops here). Both spellings of a linked
+ * citation — `/tech` and `https://brandonperfetti.com/tech` — fold to the same
+ * path, and because there is one copy of this loop they cannot stop doing so
+ * in one caller and not the other.
+ *
+ * @param output - The assistant's answer.
+ * @returns Normalized paths in first-seen order; duplicates possible.
+ */
 function markdownLinkPaths(output: string): string[] {
   const paths: string[] = []
   for (const match of output.matchAll(MARKDOWN_LINK_TARGET)) {
