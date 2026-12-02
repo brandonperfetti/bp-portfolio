@@ -5,6 +5,7 @@ import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import { drizzle } from '@payloadcms/db-postgres/drizzle/node-postgres'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { rememberReplacedReset } from '../src/collections/Users/hooks/keepEarlierResetLink'
 import { FAILED_COMMIT_ERROR } from '../src/lib/db/failedCommit'
 import {
   DB_CONNECTION_TIMEOUT_MS,
@@ -536,6 +537,105 @@ describe.skipIf(!connectionString)(
           // The failed attempt does not use up the interval.
           expect((await send(email)).status).toBe(200)
           expect(mail).toHaveBeenCalledTimes(2)
+        })
+      })
+
+      /** Let the next request past Payload's minimum email interval. */
+      const passInterval = (email: string) =>
+        db.pool.query(
+          'update users set reset_password_requested_at = null where email = $1',
+          [email],
+        )
+
+      /** Ask for a link that is sent, then a second whose email fails. */
+      const failRepeat = async (email: string) => {
+        vi.spyOn(payload.email, 'sendEmail')
+          .mockResolvedValueOnce(undefined)
+          .mockRejectedValueOnce(new Error('mail is down'))
+        expect((await send(email)).status).toBe(200)
+        const earlier = await row(email)
+        expect(earlier.resetPasswordToken).toBeTruthy()
+        await passInterval(email)
+        const most = await peak(async () => {
+          expect((await send(email)).status).toBe(500)
+        })
+        return { earlier, most }
+      }
+
+      it('keeps the earlier link when a repeat email fails (#505)', async () => {
+        await withUser(async (email) => {
+          const { earlier, most } = await failRepeat(email)
+          expect(most).toBe(1)
+          const after = await row(email)
+          expect(after.resetPasswordToken).toBe(earlier.resetPasswordToken)
+          expect(after.resetPasswordExpiration).toBe(
+            earlier.resetPasswordExpiration,
+          )
+          // The earlier link still sets a password that signs in.
+          const password = randomUUID()
+          await payload.resetPassword({
+            collection: 'users',
+            data: { password, token: earlier.resetPasswordToken! },
+            overrideAccess: true,
+          })
+          const { user } = await payload.login({
+            collection: 'users',
+            data: { email, password },
+          })
+          expect(user?.email).toBe(email)
+        })
+      })
+
+      it('CONTROL: without the restore the earlier link stops working', async () => {
+        const { hooks } = payload.collections.users.config
+        const original = hooks.beforeChange
+        hooks.beforeChange = original.filter(
+          (hook) => hook !== rememberReplacedReset,
+        )
+        try {
+          await withUser(async (email) => {
+            const { earlier } = await failRepeat(email)
+            expect((await row(email)).resetPasswordToken).not.toBe(
+              earlier.resetPasswordToken,
+            )
+          })
+        } finally {
+          hooks.beforeChange = original
+        }
+      })
+
+      it('replaces an earlier link that has expired', async () => {
+        await withUser(async (email) => {
+          vi.spyOn(payload.email, 'sendEmail')
+            .mockResolvedValueOnce(undefined)
+            .mockRejectedValueOnce(new Error('mail is down'))
+          expect((await send(email)).status).toBe(200)
+          const earlier = await row(email)
+          await db.pool.query(
+            `update users set reset_password_requested_at = null,
+               reset_password_expiration = now() - interval '1 minute'
+             where email = $1`,
+            [email],
+          )
+          expect((await send(email)).status).toBe(500)
+          expect((await row(email)).resetPasswordToken).not.toBe(
+            earlier.resetPasswordToken,
+          )
+        })
+      })
+
+      it('keeps the minimum interval after a repeat email fails', async () => {
+        await withUser(async (email) => {
+          await failRepeat(email)
+          const mail = vi
+            .spyOn(payload.email, 'sendEmail')
+            .mockResolvedValue(undefined)
+          mail.mockClear()
+          // The failed attempt does not use up the interval...
+          expect((await send(email)).status).toBe(200)
+          // ...and the email it then sends does.
+          expect((await send(email)).status).toBe(200)
+          expect(mail).toHaveBeenCalledTimes(1)
         })
       })
 
