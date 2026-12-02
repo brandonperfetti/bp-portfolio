@@ -34,12 +34,24 @@ describe('PRIVATE_REPO_SUMMARIES', () => {
   })
 
   it.each(PRIVATE_REPO_SUMMARIES.map((summary) => [summary.name, summary]))(
-    '%s is publishable and leaves its metadata to GitHub',
+    '%s is publishable',
     (_name, summary) => {
       expect(() => chunkPrivateRepoSummary(summary)).not.toThrow()
-      expect(summary.description).toBeUndefined()
-      expect(summary.topics).toBeUndefined()
-      expect(summary.publicUrl ?? null).toBeNull()
+    },
+  )
+
+  // Brandon's choice for the first three (2026-12-02): GitHub fills the frame
+  // (#470) and no site page covers them yet. A later entry may override either.
+  it.each(['alchemist-ui', 'claude-skills', 'build'])(
+    '%s leaves description and topics to GitHub and has no publicUrl',
+    (name) => {
+      const summary = PRIVATE_REPO_SUMMARIES.find(
+        (entry) => entry.name === name,
+      )
+      expect(summary).toBeDefined()
+      expect(summary?.description).toBeUndefined()
+      expect(summary?.topics).toBeUndefined()
+      expect(summary?.publicUrl ?? null).toBeNull()
     },
   )
 })
