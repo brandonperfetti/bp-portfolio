@@ -332,9 +332,13 @@ reaches the route and returns `{"ok":false,"error":"Unauthorized"}`.
 The Media guard rule and the ingest route's rails: `docs/SECURITY.md` § Media uploads.
 
 Server-side fetch → Media doc in Blob via the Local API (dimensions,
-sizes, and the whole image pipeline apply); the stored filename is the
+sizes, and the whole image pipeline apply); the file is named from the
 source URL's last two path segments joined with `-`, i.e.
-`<slug>-cover-mj-A.jpg`. Guard rails: https + `res.cloudinary.com`
+`<slug>-cover-mj-A.jpg`, and on Blob the store then appends a random
+suffix, so the stored filename is `<slug>-cover-mj-A-<random>.jpg` (#452,
+`src/lib/storage/mediaBlobStorage.ts`). Take the `url` and `filename` from
+the response, which reads the row back after the upload; never build them
+from the source name. Guard rails: https + `res.cloudinary.com`
 allowlist only; JPEG, PNG, WebP, AVIF or GIF only (the route itself
 rejects a non-`image/*` response and SVG with 415, and any other
 `image/*` — TIFF, say — passes that check but fails the Media
@@ -471,6 +475,17 @@ draft-only write needs no call: nothing public changed.
   media 175 exist in both) [measured 2026-09-17], and the two environments
   share one Blob store. Always name the environment alongside any id in
   a receipt, handoff, or ticket — a bare "media 175" is ambiguous.
+  _Since #452 (2026-12-02):_ every Blob upload, Duplicate and ingest gets a
+  random pathname suffix, so a new upload on one environment can no longer
+  overwrite an object the other uses; before, Payload checked only its own
+  environment's rows for a free `-N` name, and the adapter wrote with
+  overwrite on [source: `src/lib/storage/mediaBlobStorage.ts`; unmeasured
+  on the live store, which no test writes to]. Rows stored before then keep
+  their names and URLs. Still shared: **deleting** a row deletes its
+  object, so a row whose filename the other environment also uses (staging
+  media 176 and production media 175 both name `cover-ds-A.png`, or any row
+  in a database restored from the other environment) takes the other
+  environment's bytes with it. Separating the stores is deferred (#328).
   _Corrected 2026-11-22 (#415):_ the media sequences no longer coincide
   past 176. On 2026-09-26 staging media 177 became a cover rehearsal and
   production media 177 an unrelated image [measured, first-9 rollout

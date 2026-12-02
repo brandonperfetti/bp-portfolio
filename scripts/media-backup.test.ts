@@ -249,6 +249,20 @@ describe('keys and URLs', () => {
     )
   })
 
+  it('backs up a suffixed upload at its stored filename, which is its pathname (#452)', () => {
+    // Blob uploads get a random suffix since #452, and the adapter stores the
+    // suffixed name the store chose as the row's filename, so the backup's
+    // filename-is-the-pathname rule holds with no change here.
+    const filename = 'my-post-cover-gpt-B-Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op.jpg'
+    const [ref] = parseReferences(
+      jsonl({ column: 'filename', kind: 'filename', value: filename }),
+    )
+    expect(ref).toEqual({ pathname: filename })
+    expect(unsafePathname(filename)).toBeNull()
+    expect(publicUrl(ORIGIN, filename)).toBe(`${ORIGIN}/${filename}`)
+    expect(candidateKeys(filename, 'abc123')[0]).toBe(`objects/${filename}`)
+  })
+
   it('asks Blob for uncompressed bytes, so size and etag survive the CDN', () => {
     expect(PUBLIC_FETCH_HEADERS).toEqual({ 'accept-encoding': 'identity' })
   })

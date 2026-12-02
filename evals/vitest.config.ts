@@ -58,6 +58,10 @@ const repoRoot = path.resolve(
 export default defineConfig({
   test: {
     globalSetup: ['./migrations-current.ts'],
+    // The Vercel Blob storage adapter runs through Vitest's module graph so
+    // a test can mock the `@vercel/blob` it imports and never reach the
+    // shared store (`media-random-suffix-integration.test.ts`, #452).
+    server: { deps: { inline: [/@payloadcms\/storage-vercel-blob/] } },
   },
   resolve: {
     alias: {

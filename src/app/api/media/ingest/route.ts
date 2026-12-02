@@ -167,12 +167,39 @@ export async function POST(request: Request) {
     )
   }
 
+  // Answer with the row as stored, not the doc `create` returned. Blob
+  // uploads get a random suffix (#452, `src/lib/storage/mediaBlobStorage.ts`),
+  // which the adapter writes back to the row after the upload; the doc
+  // `create` returns has the new filename but still the url built from the
+  // pre-suffix name, which names no object.
+  let stored
+  try {
+    stored = await payload.findByID({
+      collection: 'media',
+      depth: 0,
+      id: media.id,
+    })
+  } catch (error) {
+    payload.logger.error(
+      { err: error, id: media.id },
+      'media ingest: read-back after create failed',
+    )
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'media created, but reading it back failed: look it up by id',
+        media: { id: media.id },
+      },
+      { status: 500 },
+    )
+  }
+
   return NextResponse.json({
     ok: true,
     media: {
-      id: media.id,
-      url: media.url,
-      filename: media.filename,
+      id: stored.id,
+      url: stored.url,
+      filename: stored.filename,
     },
   })
 }
