@@ -883,6 +883,8 @@ workflow's own automatic token runs it by default; set the PAT (fine-grained,
 Public Repositories read) only if a run reports 403/404 on repositories that are
 public. Whether the automatic token suffices is **unmeasured** — the lane that
 wrote this had no egress to api.github.com — and the first dispatch settles it.
+The run step also passes the OPTIONAL `CORVUS_GITHUB_PRIVATE_METADATA_TOKEN`
+(#470, § Private repositories), with no fallback to either token above.
 
 #### Never-leak
 
@@ -923,15 +925,37 @@ path: one `UPDATE`, zero provider calls.
 Corvus may speak at a top level about work in a private repository (what it
 is, what it is for, where it is headed) and never about its code or files. The
 rule is enforced at ingestion: **nothing is ever read from a private
-repository.** Every word a summary row holds is written by Brandon in
-`PRIVATE_REPO_SUMMARIES` (`src/lib/ai/privateRepoSummaries.ts`), so Corvus
-cannot leak what was never stored. No GitHub token is involved, and the public
-sync's token (public repositories only) is not widened.
+repository's files** (no README, contents, tree or issues). The name, blurb and
+`publicUrl` of a summary row are written by Brandon in `PRIVATE_REPO_SUMMARIES`
+(`src/lib/ai/privateRepoSummaries.ts`), so Corvus cannot leak what was never
+stored. The public sync's token (public repositories only) is not widened.
+
+**GitHub metadata (#470, 2026-12-02).** The `description` and `topics` may be
+left out of an entry. When `CORVUS_GITHUB_PRIVATE_METADATA_TOKEN` is set, the
+summary pass fills a field the owner left empty from the repository's metadata
+endpoint, `GET /repos/{owner}/{repo}`, and reads only those two fields from the
+response. A value the owner wrote always wins, and the blurb is always the
+owner's. The token is its own secret: a fine-grained personal access token with
+the read-only **Metadata** repository permission and no other, on the
+allowlisted repositories only, so even a leaked copy can read no file. It never
+falls back to `GITHUB_TOKEN` or `CORVUS_GITHUB_SYNC_TOKEN`, and they never fall
+back to it. Unset, the pass makes no GitHub request and uses the owner's fields
+as written. A fetched description that holds a URL or `github.com` address is
+dropped, and so is any topic that is not GitHub-shaped (lowercase letters,
+digits and hyphens). The reads run **after** the sweep, so a revocation never
+waits on GitHub, and each is caught on its own: a failed read logs
+`[corvus:private] metadata read failed for "<name>" (HTTP <status>); using the
+owner-written fields` and the pass moves to the next entry. The line names the
+status only, never the URL or response body, because Actions logs are public.
+`privateRepoSummariesSync.test.ts` stubs GitHub and fails if any other URL is
+requested. The owner comes from the public sync's resolution
+(`CORVUS_GITHUB_OWNER`, then `GITHUB_OWNER`, then `brandonperfetti`).
 
 **Adding a repository** is a pull request that adds one entry:
 
 - `name`: the bare repository name, no owner and no slash;
-- `description` and `topics`: the frame, in a line and a few words;
+- `description` and `topics`: the frame, in a line and a few words. Optional:
+  leave one out to take GitHub's (above), or write it to override GitHub's;
 - `blurb`: the story, in Brandon's words, written for the public;
 - `publicUrl` (optional): the blurb's public home on this site, as a path
   (`/articles/…`). Never a GitHub URL; the visitor cannot open one.
@@ -944,7 +968,8 @@ parsing, because a browser reads `/\github.com/…` as GitHub. The sync also
 refuses two entries whose names hash to the same `doc_id`. The list is
 **empty by default** and takes no wildcard. The row is built from those four fields one by one, so an object that
 also carries a README or code contributes none of it, and a test hands it
-exactly such an object.
+exactly such an object. The merge with GitHub's metadata is field by field
+too, so nothing else in GitHub's response reaches the row.
 
 **Storage.** One chunk per entry, in its own pseudo-collection
 `github-private-summary`, so the public sync's prune sweep (which deletes every
@@ -992,9 +1017,11 @@ code ("you cannot lose requests" counts); the prompt rule is the guard there, an
 tests pin both limits so they stay stated. **Ops:** once Brandon adds the
 first entry, the sync's runbook applies unchanged. Run it with `--dry-run`
 first, check that the `[corvus:private]` counts line names the writes and
-removals expected, then let the scheduled run (or a dispatch) apply it. The
-summary pass runs before the public GitHub pass and needs no GitHub token, so
-a removal still applies when the listing fails. Two runs at once are not
+removals expected (with the token set, `githubMetadata=` counts the entries
+read from GitHub and `githubMetadataFallbacks=` those that fell back), then
+let the scheduled run (or a dispatch) apply it. The summary pass runs before
+the public GitHub pass and needs neither GitHub token, so a removal still
+applies when the listing fails. Two runs at once are not
 serialized, so don't apply from a terminal while a scheduled run is in flight:
 a removal can be written back by the other run, and stays until the next run.
 
