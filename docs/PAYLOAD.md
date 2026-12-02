@@ -213,6 +213,13 @@ a statement runs.
 - `releaseRequestTransaction` covers one Users operation over REST and GraphQL,
   which then holds one connection at a time. Others can still hold one while
   waiting for another, and end with the timeout's error.
+- That operation is forgot-password, so its new token commits before the
+  email is sent, and a failed send no longer rolls it back.
+  `keepEarlierResetLink` (`src/collections/Users/hooks/`) then puts back an
+  account's earlier unexpired token and expiry, so a link already sent keeps
+  working (#505). It wraps that request's email send rather than holding a
+  transaction through it; the restore is one conditional write. With no
+  earlier link, the unsent token stays and the next request replaces it.
 - `runScheduledPublishes` (`src/lib/jobs/scheduledPublishes.ts`) holds one for
   its lock while the job uses others. Only one run holds it at a time, and
   Postgres ends the transaction if it sits idle for two minutes.
