@@ -518,6 +518,13 @@ stay there.
     message and stack, functions are dropped, and a container nested
     deeper is replaced with `[redacted]` [source:
     `src/lib/observability/sentryConfig.ts`, `redactEmailAddresses`].
+  - The server sends its `console.warn` and `console.error` lines to Sentry
+    Logs, so on the Clerk webhook's path (`src/app/api/clerk/webhook/route.ts`,
+    `src/lib/email/resendContactMirror.ts`) those lines carry no Clerk user
+    id, and the id is withheld from any error message they quote
+    (`boundedErrorMessage`'s `withheld`; #506). They keep the Resend contact
+    id, which names the contact to repair by hand; the `console.info` lines,
+    which are not sent, keep the Clerk id. The webhook tests pin it.
   - The browser applies the same request, breadcrumb and span redaction.
     It also redacts email addresses from event messages, exceptions (type,
     value, mechanism and each stack frame's strings), `extra` data,
