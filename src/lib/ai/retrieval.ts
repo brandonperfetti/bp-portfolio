@@ -266,9 +266,13 @@ export const CAREER_INTENT_BOOST = 0.08
  * the floor on their own, and those questions' career rows score far below
  * their right sources. "His experience with Next.js" is excluded, because
  * that is a `/tech` question.
+ *
+ * The pattern ends in a lookahead, not `\b`: JavaScript's `\b` counts only
+ * ASCII word characters, so "résumé" followed by a full stop or the end of
+ * the question never matched.
  */
 const CAREER_INTENT_PATTERN =
-  /\b(careers?|work history|employment|employers?|jobs?|r[eé]sum[eé]|roles?|positions?|companies|company|professional (?:background|experience|history)|work experience|(?:what|his|brandon'?s) experience(?! (?:with|in|using)\b)|worked (?:at|for)|works? (?:at|for)|currently work\w*|where (?:has|did|does) (?:he|brandon) (?:\w+ )?work(?:ed)?(?! (?:on|from|best)\b)|kind of (?:\w+ )?work|for work)\b/i
+  /\b(careers?|work history|employment|employers?|jobs?|r[eé]sum[eé]|roles?|positions?|companies|company|professional (?:background|experience|history)|work experience|(?:what|his|brandon'?s) experience(?! (?:with|in|using)\b)|worked (?:at|for)|works? (?:at|for)|currently work\w*|where (?:has|did|does) (?:he|brandon) (?:\w+ )?work(?:ed)?(?! (?:on|from|best)\b)|kind of (?:\w+ )?work|for work)(?![\wÀ-ɏ])/i
 
 /**
  * Is this question about Brandon's career?

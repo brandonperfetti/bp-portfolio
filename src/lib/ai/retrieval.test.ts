@@ -806,6 +806,9 @@ describe('the career-intent nudge (#236)', () => {
    * cited `/about` and the GitHub profile instead of `/work`.
    */
   const CAREER_QUESTIONS = [
+    "Show me Brandon's résumé.",
+    'Can I see his resume?',
+    'Brandon résumé',
     "Tell me about Brandon's work history and the companies he's worked at.",
     'What kind of engineering work has Brandon done recently?',
     "Where does Brandon currently work and what's his role?",
