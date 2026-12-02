@@ -258,9 +258,17 @@ export const CAREER_INTENT_BOOST = 0.08
  * A question about one named employer ("What did Brandon do at Brytecore?")
  * is not matched and does not need to be: the company name already puts that
  * role's row and Page first (#208).
+ *
+ * Known false positives, accepted: `jobs`, `roles`, `positions` and `company`
+ * also match "How does this site run background jobs?", "What ARIA roles does
+ * the site use?" or "Which company hosts this site?". A wrong match costs
+ * little, because the nudge only reorders career rows that already cleared
+ * the floor on their own, and those questions' career rows score far below
+ * their right sources. "His experience with Next.js" is excluded, because
+ * that is a `/tech` question.
  */
 const CAREER_INTENT_PATTERN =
-  /\b(careers?|work history|employment|employers?|jobs?|r[eé]sum[eé]|roles?|positions?|companies|company|professional (?:background|experience|history)|work experience|(?:what|his|brandon'?s) experience|worked (?:at|for)|works? (?:at|for)|currently work\w*|kind of (?:\w+ )?work|for work)\b/i
+  /\b(careers?|work history|employment|employers?|jobs?|r[eé]sum[eé]|roles?|positions?|companies|company|professional (?:background|experience|history)|work experience|(?:what|his|brandon'?s) experience(?! (?:with|in|using)\b)|worked (?:at|for)|works? (?:at|for)|currently work\w*|kind of (?:\w+ )?work|for work)\b/i
 
 /**
  * Is this question about Brandon's career?

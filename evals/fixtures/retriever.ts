@@ -352,17 +352,6 @@ export interface FixtureRetrieverOptions {
    * recorded score was measured against.
    */
   privateSummaries?: PrivateRepoSummary[]
-  /**
-   * Site documents to index ALONGSIDE the corpus, outside its allow-list
-   * (#236).
-   *
-   * @remarks Opt-in and empty by default, for the reason `repos` is. These are
-   * chunked by the real `chunkDocument` like the corpus, but they do not join
-   * `fixtureSourceUrls()`, so no existing scorer's allow-list moves. The
-   * career block passes the `/about` Page: a passage a career question can
-   * cite, so the block measures whether the answer cites `/work` instead.
-   */
-  extraDocs?: SiteFixtureDoc[]
 }
 
 /**
@@ -381,11 +370,9 @@ export function createFixtureRetriever(
     repos = [],
     summary = false,
     privateSummaries = [],
-    extraDocs = [],
   } = options
   const chunks = [
     ...fixtureChunks(docs),
-    ...fixtureChunks(extraDocs),
     ...repoFixtureChunks(repos),
     ...(summary ? summaryFixtureChunks(docs) : []),
     ...privateSummaries.map((entry) => chunkPrivateRepoSummary(entry)),
