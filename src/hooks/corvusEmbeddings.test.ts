@@ -48,15 +48,19 @@ const changeArgs = (
     query?: Record<string, unknown>
     drizzle?: unknown
     findOne?: (...args: unknown[]) => unknown
+    /** The stored document the hook reads back; defaults to `doc` itself. */
+    findByID?: (...args: unknown[]) => unknown
   } = {},
 ) => {
   const log = logger()
+  const doc = over.doc ?? { id: 7, _status: 'published', title: 'T' }
   const args = {
-    doc: over.doc ?? { id: 7, _status: 'published', title: 'T' },
+    doc,
     previousDoc: over.previousDoc ?? { id: 7, _status: 'published' },
     req: {
       payload: {
         logger: log,
+        findByID: over.findByID ?? vi.fn(async () => ({ ...doc })),
         db: {
           drizzle: 'drizzle' in over ? over.drizzle : { execute },
           ...(over.findOne ? { findOne: over.findOne } : {}),
@@ -826,5 +830,83 @@ describe('8. re-emits the daily-driver summary on tech-stack writes (#165)', () 
     await deleteCorvusEmbeddings('posts')(args)
 
     expect(refreshTechStackSummaryMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('9. refreshes from the stored document, not the projected one (#468)', () => {
+  const synced = { written: 1, deleted: 0, metadataUpdated: 0, skipped: false }
+
+  it.each(['pages', 'posts'] as const)(
+    'chunks the stored %s, and hands Payload back its own projected doc',
+    async (collection) => {
+      syncDocumentEmbeddingsMock.mockResolvedValue(synced)
+      const projected = { id: 7, title: 'Renamed' }
+      const stored = {
+        id: 7,
+        _status: 'published',
+        title: 'Renamed',
+        layout: [{ blockType: 'prose' }],
+      }
+      const findByID = vi.fn(async () => stored)
+      const { args } = changeArgs({ doc: projected, findByID })
+
+      const returned = await refreshCorvusEmbeddings(collection)(args)
+
+      expect(findByID).toHaveBeenCalledWith(
+        expect.objectContaining({ collection, id: 7, draft: false }),
+      )
+      expect(syncDocumentEmbeddingsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ collection, doc: stored }),
+      )
+      // A projected `_status` is absent, not a draft: no unpublish delete.
+      expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+      expect(returned).toBe(projected)
+    },
+  )
+
+  it('reads a draft-free collection without a draft argument', async () => {
+    syncDocumentEmbeddingsMock.mockResolvedValue(synced)
+    const findByID = vi.fn(async () => ({ id: 7, name: 'Thing' }))
+    const { args } = changeArgs({ doc: { id: 7 }, findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(findByID).toHaveBeenCalledWith(
+      expect.not.objectContaining({ draft: expect.anything() }),
+    )
+  })
+
+  it('leaves the rows and the save alone when the read fails', async () => {
+    const findByID = vi.fn(async () => {
+      throw new Error('db down')
+    })
+    const { args, log } = changeArgs({ doc: { id: 7 }, findByID })
+
+    await expect(refreshCorvusEmbeddings('pages')(args)).resolves.toEqual({
+      id: 7,
+    })
+
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('backfill-corvus-embeddings.ts'),
+    )
+  })
+
+  it('deletes the rows of a document that is no longer stored', async () => {
+    deleteDocumentEmbeddingsMock.mockResolvedValue(undefined)
+    const { args } = changeArgs({
+      doc: { id: 7 },
+      findByID: vi.fn(async () => null),
+    })
+
+    await refreshCorvusEmbeddings('pages')(args)
+
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'pages',
+      7,
+    )
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
   })
 })

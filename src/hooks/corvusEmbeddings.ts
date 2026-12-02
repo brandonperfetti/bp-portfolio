@@ -242,6 +242,10 @@ function drizzleOf(payload: unknown): CorvusEmbeddingsDb | null {
  *   established. See also the draft-status lookup in `isDraftOverPublished`.
  * - **A draft saved over a published document deletes nothing** (#208): the
  *   collection row is still published and still serving.
+ * - **The stored document is chunked, never the hook's `doc`** (#468): an
+ *   update's `select` projection reaches this hook, and a document chunked
+ *   without its body loses its rows while it is still published. See
+ *   `refreshStored`.
  *
  * - **On `tech-stack` only, the daily-driver summary is re-emitted** after the
  *   per-row sync and inside the same `try` (#165). A per-row hook cannot
@@ -431,10 +435,78 @@ export const refreshCorvusEmbeddings = (
     return doc
   }
 
+  /**
+   * Refreshes from the stored document, never from the hook's `doc` (#468).
+   *
+   * @remarks An update's `select` is applied in `afterRead`, before this hook
+   * runs, so `doc` holds only the fields the caller asked for. Chunked as it
+   * is, a Page without `layout` or a Post without `content` yields no chunks,
+   * and the store deletes the rows of a document that is still published. So
+   * every path reads the document back in full first; Pages and Posts read the
+   * published view (`draft: false`), the collection row a reader is served.
+   * A document that is gone is deleted from the index, as an afterDelete would.
+   *
+   * @param args - The hook's arguments, `req` already the one to refresh under.
+   * @param afterCommit - Whether the content transaction has committed.
+   * @param guardedDb - A flat collection's row-guarded handle, after a commit.
+   */
+  const refreshStored = async (
+    args: Parameters<CollectionAfterChangeHook>[0],
+    afterCommit: boolean,
+    guardedDb?: CorvusEmbeddingsDb,
+  ) => {
+    const { doc, req } = args
+    const id = Number(doc?.id)
+    const current = await req.payload.findByID({
+      collection,
+      id,
+      depth: 1,
+      overrideAccess: true,
+      disableErrors: true,
+      ...(collection === 'pages' || collection === 'posts'
+        ? { draft: false }
+        : {}),
+    })
+    if (!current) {
+      await deleteCorvusEmbeddings(collection)({
+        collection: args.collection,
+        context: req.context,
+        doc,
+        id,
+        req,
+      })
+      return
+    }
+    await refresh({ ...args, doc: current }, afterCommit, guardedDb)
+  }
+
+  /**
+   * The refresh of a write with no transaction to wait for.
+   *
+   * @remarks A failed read leaves the rows as they are and never fails the
+   * save, like every other refresh failure; the backfill repairs them. With
+   * no transaction there is none for the read to kill. The hook returns
+   * Payload's own `doc`, so the response keeps the caller's projection.
+   */
+  const refreshNow = async (args: Parameters<CollectionAfterChangeHook>[0]) => {
+    const { doc, req } = args
+    if (!Number.isFinite(Number(doc?.id))) return doc
+    try {
+      await refreshStored(args, false)
+    } catch (error) {
+      if (error instanceof DraftLookupError) throw error
+      req.payload.logger.error(
+        `[corvus] embedding refresh failed for ${collection}; leaving the ` +
+          `existing rows in place (payload run scripts/backfill-corvus-embeddings.ts repairs it): ${String(error)}`,
+      )
+    }
+    return doc
+  }
+
   return async (args) => {
     const { doc, req } = args
     if (req.context?.disableRevalidate || isAutosaveRequest(req)) return doc
-    if (!req.transactionID) return refresh(args)
+    if (!req.transactionID) return refreshNow(args)
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc
     if (
@@ -465,34 +537,10 @@ export const refreshCorvusEmbeddings = (
                 id,
               )
         if (guardedDb === null) return
-        const current = await req.payload.findByID({
-          collection,
-          id,
-          depth: 1,
-          overrideAccess: true,
-          disableErrors: true,
-          ...(collection === 'pages' || collection === 'posts'
-            ? { draft: false }
-            : {}),
-        })
-        if (!current) {
-          await deleteCorvusEmbeddings(collection)({
-            collection: args.collection,
-            context: committedReq.context,
-            doc,
-            id,
-            req: committedReq,
-          })
-          return
-        }
-        await refresh(
-          { ...args, doc: current, req: committedReq },
-          true,
-          guardedDb,
-        )
+        await refreshStored({ ...args, req: committedReq }, true, guardedDb)
       },
     )
-    return queued ? doc : refresh(args)
+    return queued ? doc : refreshNow(args)
   }
 }
 
