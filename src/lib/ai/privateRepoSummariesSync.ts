@@ -262,7 +262,9 @@ async function readIndexedSummaries(
  * waits on GitHub, and each is caught on its own: a failed read logs, keeps
  * that entry on its owner fields and moves to the next entry. A summary's
  * title and `doc_id` come from its name alone, so the metadata cannot change
- * which rows the sweep keeps.
+ * which rows the sweep keeps. `abortSignal` covers the pass after the sweep:
+ * an aborted run starts no further metadata read, store read or write, and
+ * the sweep has already run.
  *
  * A dry run reads the stored rows and counts each entry as the apply would
  * (written, skipped or metadata-updated), with no provider call and no
@@ -277,10 +279,12 @@ async function readIndexedSummaries(
  *
  * @param args - Database handle, the allowlist, `dryRun` to report
  * without writing, an optional `metadataSource` (no GitHub read without
- * one) and `log` for a metadata fallback.
+ * one), `log` for a metadata fallback, and `abortSignal` to stop the pass
+ * after the sweep (it also bounds each embed).
  * @returns What the pass did, or would have done on a dry run.
  * @throws `UnpublishableSummaryError` for an entry that fails validation, or
- * whatever the store or provider throws.
+ * whatever the store or provider throws, or the signal's `AbortError` once
+ * `abortSignal` has aborted.
  */
 export async function syncPrivateRepoSummaries(args: {
   db: CorvusEmbeddingsDb
@@ -383,6 +387,10 @@ export async function syncPrivateRepoSummaries(args: {
   // failure for one entry never reaches another (#470).
   const resolved: CorvusChunk[] = []
   for (const chunk of valid) {
+    // A cancelled run goes no further (PR #527 review). A metadata read
+    // already in flight ends on `fetchGithubJson`'s own timeout: the shared
+    // request layer takes no signal.
+    args.abortSignal?.throwIfAborted()
     const entry = entryFor.get(chunk)
     if (!metadataSource || !entry || ownerWroteBoth(entry)) {
       resolved.push(chunk)
@@ -418,6 +426,7 @@ export async function syncPrivateRepoSummaries(args: {
   // A dry run classifies every entry the way a real run would, from reads
   // alone, so its counts line names what the apply will write (#193 review).
   for (const chunk of resolved) {
+    args.abortSignal?.throwIfAborted()
     const stored = await readStoredChunks(db, collection, chunk.docId)
     if (isContentUnchanged([chunk], stored)) {
       if (!hasMetadataDrift([chunk], stored)) {

@@ -525,6 +525,28 @@ describe('syncPrivateRepoSummaries with GitHub metadata (#470)', () => {
     expect(order.some((step) => step.startsWith('fetch '))).toBe(true)
   })
 
+  it('starts no metadata read once the run is aborted, after the sweep', async () => {
+    embedChunksMock.mockClear()
+    const { fetchMock } = stubGithub({})
+    const removedId = privateRepoSummaryDocId('sample-removed')
+    const db = createFakeDb([
+      { doc_id: removedId, title: 'sample-removed (private repository)' },
+    ])
+    const controller = new AbortController()
+    controller.abort()
+
+    await expect(
+      syncPrivateRepoSummaries({
+        db,
+        summaries: [bare, other],
+        metadataSource: source,
+        abortSignal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(db.deletedParams.flat()).toContain(removedId)
+  })
+
   it('reads metadata on a dry run but writes nothing', async () => {
     embedChunksMock.mockClear()
     const { fetchMock } = stubGithub({
