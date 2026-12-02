@@ -878,7 +878,10 @@ roles and `/about`, the answer must name the employers and cite `/work`
 the work-history rows as production serves them now (with their role slugs
 and descriptions), plus `/about` and the profile repository. "What has Brandon
 done in his career?" is left out of that block, because no fixture passage
-shares a word with it, so it would measure a forced decline.
+shares a word with it, so it would measure a forced decline. The citation
+readers (`citedPaths`, `linkedCitedPaths`) now drop CommonMark backslash
+escapes first: the keyed run's model wrote `\/work\/brytecore`, which renders
+as `/work/brytecore` but was scored as an invented `/brytecore`.
 
 What it does to live answers is a signed-in production check after release,
 recorded on #236.

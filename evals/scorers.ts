@@ -124,6 +124,24 @@ function siteUrlPath(url: string): string | null {
  * @param output - The assistant's answer.
  * @returns Normalized paths in first-seen order; duplicates possible.
  */
+/**
+ * An answer with CommonMark's backslash escapes removed, as a renderer reads it.
+ *
+ * @remarks CommonMark drops a backslash before any ASCII punctuation, so
+ * `[W+R](/work/wr\-studios)` links `/work/wr-studios` and `\/work\/brytecore`
+ * is `/work/brytecore`. Read raw, the first became `/work/wr` and the second an
+ * invented `/brytecore`: the keyed run of 2026-12-02 (#236) scored a correct
+ * citation 0 that way. Both site-path readers, {@link citedPaths} and
+ * {@link linkedCitedPaths}, go through this first, so a path is judged by
+ * what the visitor sees.
+ *
+ * @param output - The assistant's answer.
+ * @returns The answer with each backslash-escaped punctuation mark reduced to the punctuation.
+ */
+function unescapeMarkdown(output: string): string {
+  return output.replace(/\\([!-/:-@[-`{-~])/g, '$1')
+}
+
 function markdownLinkPaths(output: string): string[] {
   const paths: string[] = []
   for (const match of output.matchAll(MARKDOWN_LINK_TARGET)) {
@@ -137,6 +155,7 @@ function markdownLinkPaths(output: string): string[] {
 }
 
 export function citedPaths(output: string): string[] {
+  output = unescapeMarkdown(output)
   // Seeded from the link pass, so link targets keep their first-seen position
   // exactly as they did when this loop was written out here.
   const found = new Set<string>(markdownLinkPaths(output))
@@ -273,7 +292,7 @@ export function createCitesKnownSourceUrl(
  * @returns Distinct site-relative paths that appeared as link targets.
  */
 export function linkedCitedPaths(output: string): string[] {
-  return [...new Set(markdownLinkPaths(output))]
+  return [...new Set(markdownLinkPaths(unescapeMarkdown(output)))]
 }
 
 /**
