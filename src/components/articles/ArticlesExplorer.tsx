@@ -25,17 +25,9 @@ import {
   getPageItems,
   parsePageParam,
 } from '@/components/ui/pagination'
+import { ARTICLES_PAGE_SIZE } from '@/lib/listPageSizes'
 
 const PRIMARY_FILTER_CHIPS_LIMIT = 12
-
-/**
- * Articles per page (#88, decided at build: 12).
- *
- * @remarks Three rows of the `lg:grid-cols-3` card grid. At the measured
- * 52-post corpus this is five pages; the set is still fetched whole and only
- * *rendered* a page at a time (option (b) — see `docs/SEO.md` and #121).
- */
-const ARTICLES_PAGE_SIZE = 12
 
 /**
  * Loading hints for the first cover in the grid, and only that one (#218).
