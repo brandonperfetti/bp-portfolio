@@ -826,6 +826,63 @@ eval tier, a site-facts case asks the work-history question, and the
 adjacent-context precondition now expects the 2008–2011 question to retrieve
 real roles at the floor (none covering those years) instead of nothing.
 
+### The career-intent nudge (#236, 2026-12-02)
+
+After #458 and #463 shipped, a production check on 2026-12-02 found that three
+of five career phrasings cited `/about` and the GitHub profile repository, not
+`/work`: "What kind of engineering work has Brandon done recently?", "What has
+Brandon done in his career?" and "What roles has Brandon held?". The last also
+named no employer. Brandon decided the same day that a broad career question
+must cite `/work` or a role Page; `/about` may appear alongside.
+
+The cause was ranking, not missing rows. Over production's public corpus with
+`text-embedding-3-small`, the profile README's chunks and `/about` scored
+0.01–0.05 above the best work-history row on those phrasings, so two of the
+windows held no career passage in the top five and the third held one, in
+fifth place `[measured 2026-12-02; the experiment is in the sansfaux agent store
+under evidence/2026-12-02-bp-236-career-intent/]`. (#208 had predicted `/about`
+in many career windows. The profile README was the larger competitor.)
+
+`applySimilarityFloor` (`src/lib/ai/retrieval.ts`) now takes the question.
+When `isCareerIntentQuestion` matches it, work-history rows and `/work` role
+Pages (`isCareerSource`) sort as if they scored `CAREER_INTENT_BOOST` (0.08)
+higher:
+
+- **The floor reads the raw score**, so the nudge orders grounding and never
+  turns a miss into grounding. The reported `score` stays the raw one.
+- **Any other question sorts exactly as before.** The pattern is built from
+  career words, not from "work", because "How does Brandon work?", "What work
+  has Brandon done with Next.js?" and "How does Brandon use AI in his
+  engineering work?" belong to other pages. A named employer ("What did Brandon
+  do at Brytecore?", #208) is not matched; its window is already the role's.
+- **No query, no index change, no chunk change.** It reorders the 4× over-fetch
+  Postgres already returns, so nothing re-embeds and no backfill is needed.
+- **Page context (#217) is untouched.** The nudge changes passage order only;
+  `buildGroundedSystem` and the host-page line are as they were.
+
+On the recorded windows, a `/work` passage ranks first on all five phrasings
+and on six more career phrasings, `/about` stays in the window on most, and
+the controls ("what does this site run on", "what tech does Brandon use",
+"has Brandon built anything with Next.js", "how does Brandon work") are
+unchanged. +0.05 already put a role in every career window; +0.08 put one
+first in each.
+
+**Where it is pinned.** `retrieval.test.ts` runs the nudge on the 20-row
+windows real embeddings produced for the five phrasings and the controls
+(`retrieval.careerWindows.test-data.ts`), and reproduces the failure without
+it. The eval tier cannot: its retriever scores shared words, so the profile
+README never out-ranks a role there. The site-facts block "a career question
+cites the work history" measures the other half: given a window holding the
+roles and `/about`, the answer must name the employers and cite `/work`
+(`cites-the-work-history`). It runs on its own corpus, `CAREER_FIXTURE_DOCS`:
+the work-history rows as production serves them now (with their role slugs
+and descriptions), plus `/about` and the profile repository. "What has Brandon
+done in his career?" is left out of that block, because no fixture passage
+shares a word with it, so it would measure a forced decline.
+
+What it does to live answers is a signed-in production check after release,
+recorded on #236.
+
 ### Public GitHub repos as a collection (#147)
 
 `collection: 'github-repos'` is the first non-CMS collection in the index: one
@@ -1442,7 +1499,9 @@ Two known gaps in that snapshot:
   cite its GitHub URL), a repository that does not exist (decline, invent no
   URL), and the site-stack/tech-I-use PAIR described above. Those four run
   against a retriever holding the site corpus AND the repo corpus, because a
-  disambiguation with one candidate in the window measures nothing.
+  disambiguation with one candidate in the window measures nothing. #236 adds
+  one more: a broad career question must cite `/work` or a role Page
+  (`cites-the-work-history`), over its own corpus (§ The career-intent nudge).
 - `evals/matrix.eval.ts` — opt-in, see below.
 
 Scorers are mostly deterministic and unit-tested at zero provider cost in
