@@ -547,6 +547,38 @@ describe('syncPrivateRepoSummaries with GitHub metadata (#470)', () => {
     expect(db.deletedParams.flat()).toContain(removedId)
   })
 
+  it('writes nothing when the run is aborted during a store read', async () => {
+    embedChunksMock.mockClear()
+    // The stored row matches the content but not the citation, so the pass
+    // would update metadata after reading it.
+    const drifted = { ...storedRowFor(entry), source_url: '/articles/old' }
+    const db = createFakeDb([], {
+      [privateRepoSummaryDocId(entry.name)]: [drifted],
+    })
+    const controller = new AbortController()
+    const execute = db.execute
+    db.execute = async (query: unknown) => {
+      const result = await execute(query)
+      const last = db.statements[db.statements.length - 1]
+      if (last.includes('SELECT') && last.includes('chunk_index')) {
+        controller.abort()
+      }
+      return result
+    }
+
+    await expect(
+      syncPrivateRepoSummaries({
+        db,
+        summaries: [entry],
+        abortSignal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(
+      db.statements.some((text) => /INSERT|UPDATE|DELETE/.test(text)),
+    ).toBe(false)
+    expect(embedChunksMock).not.toHaveBeenCalled()
+  })
+
   it('reads metadata on a dry run but writes nothing', async () => {
     embedChunksMock.mockClear()
     const { fetchMock } = stubGithub({

@@ -437,6 +437,8 @@ export async function syncPrivateRepoSummaries(args: {
         totals.metadataUpdated += 1
         continue
       }
+      // Re-checked after every await, right before a write (PR #527).
+      args.abortSignal?.throwIfAborted()
       await updateDocumentMetadata(
         db,
         collection,
@@ -456,6 +458,7 @@ export async function syncPrivateRepoSummaries(args: {
       abortSignal:
         args.abortSignal ?? AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
     })
+    args.abortSignal?.throwIfAborted()
     await upsertChunk(db, chunk, embedding, getEmbeddingModelId())
     await deleteTrailingChunks(db, collection, chunk.docId, 1)
     totals.written += 1
