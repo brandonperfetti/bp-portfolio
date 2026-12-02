@@ -20,15 +20,7 @@ import { LinkIcon } from '@/icons'
 import type { CmsEntityItem } from '@/lib/cms/types'
 import { getOptimizedImageUrl } from '@/lib/image-utils'
 import { getExternalLinkProps } from '@/lib/link-utils'
-
-/**
- * Entity cards per page (#88).
- *
- * @remarks Sized above the current projects corpus on purpose: the shared
- * `total > pageSize` threshold makes `/projects` an automatic no-op today
- * while inheriting the URL contract the moment the collection grows.
- */
-const ENTITY_GRID_PAGE_SIZE = 24
+import { ENTITY_GRID_PAGE_SIZE } from '@/lib/listPageSizes'
 
 /**
  * The results list's accessible name, derived from the pagination landmark's.
