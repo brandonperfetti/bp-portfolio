@@ -4,7 +4,7 @@ import { getPayload } from 'payload'
 import configPromise from '@payload-config'
 import { flattenBlockText } from '@/lib/content/flattenBlockText'
 import { CMS_TAGS } from '@/lib/cms/cache'
-import { isFuturePublicationDate } from '@/lib/date'
+import { isFuturePublicationDate, publishedByNowWhere } from '@/lib/date'
 import type {
   CmsArticleDetail,
   CmsArticleSummary,
@@ -207,7 +207,8 @@ const rollupLimit = (limit: number): number =>
  * @remarks Not itself a cache scope — the exported readers are, so each source
  * keeps its own cache key. Uses {@link PUBLISHED_POST_SUMMARY_SELECT}, the same
  * projection `getPublishedPostSummaries` uses, so a rollup entry can never grow
- * with article body size (#76 Phase 0).
+ * with article body size (#76 Phase 0). A post whose publish date is still
+ * ahead is left out, as it is on `/articles` (#511).
  */
 async function findRollupPosts(
   where: Record<string, unknown>,
@@ -224,7 +225,11 @@ async function findRollupPosts(
     pagination: false,
     select: PUBLISHED_POST_SUMMARY_SELECT,
     sort: ROLLUP_SORT_EXPRESSIONS[sort] ?? ROLLUP_SORT_EXPRESSIONS.newest,
-    where: { ...where, _status: { equals: 'published' } },
+    where: {
+      ...where,
+      _status: { equals: 'published' },
+      and: [publishedByNowWhere()],
+    },
   })
   return (docs as PublishedPostSummary[])
     .filter((post) => Boolean(post.slug))

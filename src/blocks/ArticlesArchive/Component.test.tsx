@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ArticlesArchiveBlock } from '@/payload-types'
 
-const getAllArticles = vi.fn()
+const getListedArticles = vi.fn()
 
 vi.mock('@/lib/articles', () => ({
-  getAllArticles: () => getAllArticles(),
+  getListedArticles: () => getListedArticles(),
 }))
 vi.mock('next/link', () => ({
   default: ({ children, href, ...rest }: any) => (
@@ -51,8 +51,8 @@ const block = (
  */
 describe('ArticlesArchiveComponent', () => {
   beforeEach(() => {
-    getAllArticles.mockReset()
-    getAllArticles.mockResolvedValue(
+    getListedArticles.mockReset()
+    getListedArticles.mockResolvedValue(
       Array.from({ length: 9 }, (_, index) => article(index + 1)),
     )
   })
@@ -127,13 +127,13 @@ describe('ArticlesArchiveComponent', () => {
   })
 
   it('renders nothing when there are no published articles', async () => {
-    getAllArticles.mockResolvedValue([])
+    getListedArticles.mockResolvedValue([])
     const { container } = render(await ArticlesArchiveComponent(block()))
     expect(container).toBeEmptyDOMElement()
   })
 
   it('de-duplicates articles that share a slug before limiting', async () => {
-    getAllArticles.mockResolvedValue([article(1), article(1), article(2)])
+    getListedArticles.mockResolvedValue([article(1), article(1), article(2)])
     render(await ArticlesArchiveComponent(block()))
     expect(screen.getAllByRole('article')).toHaveLength(2)
   })
@@ -157,7 +157,7 @@ describe('ArticlesArchiveComponent', () => {
  */
 describe('ArticlesArchiveComponent · placed articles (#153)', () => {
   it('passes a placed article’s path through to the card', async () => {
-    getAllArticles.mockResolvedValue([
+    getListedArticles.mockResolvedValue([
       {
         slug: 'brytecore',
         path: 'work/brytecore',
@@ -177,7 +177,7 @@ describe('ArticlesArchiveComponent · placed articles (#153)', () => {
   })
 
   it('links an unplaced article at /articles/<slug>', async () => {
-    getAllArticles.mockResolvedValue([
+    getListedArticles.mockResolvedValue([
       {
         slug: 'plain',
         title: 'Plain',

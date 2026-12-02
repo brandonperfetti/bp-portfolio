@@ -5,6 +5,7 @@ import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import { drizzle } from '@payloadcms/db-postgres/drizzle/node-postgres'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { FAILED_COMMIT_ERROR } from '../src/lib/db/failedCommit'
 import {
   DB_CONNECTION_TIMEOUT_MS,
   releaseOnFailedBegin,
@@ -398,8 +399,7 @@ describe.skipIf(!connectionString)(
           'select pg_backend_pid() as pid',
         )
         expect(held()).toBe(before + 1)
-        // Without the guard, losing it here is an uncaught exception. The
-        // line matters for a commit, which the adapter then reports as done.
+        // Without the guard, losing it here is an uncaught exception.
         const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
         try {
           await db.pool.query('select pg_terminate_backend($1)', [rows[0].pid])
@@ -411,7 +411,10 @@ describe.skipIf(!connectionString)(
         } finally {
           logged.mockRestore()
         }
-        await db[end](id)
+        const ended = db[end](id)
+        if (end === 'commitTransaction')
+          await expect(ended).rejects.toThrow(FAILED_COMMIT_ERROR)
+        else await ended
         expect(db.sessions[id]).toBeUndefined()
         await vi.waitFor(() => expect(held()).toBe(before))
         await expect(

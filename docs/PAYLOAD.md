@@ -201,6 +201,10 @@ a statement runs.
   exception. When the adapter connects with `PAYLOAD_MIGRATING=true`, as
   `payload migrate` does, `stopOnLostConnection` takes its place, so that a lost
   connection stops the migration.
+- `reportFailedCommits` (`src/lib/db/failedCommit.ts`) makes a save whose
+  `COMMIT` failed an error, HTTP 503, where the adapter alone reports it as
+  done (#504). The save may still have been stored, if the connection was lost
+  before the answer, so the message asks the writer to reload and look.
 - `afterConnect` installs it, and anything else that wraps the adapter: the
   guards in `src/access/guards.ts` too, in migrations as well.
   `payload migrate` never calls `onInit`.
@@ -213,7 +217,8 @@ a statement runs.
   its lock while the job uses others. Only one run holds it at a time, and
   Postgres ends the transaction if it sits idle for two minutes.
 
-`evals/pool-waits-integration.test.ts` pins these.
+`evals/pool-waits-integration.test.ts` and
+`evals/failed-commit-integration.test.ts` pin these.
 
 ## Slugs and paths
 
@@ -591,10 +596,12 @@ query-free write without `draft` is still an unpublish and still refused. The
 guard's docblock holds the contract and the intent module's docblock the
 fail-closed rules. `src/collections/Pages/hooks/servedPrefix.test.ts` and the
 #197 cases in `evals/pages-hierarchy-integration.test.ts` pin both directions.
-Two things are left as they were: the query-flag escape hatch skips the guard's
-new checks, and a real publish's cascade loads each child's latest version
-(#443). `evals/slug-redirect-integration.test.ts` proves the capture behaviour
-end to end and pins the autosave read count.
+One thing is left as it was: the query-flag escape hatch skips the guard's new
+checks. A published move's cascade starts each published descendant from its
+published row, and keeps a pending draft a draft (`setAsidePendingDraft`, #443);
+a move of published descendants without a transaction is refused.
+`evals/slug-redirect-integration.test.ts` proves the capture behaviour end to
+end and pins the autosave read count.
 
 **A revalidation failure never fails the write (#135, #156).** Payload runs
 `afterChange`/`afterDelete` collection hooks **inside the operation's

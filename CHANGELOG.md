@@ -12,6 +12,50 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.02
+
+Future-dated posts stay out of article lists, a save whose commit failed is
+reported as an error, and moving a published section keeps its pages' drafts
+as drafts.
+Release PR [#520](https://github.com/brandonperfetti/bp-portfolio/pull/520) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.02).
+
+**Visitors**
+
+- Articles Archive and Post Rollup blocks no longer list a post before its
+  publish date, as `/articles` already did. A post can take six hours or more
+  after its date to appear, until the cached list refreshes (#515).
+
+**CMS operators and MCP users**
+
+- A save that loses its database connection while it commits returns an error
+  (HTTP 503) asking you to reload and check, where it used to report success
+  for a save that may not exist. The connection can drop after the save was
+  stored, so look before saving again (#516).
+- Moving or renaming a published section keeps what its pages and placed posts
+  show. A page with unpublished edits stays published with its published
+  content, and its draft stays a draft, now with its new preview path. Before,
+  the move published the draft or took the page offline (#517).
+- If a page below is saved as a draft during the move, the move is refused
+  with a 409 and undone; save again. A bulk update that moves several sections
+  is undone when one fails. Check the pages afterwards: rarely, another page in
+  the same call is still saved (Known limits) (#517).
+
+**Developers**
+
+- The job runner and Local-API scripts also get the error for a failed commit
+  (#516).
+- A move of published descendants with `disableTransaction: true` is refused
+  before anything is written (#517).
+
+**Known limits.** A Pages autosave during a section move can be refused, or
+keep its draft's old preview path until the next save. In a failed bulk move,
+Payload still lists the pages it undid as saved, and rarely another page in the
+same call can be saved after the rollback. Moving a section twice with one
+request object leaves its pages behind (#518), and restoring a section to a
+version at another path fails while it has pages below it (#519); both are in
+earlier releases too.
+
 ## v2026.11.30
 
 Payload moves to 3.94.2, browser error reports redact more email addresses, and
