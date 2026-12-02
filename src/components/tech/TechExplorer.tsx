@@ -27,6 +27,7 @@ import {
   useFilterUrlSync,
   type FilterSearchParams,
 } from '@/lib/useFilterUrlSync'
+import { TECH_PAGE_SIZE } from '@/lib/listPageSizes'
 
 const CATEGORY_BY_NAME: Record<string, string> = {
   JavaScript: 'Language',
@@ -123,17 +124,6 @@ function buildFilterQueryString(
 
   return params.toString()
 }
-
-/**
- * Tech entries per page (#88).
- *
- * @remarks Sized above the current tech-stack corpus on purpose: the shared
- * `total > pageSize` threshold makes `/tech` an automatic no-op today (the
- * control renders nothing, the grid is unchanged) while inheriting the URL
- * contract the moment the collection outgrows a single screen. Sixteen rows of
- * the `lg:grid-cols-3` card grid.
- */
-const TECH_PAGE_SIZE = 48
 
 /**
  * Interactive tech-stack visualization (wow moment #3): debounced search,
