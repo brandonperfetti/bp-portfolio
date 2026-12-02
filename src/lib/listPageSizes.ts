@@ -22,10 +22,10 @@ export const ARTICLES_PAGE_SIZE = 12
  * Tech entries per page on `/tech` (#88).
  *
  * @remarks Sized above the current tech-stack corpus on purpose: the shared
- * `total > pageSize` threshold makes `/tech` an automatic no-op today (the
- * control renders nothing, the grid is unchanged) while inheriting the URL
- * contract the moment the collection outgrows a single screen. Sixteen rows of
- * the `lg:grid-cols-3` card grid.
+ * `total > pageSize` threshold makes `/tech` an automatic no-op on the
+ * production corpus today (the control renders nothing, the grid is unchanged)
+ * while inheriting the URL contract the moment the collection outgrows a single
+ * screen. Sixteen rows of the `lg:grid-cols-3` card grid.
  */
 export const TECH_PAGE_SIZE = 48
 
@@ -34,8 +34,9 @@ export const TECH_PAGE_SIZE = 48
  *
  * @remarks Sized above the current corpus (16 items measured when #88 was
  * filed) on purpose: the shared `total > pageSize` threshold makes `/uses` an
- * automatic no-op today — the control renders nothing and every section shows
- * in full — while inheriting the URL contract the moment the collection grows.
+ * automatic no-op on the production corpus today — the control renders nothing
+ * and every section shows in full — while inheriting the URL contract the
+ * moment the collection grows.
  */
 export const USES_PAGE_SIZE = 48
 
@@ -43,7 +44,8 @@ export const USES_PAGE_SIZE = 48
  * Entity cards per page on `/projects` (#88).
  *
  * @remarks Sized above the current projects corpus on purpose: the shared
- * `total > pageSize` threshold makes `/projects` an automatic no-op today
- * while inheriting the URL contract the moment the collection grows.
+ * `total > pageSize` threshold makes `/projects` an automatic no-op on the
+ * production corpus today while inheriting the URL contract the moment the
+ * collection grows.
  */
 export const ENTITY_GRID_PAGE_SIZE = 24

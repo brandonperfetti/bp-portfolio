@@ -163,10 +163,11 @@ async function assertPageStepReAnchors(
   // 64), and even the looser position the tolerance would accept — 696, which
   // is what `scrollNeededToAnchor` computes — is past the limit. The list
   // lands 362px down (169px in CI's viewport, same cause), and
-  // `window.scrollTo({ top: 728 })` by hand lands at 430 too. `/articles`,
-  // `/uses` and `/projects` carry enough rows onto page 2 that the scroll the
-  // tolerance needs stays inside that range, so it binds there exactly as it
-  // always did.
+  // `window.scrollTo({ top: 728 })` by hand lands at 430 too. Those figures
+  // were measured on the production corpus, before #446. Which clause binds
+  // depends on how many rows page 2 holds and on the viewport: the e2e seed
+  // puts 12 on page 2 of `/articles`, `/tech` and `/uses`, and a full 24 on
+  // `/projects` (`scripts/lib/e2e-seed-content.ts`).
   //
   // On a document that can still scroll, the second clause is false and the
   // tolerance binds exactly as it did before: an anchor that ran late, or

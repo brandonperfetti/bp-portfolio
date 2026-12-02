@@ -17,11 +17,13 @@
   decision rather than variable content is dead coverage: delete the spec.
   **The e2e seed keeps every paginated list past one page (#446).**
   `scripts/seed-e2e.ts` writes the rows in `scripts/lib/e2e-seed-content.ts`:
-  24 posts, 60 tech rows, 60 uses rows and 30 projects, against page sizes of
-  12, 48, 48 and 24 (`src/lib/listPageSizes.ts`). The eight pagination specs
-  (`articles-pagination.spec.ts`, `pagination-anchor.spec.ts`) skip when their
-  list fits on one page, so a seed below a page size turns all eight into skips
-  the run reports as green; before #446 every one skipped on every CI run.
+  24 posts, 60 tech rows, 60 uses rows and 48 projects, against page sizes of
+  12, 48, 48 and 24 (`src/lib/listPageSizes.ts`). Each of the eight pagination
+  specs (`articles-pagination.spec.ts`, `pagination-anchor.spec.ts`) skips when
+  its own list fits on one page: five walk `/articles`, and `/tech`, `/uses` and
+  `/projects` have one each. A seed below a page size turns that list's specs
+  into skips the run reports as green; before #446 all eight skipped on every
+  CI run.
   `scripts/lib/e2e-seed-content.test.ts` fails the unit tier when a list drops
   back to one page. The filler rows sort after the named rows the content specs
   read (older dates, higher `sortOrder`) and avoid the strings those specs
