@@ -387,6 +387,10 @@ export const cascadePagePaths: CollectionAfterChangeHook<Page> = async (
  * write's flags: a second move on the same `req` read `disablePathCascade` as
  * its own and moved nothing. An empty `req.context` makes Payload use the
  * write's `context` as it is.
+ *
+ * The context is swapped, not isolated, so two of these in flight at once on
+ * one `req` would each restore the other's: the cascade's writes stay one at a
+ * time.
  */
 const withOwnContext = async <T>(
   req: PayloadRequest,

@@ -43,8 +43,9 @@ import type {
  * intents, and would stop guarding script-driven unpublishes.
  *
  * **Per document, per operation in flight, and failing closed.** `req.context`
- * is shared by every operation on the request: nested ones (the cascade hooks
- * run nested updates on the same `req`), other collections' (a page script that
+ * is shared by every operation on the request: nested ones (the redirect
+ * writer's updates on the same `req`; a section move's child updates are the
+ * exception, each on a context and store of its own, #518), other collections' (a page script that
  * also unpublishes a post), and, for a caller that reuses a `req`, sequential
  * and overlapping ones. So an entry is keyed by collection and document id, so
  * a page's draft save never reads as a post's with the same id, counts the
