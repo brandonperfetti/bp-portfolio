@@ -21,7 +21,7 @@ function NavLink({
     <Link
       href={href}
       {...getExternalLinkProps(href)}
-      className="rounded-md px-1.5 py-0.5 transition hover:text-teal-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/80 dark:hover:text-teal-400 dark:focus-visible:ring-teal-400/80"
+      className="rounded-md px-1.5 py-0.5 transition hover:text-link-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/80 dark:focus-visible:ring-teal-400/80"
     >
       {children}
     </Link>
@@ -157,7 +157,7 @@ function FooterInner({ navigationItems, footerLinks = [] }: FooterProps) {
                 <a
                   key={item.href}
                   href={item.href}
-                  className="rounded-md px-1 py-0.5 transition hover:text-teal-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/80 dark:hover:text-teal-400 dark:focus-visible:ring-teal-400/80"
+                  className="rounded-md px-1 py-0.5 transition hover:text-link-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/80 dark:focus-visible:ring-teal-400/80"
                 >
                   {item.label}
                 </a>
