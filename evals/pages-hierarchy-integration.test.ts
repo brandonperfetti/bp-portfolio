@@ -1920,11 +1920,11 @@ describe.skipIf(!connectionString)(
           data: { slug: `${tag}-new`, slugLock: false },
           req,
         })
-        const save = (id: number) =>
+        const save = (id: number, title = 'edited') =>
           payload.update({
             collection: 'pages',
             id,
-            data: { title: 'edited' },
+            data: { title },
             draft: true,
             overrideAccess: true,
             req,
@@ -1932,12 +1932,220 @@ describe.skipIf(!connectionString)(
         expect((await save(other.id)).title).toBe('edited')
         // The moved child too: first its draft, then a save over that draft.
         await save(child.id)
-        expect((await save(child.id)).title).toBe('edited')
+        expect((await save(child.id, 'edited again')).title).toBe(
+          'edited again',
+        )
+        const draft = await payload.findByID({
+          collection: 'pages',
+          id: child.id,
+          draft: true,
+          overrideAccess: true,
+        })
+        expect(draft).toMatchObject({ _status: 'draft', title: 'edited again' })
       } finally {
         await payload.delete({
           collection: 'pages',
           where: { id: { in: ids } },
         })
+      }
+    }, 180_000)
+
+    /**
+     * A move's cascade leaves the caller's request as it found it (#518).
+     *
+     * @remarks Each nested update replaces `req.context` with a copy that
+     * carries the cascade's flags. Left there, the next move on the same `req`
+     * read `disablePathCascade` as its own and moved no descendant.
+     */
+    it('moves a section’s child on a second move made with the same request (#518)', async () => {
+      const tag = `${MARKER}-rq`
+      const created: (number | string)[] = []
+      try {
+        const first = await mkPage(`${tag}-a1`)
+        created.unshift(first.id)
+        const second = await mkPage(`${tag}-a2`)
+        created.unshift(second.id)
+        const section = await mkPage(tag)
+        created.unshift(section.id)
+        const child = await mkPage(`${tag}-child`, section.id)
+        created.unshift(child.id)
+
+        const { createLocalReq } = await import('payload')
+        const req = await createLocalReq({}, payload)
+        const moveUnder = async (parent: number) => {
+          await payload.update({
+            collection: 'pages',
+            id: section.id,
+            data: { parent },
+            overrideAccess: true,
+            req,
+          })
+          for (const flag of [
+            'disablePathCascade',
+            'disableRevalidate',
+            'disableSlugRedirect',
+          ]) {
+            expect(req.context).not.toHaveProperty(flag)
+          }
+          const moved = await payload.findByID({
+            collection: 'pages',
+            id: child.id,
+            overrideAccess: true,
+          })
+          return moved.path
+        }
+
+        expect(await moveUnder(first.id)).toBe(`${tag}-a1/${tag}/${tag}-child`)
+        expect(await moveUnder(second.id)).toBe(`${tag}-a2/${tag}/${tag}-child`)
+      } finally {
+        for (const id of created) {
+          await payload.delete({
+            collection: 'pages',
+            where: { id: { equals: id } },
+            overrideAccess: true,
+          })
+        }
+      }
+    }, 180_000)
+
+    /**
+     * Restoring a section to a version at another path moves its children
+     * back with it (#519).
+     *
+     * @remarks Payload's restore sets `isRestoringVersion` on `req.context`,
+     * which turns off the fallback to stored values for fields a write leaves
+     * out. The cascade's child updates send no fields, so with the flag
+     * inherited every required field of the child came through empty.
+     */
+    it('restores a section with a child to a version at another path (#519)', async () => {
+      const tag = `${MARKER}-rv`
+      const created: (number | string)[] = []
+      try {
+        const anchor = await mkPage(`${tag}-anchor`)
+        created.unshift(anchor.id)
+        const section = await mkPage(tag)
+        created.unshift(section.id)
+        const child = await mkPage(`${tag}-child`, section.id)
+        created.unshift(child.id)
+
+        const {
+          docs: [original],
+        } = await payload.findVersions({
+          collection: 'pages',
+          limit: 1,
+          overrideAccess: true,
+          sort: 'createdAt',
+          where: { parent: { equals: section.id } },
+        })
+        expect(original.version.path).toBe(tag)
+        await payload.update({
+          collection: 'pages',
+          id: section.id,
+          data: { parent: anchor.id },
+          overrideAccess: true,
+        })
+
+        const { createLocalReq } = await import('payload')
+        const req = await createLocalReq({}, payload)
+        await payload.restoreVersion({
+          collection: 'pages',
+          id: original.id,
+          overrideAccess: true,
+          req,
+        })
+        expect(req.context.isRestoringVersion).toBe(true)
+        expect(req.context).not.toHaveProperty('disablePathCascade')
+
+        const read = (id: number | string) =>
+          payload.findByID({ collection: 'pages', id, overrideAccess: true })
+        expect(await read(section.id)).toMatchObject({
+          _status: 'published',
+          path: tag,
+        })
+        expect(await read(child.id)).toMatchObject({
+          _status: 'published',
+          layout: [expect.objectContaining({ blockType: 'spacer' })],
+          path: `${tag}/${tag}-child`,
+          title: `${tag}-child`,
+        })
+      } finally {
+        for (const id of created) {
+          await payload.delete({
+            collection: 'pages',
+            where: { id: { equals: id } },
+            overrideAccess: true,
+          })
+        }
+      }
+    }, 180_000)
+
+    /** #519's controls: the restores that already worked still do. */
+    it('restores a section with no children to another path, and a section with a child to the same path (#519)', async () => {
+      const tag = `${MARKER}-rc`
+      const created: (number | string)[] = []
+      const firstVersionOf = async (id: number | string) => {
+        const { docs } = await payload.findVersions({
+          collection: 'pages',
+          limit: 1,
+          overrideAccess: true,
+          sort: 'createdAt',
+          where: { parent: { equals: id } },
+        })
+        return docs[0].id
+      }
+      const read = (id: number | string) =>
+        payload.findByID({ collection: 'pages', id, overrideAccess: true })
+      try {
+        const anchor = await mkPage(`${tag}-anchor`)
+        created.unshift(anchor.id)
+
+        // No children, another path.
+        const lone = await mkPage(`${tag}-lone`)
+        created.unshift(lone.id)
+        const loneOriginal = await firstVersionOf(lone.id)
+        await payload.update({
+          collection: 'pages',
+          id: lone.id,
+          data: { parent: anchor.id },
+          overrideAccess: true,
+        })
+        await payload.restoreVersion({
+          collection: 'pages',
+          id: loneOriginal,
+          overrideAccess: true,
+        })
+        expect((await read(lone.id)).path).toBe(`${tag}-lone`)
+
+        // A child, the same path: the child is not written.
+        const section = await mkPage(tag)
+        created.unshift(section.id)
+        const child = await mkPage(`${tag}-child`, section.id)
+        created.unshift(child.id)
+        const sectionOriginal = await firstVersionOf(section.id)
+        await payload.update({
+          collection: 'pages',
+          id: section.id,
+          data: { title: `${tag} retitled` },
+          overrideAccess: true,
+        })
+        const before = await read(child.id)
+        await payload.restoreVersion({
+          collection: 'pages',
+          id: sectionOriginal,
+          overrideAccess: true,
+        })
+        expect(await read(section.id)).toMatchObject({ path: tag, title: tag })
+        const after = await read(child.id)
+        expect(after.path).toBe(`${tag}/${tag}-child`)
+        expect(after.updatedAt).toBe(before.updatedAt)
+      } finally {
+        for (const id of created) {
+          await payload.delete({
+            collection: 'pages',
+            where: { id: { equals: id } },
+            overrideAccess: true,
+          })
+        }
       }
     }, 180_000)
 
@@ -1969,7 +2177,6 @@ describe.skipIf(!connectionString)(
       const update = payload.update.bind(payload)
       let locked!: (pid: number) => void
       let resume!: () => void
-      let cascading = false
       const holdsRow = new Promise<number>((resolve) => (locked = resolve))
       const resumed = new Promise<void>((resolve) => (resume = resolve))
       const barrier: (typeof hooks)[number] = async ({ data, req }) => {
@@ -1983,12 +2190,6 @@ describe.skipIf(!connectionString)(
       }
       // Straight after `lockPostUpdate`.
       hooks.splice(1, 0, barrier)
-      const spy = vi.spyOn(payload, 'update').mockImplementation(((
-        args: Parameters<typeof update>[0],
-      ) => {
-        if (args.context?.disablePathCascade) cascading = true
-        return update(args)
-      }) as typeof payload.update)
       let saving: Promise<unknown> = Promise.resolve()
       let moving: Promise<unknown> = Promise.resolve()
       try {
@@ -2005,14 +2206,15 @@ describe.skipIf(!connectionString)(
           overrideAccess: true,
           data: { slug: `${tag}-new`, slugLock: false },
         })
-        // Go on once the move waits for the row, or has passed it by.
+        // Go on only once the move waits on the autosave's lock: a move that
+        // never met the lock would prove nothing about the race.
         await vi.waitFor(
           async () => {
             const { rows } = await payload.db.drizzle.execute(
               `SELECT 1 FROM pg_stat_activity
                WHERE ${holder} = ANY (pg_blocking_pids(pid))`,
             )
-            expect(cascading || rows.length > 0).toBe(true)
+            expect(rows.length).toBeGreaterThan(0)
           },
           { timeout: 20_000, interval: 50 },
         )
@@ -2043,7 +2245,6 @@ describe.skipIf(!connectionString)(
       } finally {
         resume()
         await Promise.allSettled([saving, moving])
-        spy.mockRestore()
         hooks.splice(hooks.indexOf(barrier), 1)
         await payload.delete({ collection: 'posts', id: post.id })
         await payload.delete({ collection: 'pages', id: section.id })

@@ -548,6 +548,32 @@ describe('cascadePagePaths', () => {
     expect(updates).toHaveLength(0)
   })
 
+  /**
+   * #518, #519. Payload's `createLocalReq` sets `req.context` to the caller's
+   * bag spread with the call's own, and leaves it there. The mock does the
+   * same, so the case sees what a real nested update would.
+   */
+  it('runs each descendant update on its own context and gives the caller’s back (#518, #519)', async () => {
+    const { req, updates } = harness()
+    const callerContext = req.context
+    callerContext.isRestoringVersion = true
+    const inherited: Record<string, unknown>[] = []
+    const record = req.payload.update.getMockImplementation()!
+    req.payload.update.mockImplementation(async (args) => {
+      inherited.push(req.context)
+      req.context = { ...req.context, ...args.context }
+      return record(args)
+    })
+
+    await move(req)
+
+    expect(updates).toHaveLength(3)
+    expect(inherited).toEqual([{}, {}, {}])
+    expect(req.context).toBe(callerContext)
+    expect(req.context).not.toHaveProperty('disablePathCascade')
+    expect(req.context.isRestoringVersion).toBe(true)
+  })
+
   it('does nothing when the path did not move', async () => {
     const { req, updates } = harness()
     await move(req, {}, { id: 1, path: 'work', _status: 'published' })
