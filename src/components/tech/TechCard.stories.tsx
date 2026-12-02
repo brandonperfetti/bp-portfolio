@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { expect } from 'storybook/test'
 
 import { TechCard } from '@/components/tech/TechCard'
 import type { CmsEntityItem } from '@/lib/cms/types'
@@ -52,6 +53,16 @@ type Story = StoryObj<typeof meta>
 
 export const WithGithubSignal: Story = {
   args: { item: nextItem, signal: strongSignal },
+  play: async ({ canvasElement }) => {
+    const toggle = canvasElement.querySelector<HTMLElement>(
+      'button[aria-expanded]',
+    )
+    await expect(toggle).not.toBeNull()
+    // Zinc ink that hovers to the #231 link hover token (#464): one class,
+    // inverting on `.dark`, where a literal teal-500/600 was under 4.5:1.
+    await expect(toggle).toHaveClass('hover:text-link-accent-hover')
+    await expect(toggle!.className).not.toMatch(/hover:text-teal-\d/)
+  },
 }
 
 export const WithWeakSignal: Story = {
