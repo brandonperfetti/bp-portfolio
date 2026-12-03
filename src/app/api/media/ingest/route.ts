@@ -31,7 +31,8 @@ function filenameFromUrl(url: URL): string {
  * connector-driven content runs can attach hero images without a browser.
  *
  * @remarks Exists because the MCP connector cannot upload files —
- * `createMedia` requires multipart data and the admin "Paste URL" flow is a
+ * `createMedia` requires multipart data and the admin "Paste URL" flow (off
+ * since #533, `upload.pasteURL: false`) was a
  * client-side fetch. This route is the server-side equivalent: POST
  * `{ secret, url, alt }` → Media doc in Blob → `{ id, url, filename }`.
  * Auth reuses `CMS_REVALIDATE_SECRET` (same trust level as the revalidate
