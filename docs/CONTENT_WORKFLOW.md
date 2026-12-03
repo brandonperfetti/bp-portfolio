@@ -264,11 +264,13 @@ a Media create that carries `url`, `filename`, `mimeType`, `filesize`,
 `POST /api/media/ingest` [source: `refuseCreateWithoutUpload` in
 `src/collections/Media.ts`; live on an environment only once that
 environment has deployed it]. **Corrected 2026-12-02 (#533):** on payload
-3.94.2 a create through the MCP or REST that carries `filename` + `url`
-is refused before that hook, by Media's `upload.pasteURL: false`, with
-Payload's own 400 text, "Uploading files from URLs is disabled for this
-collection.", which does not name the ingest route; the hook's message
-still answers the other metadata fields. **Corrected 2026-09-27:** "fetches nothing"
+3.94.2 Payload strips `filename` and `url` from an MCP or REST create
+before that hook runs, so the hook answers only `mimeType`, `filesize`,
+`width` or `height` there. A create carrying `filename` + `url` and none of
+those passes the hook and is then refused, before any fetch, by Media's
+`upload.pasteURL: false`, with Payload's own 400 text, "Uploading files
+from URLs is disabled for this collection.", which does not name the ingest
+route. One that also carries those fields gets the hook's message first. **Corrected 2026-09-27:** "fetches nothing"
 and "no bytes behind it" above are not what the code does — do not rely
 on them. **Corrected again 2026-09-27 (same day):** the first correction
 said Payload fetches the `url` "and then stores nothing, because the Blob

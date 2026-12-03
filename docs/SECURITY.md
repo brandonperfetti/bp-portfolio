@@ -310,9 +310,14 @@ stay where they are:
   re-fetch at all `[inference]`; at 3.94.2 a crop re-fetches the stored row
   whether or not the body carries them `[source: generateFileData.js:65]`,
   unmeasured. **Unmeasured on Blob.** The app's three guards refuse with a
-  400 naming the ingest route; an access-enforced create carrying
-  `filename` + `url` is refused earlier by `pasteURL: false`, with Payload's
-  own 400 text, which does not name it [source: `src/collections/Media.ts` — `beforeOperation` hook
+  400 naming the ingest route. An access-enforced create carrying only
+  `filename` + `url` passes the create hook (Payload stripped both) and is
+  refused after it, inside `generateFileData` and before any fetch, by
+  `pasteURL: false`, with Payload's own 400 text, which does not name the
+  route; one that also carries `mimeType`, `filesize`, `width` or `height`
+  gets the hook's text first [source: payload 3.94.2
+  `collections/operations/create.js:75` (hook), `:135` (`generateFileData`),
+  `uploads/generateFileData.js:78-81` (refusal); `src/collections/Media.ts` — `beforeOperation` hook
   `refuseCreateWithoutUpload` at `:105-126` over the fields at `:25-32`;
   `upload.pasteURL: false` at `:577`;
   `beforeValidate` hook `refuseFilelessFileRewrite` at `:213-239` over the
