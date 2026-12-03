@@ -48,15 +48,19 @@ const changeArgs = (
     query?: Record<string, unknown>
     drizzle?: unknown
     findOne?: (...args: unknown[]) => unknown
+    /** The stored document the hook reads back; defaults to `doc` itself. */
+    findByID?: (...args: unknown[]) => unknown
   } = {},
 ) => {
   const log = logger()
+  const doc = over.doc ?? { id: 7, _status: 'published', title: 'T' }
   const args = {
-    doc: over.doc ?? { id: 7, _status: 'published', title: 'T' },
+    doc,
     previousDoc: over.previousDoc ?? { id: 7, _status: 'published' },
     req: {
       payload: {
         logger: log,
+        findByID: over.findByID ?? vi.fn(async () => ({ ...doc })),
         db: {
           drizzle: 'drizzle' in over ? over.drizzle : { execute },
           ...(over.findOne ? { findOne: over.findOne } : {}),
@@ -826,5 +830,165 @@ describe('8. re-emits the daily-driver summary on tech-stack writes (#165)', () 
     await deleteCorvusEmbeddings('posts')(args)
 
     expect(refreshTechStackSummaryMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('9. refreshes from the stored document, not the projected one (#468)', () => {
+  const synced = { written: 1, deleted: 0, metadataUpdated: 0, skipped: false }
+
+  it.each(['pages', 'posts'] as const)(
+    'chunks the stored %s, and hands Payload back its own projected doc',
+    async (collection) => {
+      syncDocumentEmbeddingsMock.mockResolvedValue(synced)
+      const projected = { id: 7, title: 'Renamed' }
+      const stored = {
+        id: 7,
+        _status: 'published',
+        title: 'Renamed',
+        layout: [{ blockType: 'prose' }],
+      }
+      const findByID = vi.fn(async () => stored)
+      const { args } = changeArgs({ doc: projected, findByID })
+
+      const returned = await refreshCorvusEmbeddings(collection)(args)
+
+      expect(findByID).toHaveBeenCalledWith(
+        expect.objectContaining({ collection, id: 7, draft: false }),
+      )
+      expect(syncDocumentEmbeddingsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ collection, doc: stored }),
+      )
+      // A projected `_status` is absent, not a draft: no unpublish delete.
+      expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+      expect(returned).toBe(projected)
+    },
+  )
+
+  it('reads a draft-free collection without a draft argument', async () => {
+    syncDocumentEmbeddingsMock.mockResolvedValue(synced)
+    const findByID = vi.fn(async () => ({ id: 7, name: 'Thing' }))
+    const { args } = changeArgs({ doc: { id: 7 }, findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(findByID).toHaveBeenCalledWith(
+      expect.not.objectContaining({ draft: expect.anything() }),
+    )
+  })
+
+  it('removes a Page’s rows when the read fails, and the save completes', async () => {
+    // Fail closed: the stored Page may be unpublished or embargoed now, and
+    // only the read could tell. The next save or the backfill restores rows.
+    deleteDocumentEmbeddingsMock.mockResolvedValue(undefined)
+    const findByID = vi.fn(async () => {
+      throw new Error('db down')
+    })
+    const { args, log } = changeArgs({ doc: { id: 7 }, findByID })
+
+    await expect(refreshCorvusEmbeddings('pages')(args)).resolves.toEqual({
+      id: 7,
+    })
+
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'pages',
+      7,
+    )
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('backfill-corvus-embeddings.ts'),
+    )
+  })
+
+  it('still completes the save when that delete fails too', async () => {
+    deleteDocumentEmbeddingsMock.mockRejectedValue(new Error('db down'))
+    const { args, log } = changeArgs({
+      doc: { id: 7 },
+      findByID: vi.fn(async () => {
+        throw new Error('db down')
+      }),
+    })
+
+    await expect(refreshCorvusEmbeddings('pages')(args)).resolves.toEqual({
+      id: 7,
+    })
+    expect(log.error).toHaveBeenCalledTimes(1)
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('nor remove its embeddings'),
+    )
+  })
+
+  it('keeps a Page’s rows when the provider fails after the read', async () => {
+    // Fail closed covers the read only: once the store has the stored
+    // document it applies restrictions before the provider call, so a
+    // provider outage leaves rows for the backfill, as before.
+    syncDocumentEmbeddingsMock.mockRejectedValue(new Error('provider down'))
+    const { args, log } = changeArgs({ doc: { id: 7, _status: 'published' } })
+
+    await refreshCorvusEmbeddings('pages')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('leaving the existing rows in place'),
+    )
+  })
+
+  it('leaves a draft-free collection’s rows when the read fails', async () => {
+    const findByID = vi.fn(async () => {
+      throw new Error('db down')
+    })
+    const { args, log } = changeArgs({ doc: { id: 7 }, findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('backfill-corvus-embeddings.ts'),
+    )
+  })
+
+  it('deletes the rows of a document that is no longer stored', async () => {
+    deleteDocumentEmbeddingsMock.mockResolvedValue(undefined)
+    const { args } = changeArgs({
+      doc: { id: 7 },
+      findByID: vi.fn(async () => null),
+    })
+
+    await refreshCorvusEmbeddings('pages')(args)
+
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'pages',
+      7,
+    )
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('9b. a draft saved over a published document, with no transaction (#468)', () => {
+  it('re-syncs the published row the read returns, and deletes nothing', async () => {
+    // The real read is `draft: false`, so it returns the collection row, which
+    // a draft save leaves published: the guard is not reached, and the store's
+    // hash skip makes the re-sync free.
+    syncDocumentEmbeddingsMock.mockResolvedValue({
+      written: 0,
+      deleted: 0,
+      metadataUpdated: 0,
+      skipped: true,
+    })
+    const published = { id: 7, _status: 'published', title: 'Live' }
+    const { args } = changeArgs({
+      doc: { id: 7, _status: 'draft', title: 'Draft' },
+      previousDoc: published,
+      findByID: vi.fn(async () => published),
+    })
+
+    await refreshCorvusEmbeddings('pages')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(syncDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ doc: published }),
+    )
   })
 })

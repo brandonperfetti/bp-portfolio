@@ -4,6 +4,7 @@ import { authenticated, isStaff } from '@/access/authenticated'
 import { releaseRequestTransaction } from '@/hooks/releaseRequestTransaction'
 import type { User } from '@/payload-types'
 
+import { rememberReplacedReset } from './hooks/keepEarlierResetLink'
 import {
   rememberResetAccount,
   rememberUpdatedAccount,
@@ -89,7 +90,7 @@ export const Users: CollectionConfig = {
     },
   ],
   hooks: {
-    beforeChange: [rememberUpdatedAccount],
+    beforeChange: [rememberUpdatedAccount, rememberReplacedReset],
     beforeOperation: [rememberResetAccount, releaseRequestTransaction],
   },
   timestamps: true,

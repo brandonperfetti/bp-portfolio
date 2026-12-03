@@ -208,6 +208,26 @@ function drizzleOf(payload: unknown): CorvusEmbeddingsDb | null {
 }
 
 /**
+ * Logs a failed refresh and lets the save complete, except a failed
+ * draft-status lookup, which fails the save (see `isDraftOverPublished`).
+ *
+ * @param payload - The Payload instance whose logger records the failure.
+ * @param error - What the refresh threw.
+ * @param collection - The collection being refreshed.
+ */
+function failOpen(
+  payload: Pick<PayloadRequest['payload'], 'logger'>,
+  error: unknown,
+  collection: CorvusCollectionSlug,
+): void {
+  if (error instanceof DraftLookupError) throw error
+  payload.logger.error(
+    `[corvus] embedding refresh failed for ${collection}; leaving the ` +
+      `existing rows in place (payload run scripts/backfill-corvus-embeddings.ts repairs it): ${String(error)}`,
+  )
+}
+
+/**
  * afterChange hook keeping one collection's Corvus embeddings fresh (#82).
  *
  * @remarks Refresh is hook-driven, not scheduled, which is what discharges
@@ -242,6 +262,10 @@ function drizzleOf(payload: unknown): CorvusEmbeddingsDb | null {
  *   established. See also the draft-status lookup in `isDraftOverPublished`.
  * - **A draft saved over a published document deletes nothing** (#208): the
  *   collection row is still published and still serving.
+ * - **The stored document is chunked, never the hook's `doc`** (#468): an
+ *   update's `select` projection reaches this hook, and a document chunked
+ *   without its body loses its rows while it is still published. See
+ *   `refreshStored`.
  *
  * - **On `tech-stack` only, the daily-driver summary is re-emitted** after the
  *   per-row sync and inside the same `try` (#165). A per-row hook cannot
@@ -416,14 +440,10 @@ export const refreshCorvusEmbeddings = (
         )
       }
     } catch (error) {
-      // The one exception to the rule below: see `isDraftOverPublished`.
-      if (error instanceof DraftLookupError) throw error
-      // NEVER throw: a provider outage or a database hiccup must not fail the
-      // content save. The stale row stays; the backfill script repairs it.
-      payload.logger.error(
-        `[corvus] embedding refresh failed for ${collection}; leaving the ` +
-          `existing rows in place (payload run scripts/backfill-corvus-embeddings.ts repairs it): ${String(error)}`,
-      )
+      // NEVER throw (but for a failed draft-status lookup): a provider outage
+      // or a database hiccup must not fail the content save. The stale row
+      // stays; the backfill script repairs it.
+      failOpen(payload, error, collection)
     } finally {
       deadline?.done()
     }
@@ -431,10 +451,103 @@ export const refreshCorvusEmbeddings = (
     return doc
   }
 
+  /**
+   * Refreshes from the stored document, never from the hook's `doc` (#468).
+   *
+   * @remarks An update's `select` is applied in `afterRead`, before this hook
+   * runs, so `doc` holds only the fields the caller asked for. Chunked as it
+   * is, a Page without `layout` or a Post without `content` yields no chunks,
+   * and the store deletes the rows of a document that is still published. So
+   * every path reads the document back in full first; Pages and Posts read the
+   * published view (`draft: false`), the collection row a reader is served.
+   * A document that is gone is deleted from the index, as an afterDelete would.
+   *
+   * @param args - The hook's arguments, `req` already the one to refresh under.
+   * @param id - The saved document's id, already checked to be a number.
+   * @param afterCommit - Whether the content transaction has committed.
+   * @param guardedDb - A flat collection's row-guarded handle, after a commit.
+   */
+  const refreshStored = async (
+    args: Parameters<CollectionAfterChangeHook>[0],
+    id: number,
+    afterCommit: boolean,
+    guardedDb?: CorvusEmbeddingsDb,
+  ) => {
+    const { doc, req } = args
+    const current = await req.payload.findByID({
+      collection,
+      id,
+      depth: 1,
+      overrideAccess: true,
+      disableErrors: true,
+      ...(collection === 'pages' || collection === 'posts'
+        ? { draft: false }
+        : {}),
+    })
+    if (!current) {
+      await deleteCorvusEmbeddings(collection)({
+        collection: args.collection,
+        context: req.context,
+        doc,
+        id,
+        req,
+      })
+      return
+    }
+    await refresh({ ...args, doc: current }, afterCommit, guardedDb)
+  }
+
+  /**
+   * The refresh of a write with no transaction to wait for.
+   *
+   * @remarks A failed read never fails the save. For Pages and Posts it fails
+   * closed: the save may have unpublished the document or dated it into the
+   * future, and only the read could show it, so the document's rows are
+   * removed rather than left publicly eligible (the transactional path makes
+   * those changes inside the transaction for the same reason). The next save
+   * or the backfill restores them. A draft-free collection has no such state
+   * and keeps its rows. With no transaction there is none for the read to
+   * kill. The hook returns Payload's own `doc`, so the response keeps the
+   * caller's projection.
+   */
+  const refreshNow = async (args: Parameters<CollectionAfterChangeHook>[0]) => {
+    const { doc, req } = args
+    const id = Number(doc?.id)
+    if (!Number.isFinite(id)) return doc
+    try {
+      await refreshStored(args, id, false)
+    } catch (error) {
+      if (
+        !(error instanceof DraftLookupError) &&
+        (collection === 'pages' || collection === 'posts')
+      ) {
+        const db = drizzleOf(req.payload)
+        if (!db) return doc
+        try {
+          await deleteDocumentEmbeddings(db, collection, id)
+          req.payload.logger.error(
+            `[corvus] could not read ${collection}#${id} after its save; its ` +
+              `embeddings were removed (payload run scripts/backfill-corvus-embeddings.ts restores them): ${String(error)}`,
+          )
+        } catch (deleteError) {
+          req.payload.logger.error(
+            `[corvus] could not read ${collection}#${id} after its save, nor ` +
+              `remove its embeddings; rows that may now be withdrawn remain ` +
+              `(payload run scripts/backfill-corvus-embeddings.ts -- --drop-orphans repairs them): ` +
+              `read: ${String(error)}; delete: ${String(deleteError)}`,
+          )
+        }
+        return doc
+      }
+      failOpen(req.payload, error, collection)
+    }
+    return doc
+  }
+
   return async (args) => {
     const { doc, req } = args
     if (req.context?.disableRevalidate || isAutosaveRequest(req)) return doc
-    if (!req.transactionID) return refresh(args)
+    if (!req.transactionID) return refreshNow(args)
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc
     if (
@@ -465,34 +578,10 @@ export const refreshCorvusEmbeddings = (
                 id,
               )
         if (guardedDb === null) return
-        const current = await req.payload.findByID({
-          collection,
-          id,
-          depth: 1,
-          overrideAccess: true,
-          disableErrors: true,
-          ...(collection === 'pages' || collection === 'posts'
-            ? { draft: false }
-            : {}),
-        })
-        if (!current) {
-          await deleteCorvusEmbeddings(collection)({
-            collection: args.collection,
-            context: committedReq.context,
-            doc,
-            id,
-            req: committedReq,
-          })
-          return
-        }
-        await refresh(
-          { ...args, doc: current, req: committedReq },
-          true,
-          guardedDb,
-        )
+        await refreshStored({ ...args, req: committedReq }, id, true, guardedDb)
       },
     )
-    return queued ? doc : refresh(args)
+    return queued ? doc : refreshNow(args)
   }
 }
 

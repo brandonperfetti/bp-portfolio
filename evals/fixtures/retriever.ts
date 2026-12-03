@@ -380,7 +380,9 @@ export function createFixtureRetriever(
 
   return (query: string): CorvusSnippet[] => {
     // Shaped as raw rows, then reduced by the production floor+top-k logic —
-    // the same function the real retriever calls on rows out of Postgres.
+    // the same function the real retriever calls on rows out of Postgres,
+    // given the question so the career-intent nudge (#236) orders this
+    // window exactly as it orders production's.
     const rows = chunks.map((chunk) => ({
       collection: chunk.collection,
       title: chunk.title,
@@ -388,6 +390,6 @@ export function createFixtureRetriever(
       source_url: chunk.sourceUrl,
       score: coverage(query, `${chunk.title ?? ''}\n${chunk.content}`),
     }))
-    return applySimilarityFloor(rows, topK, floor)
+    return applySimilarityFloor(rows, topK, floor, query)
   }
 }

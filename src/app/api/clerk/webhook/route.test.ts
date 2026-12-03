@@ -1084,3 +1084,157 @@ describe('POST /api/clerk/webhook — unhandled events', () => {
     },
   )
 })
+
+describe('POST /api/clerk/webhook — failure lines sent to Sentry (#506)', () => {
+  /**
+   * The server sends `console.warn` and `console.error` to Sentry Logs
+   * (`SENTRY_CONSOLE_LOG_LEVELS`), so no line at those levels may carry the
+   * account holder's Clerk user id. Each case below drives one failure path
+   * and first checks that it did log at a sent level, so a case that stopped
+   * failing cannot pass by logging nothing. `console.info` is not sent and
+   * keeps the id.
+   */
+  const CLERK_ID = 'user_2canaryClerkIdForSentry'
+
+  const sentLines = () =>
+    [
+      ...vi.mocked(console.warn).mock.calls,
+      ...vi.mocked(console.error).mock.calls,
+    ].map((args) => JSON.stringify(args))
+
+  const created = () =>
+    userEvent('user.created', {
+      id: CLERK_ID,
+      email_addresses: [{ email_address: 'ada@example.test' }],
+      ...OPTED_IN,
+    })
+
+  const updated = () =>
+    userEvent('user.updated', {
+      id: CLERK_ID,
+      external_id: 'con_old',
+      email_addresses: [{ email_address: 'ada.new@example.test', id: 'idn' }],
+      primary_email_address_id: 'idn',
+    })
+
+  const deleted = () => ({
+    type: 'user.deleted',
+    data: { deleted: true, id: CLERK_ID, object: 'user' },
+  })
+
+  const cases: Array<[string, () => unknown, () => void]> = [
+    [
+      'the external_id write fails',
+      created,
+      () => {
+        contactsGet.mockResolvedValue(contact('con_1', 'ada@example.test'))
+        updateUserMock.mockRejectedValue(new Error(`Clerk 500 for ${CLERK_ID}`))
+      },
+    ],
+    [
+      'the mirror write fails on user.created',
+      created,
+      () => {
+        contactsGet.mockResolvedValue(contact('con_1', 'ada@example.test'))
+        redisSet.mockRejectedValue(
+          new Error(`upstash down for clerk:resend-contact:${CLERK_ID}`),
+        )
+      },
+    ],
+    [
+      'Redis is not configured',
+      created,
+      () => {
+        vi.stubEnv('UPSTASH_REDIS_REST_URL', '')
+        vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', '')
+        contactsGet.mockResolvedValue(contact('con_1', 'ada@example.test'))
+      },
+    ],
+    [
+      'the new contact is unresolvable on user.updated',
+      updated,
+      () => {
+        contactsGet
+          .mockResolvedValueOnce(contact('con_old', 'old@example.test'))
+          .mockResolvedValueOnce({
+            data: null,
+            error: { name: 'not_found', message: 'Contact not found' },
+          })
+      },
+    ],
+    [
+      'the mirror write fails on user.updated',
+      updated,
+      () => {
+        contactsGet
+          .mockResolvedValueOnce(contact('con_old', 'old@example.test'))
+          .mockResolvedValueOnce(contact('con_new', 'ada.new@example.test'))
+        redisSet.mockRejectedValue(
+          new Error(`upstash down for clerk:resend-contact:${CLERK_ID}`),
+        )
+      },
+    ],
+    [
+      'the mirror read fails on user.deleted',
+      deleted,
+      () => {
+        redisGet.mockRejectedValue(
+          new Error(`upstash down for clerk:resend-contact:${CLERK_ID}`),
+        )
+      },
+    ],
+    [
+      'the mirror delete fails on user.deleted',
+      deleted,
+      () => {
+        redisGet.mockResolvedValue('con_1')
+        redisDel.mockRejectedValue(
+          new Error(`upstash down for clerk:resend-contact:${CLERK_ID}`),
+        )
+      },
+    ],
+  ]
+
+  it.each(cases)(
+    'carries no Clerk user id when %s',
+    async (_name, build, arrange) => {
+      const event = build()
+      verifyMock.mockReturnValue(event)
+      arrange()
+
+      const res = await POST(makeRequest(event))
+
+      expect(res.status).toBe(200)
+      const lines = sentLines()
+      expect(lines.length).toBeGreaterThan(0)
+      for (const line of lines) expect(line).not.toContain(CLERK_ID)
+    },
+  )
+
+  it('keeps the contact id, so an unmapped contact can still be found', async () => {
+    const event = created()
+    verifyMock.mockReturnValue(event)
+    contactsGet.mockResolvedValue(contact('con_1', 'ada@example.test'))
+    updateUserMock.mockRejectedValue(new Error('Clerk 500'))
+
+    await POST(makeRequest(event))
+
+    expect(console.error).toHaveBeenCalledWith(
+      '[clerk-webhook] external_id write failed; user left unmapped',
+      expect.objectContaining({ contactId: 'con_1' }),
+    )
+  })
+
+  it('still logs the Clerk user id at info, which is not sent', async () => {
+    const event = created()
+    verifyMock.mockReturnValue(event)
+    contactsGet.mockResolvedValue(contact('con_1', 'ada@example.test'))
+
+    await POST(makeRequest(event))
+
+    expect(console.info).toHaveBeenCalledWith(
+      '[clerk-webhook] mapped Resend contact to Clerk external_id',
+      expect.objectContaining({ userId: CLERK_ID }),
+    )
+  })
+})

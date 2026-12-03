@@ -23,8 +23,164 @@ import {
   type PrivateRepoSummary,
   UnpublishableSummaryError,
   chunkPrivateRepoSummary,
+  isPublishableText,
   privateRepoSummaryDocId,
 } from '@/lib/ai/privateRepoSummaries'
+import { repoSyncOwner } from '@/lib/ai/githubReposFetch'
+import {
+  GithubHttpError,
+  fetchGithubJson,
+} from '@/lib/integrations/github/request'
+
+/**
+ * The environment variable that holds the private-metadata token (#470).
+ *
+ * @remarks Its own secret, never `GITHUB_TOKEN` or `CORVUS_GITHUB_SYNC_TOKEN`:
+ * those read public repositories only and must stay that way. This one is a
+ * fine-grained token with the read-only **Metadata** permission on the
+ * allowlisted repositories and nothing else, so even a leaked copy can read
+ * no file, README or tree. Unset, nothing is fetched.
+ */
+export const PRIVATE_METADATA_TOKEN_ENV = 'CORVUS_GITHUB_PRIVATE_METADATA_TOKEN'
+
+/** The `User-Agent` the metadata reads send, distinct from the public sync's. */
+export const CORVUS_PRIVATE_METADATA_USER_AGENT =
+  'bp-portfolio-corvus-private-metadata'
+
+/** Where and how to read private-repository metadata. */
+export interface PrivateRepoMetadataSource {
+  /** The account that owns the allowlisted repositories. */
+  owner: string
+  /** The {@link PRIVATE_METADATA_TOKEN_ENV} token. */
+  token: string
+}
+
+/** The two fields this sync ever takes from GitHub. */
+export interface PrivateRepoMetadata {
+  /** GitHub's description, or `null` when absent or not publishable. */
+  description: string | null
+  /** GitHub's topics that are GitHub-shaped topic words; possibly empty. */
+  topics: string[]
+}
+
+/** A GitHub topic, as GitHub allows them: lowercase, digits and hyphens. */
+const GITHUB_TOPIC = /^[a-z0-9][a-z0-9-]{0,49}$/
+
+/**
+ * The metadata source from the environment, or `null` when no token is set.
+ *
+ * @param env - The environment to read; `process.env` by default.
+ * @returns The owner and token, or `null` so the pass uses owner fields only.
+ */
+export function resolvePrivateMetadataSource(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): PrivateRepoMetadataSource | null {
+  const token = env[PRIVATE_METADATA_TOKEN_ENV]?.trim()
+  if (!token) return null
+  return { owner: repoSyncOwner(env), token }
+}
+
+/**
+ * The one URL this pass requests for an entry: the repository resource.
+ *
+ * @remarks `GET /repos/{owner}/{repo}` is the endpoint the fine-grained
+ * **Metadata** permission covers. No `/readme`, `/contents`, `/git/trees` or
+ * any other path is built anywhere in this module, and a test fails if any
+ * other URL is requested.
+ *
+ * @param owner - The owner login.
+ * @param name - The allowlist name, already validated as a bare name.
+ * @returns The absolute api.github.com URL.
+ */
+export function privateRepoMetadataUrl(owner: string, name: string): string {
+  return (
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/` +
+    encodeURIComponent(name.trim())
+  )
+}
+
+/**
+ * Read an allowlisted repository's `description` and `topics` (#470).
+ *
+ * @remarks The response holds much more (its URLs, owner, homepage, counts);
+ * only the two fields are read, and each is checked before it is returned:
+ * a description holding a URL or `github.com` address is dropped, and so is
+ * any topic that is not a GitHub-shaped topic word. Nothing else in the
+ * response can reach a row.
+ *
+ * @param name - The allowlist name.
+ * @param source - Owner and token.
+ * @returns The publishable subset of the two fields.
+ * @throws {@link GithubHttpError} or a network error; the caller falls back.
+ */
+export async function fetchPrivateRepoMetadata(
+  name: string,
+  source: PrivateRepoMetadataSource,
+): Promise<PrivateRepoMetadata> {
+  const body = await fetchGithubJson<{
+    description?: unknown
+    topics?: unknown
+  }>(privateRepoMetadataUrl(source.owner, name), source.token, {
+    userAgent: CORVUS_PRIVATE_METADATA_USER_AGENT,
+  })
+  const raw = typeof body?.description === 'string' ? body.description : ''
+  const description =
+    raw.trim() && isPublishableText(raw)
+      ? raw.trim().replace(/\s+/g, ' ')
+      : null
+  const topics = Array.isArray(body?.topics)
+    ? body.topics.filter(
+        (topic): topic is string =>
+          typeof topic === 'string' && GITHUB_TOPIC.test(topic),
+      )
+    : []
+  return { description, topics }
+}
+
+/** The owner's description, or `undefined` when they left it blank. */
+function ownerDescription(entry: PrivateRepoSummary): string | undefined {
+  return entry.description?.trim() ? entry.description : undefined
+}
+
+/** The owner's non-blank topics; empty when they wrote none. */
+function ownerTopics(entry: PrivateRepoSummary): string[] {
+  return (entry.topics ?? []).filter((topic) => topic.trim())
+}
+
+/**
+ * Does the owner's entry already hold both fields GitHub could fill?
+ *
+ * @remarks Uses the same two helpers as {@link mergePrivateRepoMetadata}, so
+ * "skip the read" and "the merge would ignore it" cannot drift apart.
+ */
+function ownerWroteBoth(entry: PrivateRepoSummary): boolean {
+  return ownerDescription(entry) !== undefined && ownerTopics(entry).length > 0
+}
+
+/**
+ * The entry with GitHub's values in the fields the owner left empty.
+ *
+ * @remarks The owner's value wins wherever it is present; the `name`,
+ * `blurb` and `publicUrl` are always the owner's. Built field by field, never
+ * by spreading either object, so nothing else on them is carried.
+ *
+ * @param entry - The allowlist entry.
+ * @param metadata - What {@link fetchPrivateRepoMetadata} returned.
+ * @returns The merged entry.
+ */
+export function mergePrivateRepoMetadata(
+  entry: PrivateRepoSummary,
+  metadata: PrivateRepoMetadata,
+): PrivateRepoSummary {
+  const topics = ownerTopics(entry)
+  return {
+    name: entry.name,
+    description: ownerDescription(entry) ?? metadata.description ?? undefined,
+    topics: topics.length > 0 ? topics : metadata.topics,
+    blurb: entry.blurb,
+    publicUrl: entry.publicUrl,
+  }
+}
 
 /** What one summary pass did. */
 export interface PrivateSummarySyncTotals {
@@ -38,6 +194,10 @@ export interface PrivateSummarySyncTotals {
   metadataUpdated: number
   /** Summary documents removed because they left the allowlist. */
   deleted: number
+  /** Entries whose GitHub metadata was read (#470). */
+  metadataFetched: number
+  /** Entries whose metadata read failed, kept on their owner fields (#470). */
+  metadataFallbacks: number
 }
 
 /**
@@ -95,9 +255,21 @@ async function readIndexedSummaries(
  * review): rows the allowlist dropped are still removed, and the bad entry
  * keeps the row it already had, from the last version that passed.
  *
+ * **GitHub metadata comes after the sweep (#470).** With `metadataSource`
+ * set, each valid entry that leaves its `description` or `topics` empty has
+ * them read from the repository's metadata endpoint, and the owner's values
+ * win where present. The reads run after the sweep, so a revocation never
+ * waits on GitHub, and each is caught on its own: a failed read logs, keeps
+ * that entry on its owner fields and moves to the next entry. A summary's
+ * title and `doc_id` come from its name alone, so the metadata cannot change
+ * which rows the sweep keeps. `abortSignal` covers the pass after the sweep:
+ * an aborted run starts no further metadata read, store read or write (an
+ * upsert already started finishes with its trailing-chunk cleanup), and the
+ * sweep has already run.
+ *
  * A dry run reads the stored rows and counts each entry as the apply would
  * (written, skipped or metadata-updated), with no provider call and no
- * write.
+ * write. It does read GitHub metadata, so its counts match the apply's.
  *
  * Two runs at once are not serialized: a run that has embedded an entry can
  * write it back after a second run, with an allowlist that omits it, has
@@ -106,25 +278,32 @@ async function readIndexedSummaries(
  * run removes the row. `docs/AI.md` § Private repositories says not to
  * apply locally while a scheduled run is in flight.
  *
- * @param args - Database handle, the allowlist, and `dryRun` to report
- * without writing.
+ * @param args - Database handle, the allowlist, `dryRun` to report
+ * without writing, an optional `metadataSource` (no GitHub read without
+ * one), `log` for a metadata fallback, and `abortSignal` to stop the pass
+ * after the sweep (it also bounds each embed).
  * @returns What the pass did, or would have done on a dry run.
  * @throws `UnpublishableSummaryError` for an entry that fails validation, or
- * whatever the store or provider throws.
+ * whatever the store or provider throws, or the signal's `AbortError` once
+ * `abortSignal` has aborted.
  */
 export async function syncPrivateRepoSummaries(args: {
   db: CorvusEmbeddingsDb
   summaries: readonly PrivateRepoSummary[]
   dryRun?: boolean
   abortSignal?: AbortSignal
+  metadataSource?: PrivateRepoMetadataSource | null
+  log?: (message: string) => void
 }): Promise<PrivateSummarySyncTotals> {
-  const { db, summaries, dryRun = false } = args
+  const { db, summaries, dryRun = false, metadataSource = null } = args
+  const log = args.log ?? (() => {})
   const collection = CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION
   // Validate every entry, but let a bad one block only its own write: the
   // sweep below must still revoke what the allowlist dropped (#193 review).
   // An invalid entry keeps whatever row it already has (the last version
   // that passed), so its id and title are protected from the sweep.
   const chunks: CorvusChunk[] = []
+  const entryFor = new Map<CorvusChunk, PrivateRepoSummary>()
   const refusals: string[] = []
   const protectedRows = new Set<string>()
   const rowKey = (docId: number, title: string | null) =>
@@ -132,7 +311,9 @@ export async function syncPrivateRepoSummaries(args: {
   const titleOf = (name: string) => `${name.trim()} (private repository)`
   for (const entry of summaries) {
     try {
-      chunks.push(chunkPrivateRepoSummary(entry))
+      const chunk = chunkPrivateRepoSummary(entry)
+      chunks.push(chunk)
+      entryFor.set(chunk, entry)
     } catch (error) {
       if (!(error instanceof UnpublishableSummaryError)) throw error
       refusals.push(error.message)
@@ -147,6 +328,8 @@ export async function syncPrivateRepoSummaries(args: {
     skipped: 0,
     metadataUpdated: 0,
     deleted: 0,
+    metadataFetched: 0,
+    metadataFallbacks: 0,
   }
 
   // Two entries that derive one `doc_id` would share a row, and the second
@@ -201,9 +384,50 @@ export async function syncPrivateRepoSummaries(args: {
     throw new UnpublishableSummaryError(refusals.join('\n'))
   }
 
+  // GitHub fills only what the owner left empty, one entry at a time, and a
+  // failure for one entry never reaches another (#470).
+  const resolved: CorvusChunk[] = []
+  for (const chunk of valid) {
+    // A cancelled run goes no further (PR #527 review). A metadata read
+    // already in flight ends on `fetchGithubJson`'s own timeout: the shared
+    // request layer takes no signal.
+    args.abortSignal?.throwIfAborted()
+    const entry = entryFor.get(chunk)
+    if (!metadataSource || !entry || ownerWroteBoth(entry)) {
+      resolved.push(chunk)
+      continue
+    }
+    try {
+      const metadata = await fetchPrivateRepoMetadata(
+        entry.name,
+        metadataSource,
+      )
+      resolved.push(
+        chunkPrivateRepoSummary(mergePrivateRepoMetadata(entry, metadata)),
+      )
+      totals.metadataFetched += 1
+    } catch (error) {
+      // The status, never the response body or URL: this line reaches a
+      // public Actions log.
+      const reason =
+        error instanceof GithubHttpError
+          ? `HTTP ${error.status}`
+          : error instanceof Error
+            ? error.name
+            : 'unknown error'
+      log(
+        `[corvus:private] metadata read failed for "${entry.name.trim()}" ` +
+          `(${reason}); using the owner-written fields`,
+      )
+      totals.metadataFallbacks += 1
+      resolved.push(chunk)
+    }
+  }
+
   // A dry run classifies every entry the way a real run would, from reads
   // alone, so its counts line names what the apply will write (#193 review).
-  for (const chunk of valid) {
+  for (const chunk of resolved) {
+    args.abortSignal?.throwIfAborted()
     const stored = await readStoredChunks(db, collection, chunk.docId)
     if (isContentUnchanged([chunk], stored)) {
       if (!hasMetadataDrift([chunk], stored)) {
@@ -214,6 +438,9 @@ export async function syncPrivateRepoSummaries(args: {
         totals.metadataUpdated += 1
         continue
       }
+      // Checked again right before each write, after the read it follows
+      // (PR #527).
+      args.abortSignal?.throwIfAborted()
       await updateDocumentMetadata(
         db,
         collection,
@@ -233,6 +460,9 @@ export async function syncPrivateRepoSummaries(args: {
       abortSignal:
         args.abortSignal ?? AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
     })
+    // After the embed, before the write. The upsert and its trailing-chunk
+    // cleanup then complete as a pair, so a row is never left half-updated.
+    args.abortSignal?.throwIfAborted()
     await upsertChunk(db, chunk, embedding, getEmbeddingModelId())
     await deleteTrailingChunks(db, collection, chunk.docId, 1)
     totals.written += 1

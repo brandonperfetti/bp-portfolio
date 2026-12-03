@@ -137,9 +137,8 @@ export async function rememberResendContact(
     return 'ok'
   } catch (error) {
     console.error('[resend-contact-mirror] write failed', {
-      clerkUserId,
       contactId,
-      message: boundedErrorMessage(error),
+      message: boundedErrorMessage(error, [clerkUserId]),
     })
     return 'error'
   }
@@ -170,8 +169,7 @@ export async function recallResendContact(
     return { status: 'miss' }
   } catch (error) {
     console.error('[resend-contact-mirror] read failed', {
-      clerkUserId,
-      message: boundedErrorMessage(error),
+      message: boundedErrorMessage(error, [clerkUserId]),
     })
     return { status: 'error' }
   }
@@ -200,8 +198,7 @@ export async function forgetResendContact(
     return 'ok'
   } catch (error) {
     console.error('[resend-contact-mirror] delete failed', {
-      clerkUserId,
-      message: boundedErrorMessage(error),
+      message: boundedErrorMessage(error, [clerkUserId]),
     })
     return 'error'
   }

@@ -48,6 +48,19 @@ export const NavigationOnly: Story = {
       ...PRIMARY_NAV_LINKS.map((link) => link.label),
       'Manage Cookies',
     ])
+    // Every footer link, "Manage Cookies" and the agent row included, rests
+    // on zinc and hovers to the link-accent hover ink (#464): one class, since the
+    // token inverts on `.dark`. The literal teal-500 they carried was 2.42:1
+    // on white.
+    const footer = canvasElement.querySelector('footer')!
+    const controls = Array.from(
+      footer.querySelectorAll<HTMLElement>('a, button'),
+    )
+    await expect(controls.length).toBeGreaterThan(PRIMARY_NAV_LINKS.length)
+    for (const control of controls) {
+      await expect(control).toHaveClass('hover:text-link-accent-hover')
+      await expect(control.className).not.toMatch(/hover:text-teal-\d/)
+    }
   },
 }
 

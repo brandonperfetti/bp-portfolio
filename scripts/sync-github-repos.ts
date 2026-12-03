@@ -22,7 +22,10 @@ import {
   syncGithubRepoEmbeddings,
 } from '../src/lib/ai/githubReposSync'
 import { PRIVATE_REPO_SUMMARIES } from '../src/lib/ai/privateRepoSummaries'
-import { syncPrivateRepoSummaries } from '../src/lib/ai/privateRepoSummariesSync'
+import {
+  resolvePrivateMetadataSource,
+  syncPrivateRepoSummaries,
+} from '../src/lib/ai/privateRepoSummariesSync'
 
 /**
  * Index every public `brandonperfetti` repository into `corvus_embeddings` (#147).
@@ -59,12 +62,15 @@ import { syncPrivateRepoSummaries } from '../src/lib/ai/privateRepoSummariesSync
  *
  * After the public pass, the same run brings the `github-private-summary`
  * collection in line with `PRIVATE_REPO_SUMMARIES` — owner-written summaries,
- * never anything fetched from a private repository (no request here can see
- * one). It is its own pass with its own sweep: always on, `--no-prune`
+ * never a private repository's files. With
+ * `CORVUS_GITHUB_PRIVATE_METADATA_TOKEN` set (#470), a `description` or
+ * `topics` the owner left empty is read from the repository's metadata
+ * endpoint and nothing else; unset, no private request is made. It is its
+ * own pass with its own sweep: always on, `--no-prune`
  * notwithstanding, because the allowlist is code and cannot be partially read,
  * so a summary it no longer names is one that was removed on purpose. With the
- * allowlist empty — the default — it writes nothing and removes any row left
- * over. `--dry-run` reports what it would write and remove.
+ * allowlist emptied it writes nothing and removes every row left over.
+ * `--dry-run` reports what it would write and remove.
  *
  * Usage:
  *   pnpm corvus:sync-github
@@ -84,6 +90,9 @@ import { syncPrivateRepoSummaries } from '../src/lib/ai/privateRepoSummariesSync
  *                             5000/hour authenticated rate limit
  *   CORVUS_GITHUB_OWNER       optional; defaults to `brandonperfetti`
  *   CORVUS_GITHUB_SYNC_DENYLIST  optional comma-separated repo names to skip
+ *   CORVUS_GITHUB_PRIVATE_METADATA_TOKEN  optional; fine-grained, read-only
+ *                             Metadata on the allowlisted private repos only
+ *                             (#470). A separate secret from GITHUB_TOKEN.
  *   DATABASE_URI, OPENAI_API_KEY, PAYLOAD_SECRET  as the backfill uses them
  */
 const noPrune = process.argv.includes('--no-prune')
@@ -122,12 +131,16 @@ async function run(): Promise<void> {
       db,
       summaries: PRIVATE_REPO_SUMMARIES,
       dryRun,
+      metadataSource: resolvePrivateMetadataSource(),
+      log: (message) => payload.logger.warn(message),
     })
     payload.logger.info(
       `[corvus:private] ${dryRun ? 'dry run: would sync' : 'synced'} ` +
         `listed=${summaries.listed} written=${summaries.written} ` +
         `skipped=${summaries.skipped} metadataUpdated=${summaries.metadataUpdated} ` +
-        `${dryRun ? 'wouldDelete' : 'deleted'}=${summaries.deleted}`,
+        `${dryRun ? 'wouldDelete' : 'deleted'}=${summaries.deleted} ` +
+        `githubMetadata=${summaries.metadataFetched} ` +
+        `githubMetadataFallbacks=${summaries.metadataFallbacks}`,
     )
   } catch (error) {
     totals.failed += 1

@@ -12,9 +12,10 @@ import { interactUntil } from './support/hydration'
  * The flag stays; this spec asserts the behavior that was missing beside it.
  *
  * @remarks Content-dependent, like every other pagination spec here: the
- * control only exists above the surface's page-size threshold and the e2e seed
- * (`scripts/seed-e2e.ts`) plants far fewer rows than that, so each case skips
- * itself when this environment renders a single page. Interactions go through
+ * control only exists above the surface's page-size threshold, so each case
+ * skips itself when this environment renders a single page. The e2e seed
+ * (`scripts/seed-e2e.ts`) writes past every surface's page size so all five
+ * run in CI (#446); its unit test keeps it there. Interactions go through
  * `interactUntil` because the explorers' handlers attach post-hydration under
  * cacheComponents/PPR (#114 mechanism A).
  *
@@ -162,10 +163,11 @@ async function assertPageStepReAnchors(
   // 64), and even the looser position the tolerance would accept — 696, which
   // is what `scrollNeededToAnchor` computes — is past the limit. The list
   // lands 362px down (169px in CI's viewport, same cause), and
-  // `window.scrollTo({ top: 728 })` by hand lands at 430 too. `/articles`,
-  // `/uses` and `/projects` carry enough rows onto page 2 that the scroll the
-  // tolerance needs stays inside that range, so it binds there exactly as it
-  // always did.
+  // `window.scrollTo({ top: 728 })` by hand lands at 430 too. Those figures
+  // were measured on the production corpus, before #446. Which clause binds
+  // depends on how many rows page 2 holds and on the viewport: the e2e seed
+  // puts 12 on page 2 of `/articles`, `/tech` and `/uses`, and a full 24 on
+  // `/projects` (`scripts/lib/e2e-seed-content.ts`).
   //
   // On a document that can still scroll, the second clause is false and the
   // tolerance binds exactly as it did before: an anchor that ran late, or

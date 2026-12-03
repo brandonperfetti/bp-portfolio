@@ -9,6 +9,12 @@ import {
   SITE_OWNER_NAME,
   SITE_OWNER_SOCIAL_LINKS,
 } from '../src/lib/identity'
+import {
+  E2E_POSTS,
+  E2E_PROJECTS,
+  E2E_TECH_STACK,
+  E2E_USES,
+} from './lib/e2e-seed-content'
 
 /**
  * Deterministic, idempotent seed for the CI e2e job.
@@ -17,8 +23,9 @@ import {
  * seed, so `/` — which `notFound()`s without a published `home` Pages doc (see
  * `src/app/(frontend)/page.tsx`) — 404s and every route that renders the site
  * chrome fails with it. This script seeds the minimum for the e2e suite to
- * exercise the real UI: the home images, the Identity + SiteSettings globals, a
- * few published Posts (so `/articles` shows its search UI), and the published
+ * exercise the real UI: the home images, the Identity + SiteSettings globals,
+ * published Posts (so `/articles` shows its search UI), tech, uses and project
+ * rows, and the published
  * `home` and `about` docs carrying their *real* composed layouts, so `/` and
  * the flipped `/about` (#44) render the true pages, and `/about` its sticky rail —
  * both `notFound()` without a published doc.
@@ -26,7 +33,13 @@ import {
  * Notion-free by design — CI has no Notion creds. Constants come from
  * `src/lib/identity.ts`; media are pulled from public Cloudinary URLs (CI has
  * internet). Idempotent: media reuse by a URL-unique filename key, globals via
- * `updateGlobal`, posts/home/about upserted by slug — so a re-run creates nothing new.
+ * `updateGlobal`, posts/projects/home/about upserted by slug, tech and uses by
+ * name/title — so a re-run creates nothing new.
+ *
+ * The posts, tech, uses and projects rows come from
+ * `scripts/lib/e2e-seed-content.ts`, which writes more of each than one page
+ * holds, so the pagination specs run instead of skipping (#446). Its unit test
+ * fails if a list drops back to a single page.
  *
  * Usage:
  *   pnpm seed:e2e            # → payload run scripts/seed-e2e.ts
@@ -57,57 +70,6 @@ const ABOUT_SUBTITLE =
   "I'm Brandon Perfetti, a product and project manager plus software engineer based in Orange County, California. Over the last decade, I've worked across startup and client teams where clear priorities, fast iteration, and reliable delivery are non-negotiable."
 const ABOUT_BODY =
   'I lead and contribute across diverse teams, shifting between strategic planning and hands-on implementation as the work demands. That adaptability keeps teams aligned in fast-moving, ambiguous environments and turns complex product goals into reliable, user-focused software.'
-
-/** A few published articles so `/articles` renders its search UI, not the empty state. */
-const POSTS = [
-  {
-    slug: 'shipping-reliable-software',
-    title: 'Shipping reliable software with small, focused changes',
-    excerpt:
-      'How I keep delivery predictable: tight feedback loops, tests that accompany behavior, and changes small enough to reason about.',
-  },
-  {
-    slug: 'react-server-components-in-practice',
-    title: 'React Server Components in practice',
-    excerpt:
-      'Notes from building a content platform on the App Router — where server components pay off and where they get in the way.',
-  },
-  {
-    slug: 'product-minded-engineering',
-    title: 'Product-minded engineering',
-    excerpt:
-      'Engineering execution and product judgment are the same muscle. A few habits that keep the two in sync.',
-  },
-]
-
-/**
- * `tech-stack` rows for the /tech explorer. `category` uses the collection's
- * lowercase select values (mapped to display labels by `techRepo`), so the
- * seeded categories surface as the "Frontend"/"Testing"/… filter chips the
- * `tech-viz` e2e suite asserts against.
- */
-const TECH_STACK = [
-  { name: 'TypeScript', category: 'tooling' as const },
-  { name: 'Vitest', category: 'testing' as const },
-  { name: 'Playwright', category: 'testing' as const },
-  { name: 'React', category: 'frontend' as const },
-  { name: 'Next.js', category: 'framework' as const },
-  { name: 'Supabase', category: 'data' as const },
-  { name: 'Tailwind CSS', category: 'frontend' as const },
-]
-
-/**
- * `uses` rows for /uses. `category` uses the collection's lowercase select
- * values; `usesRepo` groups them into `<Section>`s whose titles are the display
- * labels ("Workstation", "Development tools", …) the e2e suite reads.
- */
-const USES = [
-  { title: 'Framework Laptop 16', category: 'workstation' as const },
-  { title: 'Herman Miller Aeron', category: 'workstation' as const },
-  { title: 'VS Code', category: 'development' as const },
-  { title: 'Warp Terminal', category: 'development' as const },
-  { title: 'Figma', category: 'design' as const },
-]
 
 /** A minimal Lexical rich-text value (one paragraph) for a seeded post body. */
 const lexicalParagraph = (text: string) => ({
@@ -148,6 +110,7 @@ const run = async () => {
     postsUpserted: 0,
     techUpserted: 0,
     usesUpserted: 0,
+    projectsUpserted: 0,
     home: 'skipped',
     about: 'skipped',
   }
@@ -158,7 +121,7 @@ const run = async () => {
    * attached — the seed stays network-free for the tech collection.
    */
   const seedTechStack = async (): Promise<void> => {
-    for (const [index, tech] of TECH_STACK.entries()) {
+    for (const tech of E2E_TECH_STACK) {
       const found = await payload.find({
         collection: 'tech-stack',
         where: { name: { equals: tech.name } },
@@ -167,7 +130,7 @@ const run = async () => {
       const data = {
         name: tech.name,
         category: tech.category,
-        sortOrder: index,
+        sortOrder: tech.sortOrder,
       }
       if (found.docs[0]) {
         await payload.update({
@@ -192,7 +155,7 @@ const run = async () => {
    * creates nothing new. No media is attached.
    */
   const seedUses = async (): Promise<void> => {
-    for (const [index, use] of USES.entries()) {
+    for (const use of E2E_USES) {
       const found = await payload.find({
         collection: 'uses',
         where: { title: { equals: use.title } },
@@ -201,7 +164,7 @@ const run = async () => {
       const data = {
         title: use.title,
         category: use.category,
-        sortOrder: index,
+        sortOrder: use.sortOrder,
       }
       if (found.docs[0]) {
         await payload.update({
@@ -218,6 +181,43 @@ const run = async () => {
         })
       }
       report.usesUpserted += 1
+    }
+  }
+
+  /**
+   * Upsert the `projects` rows by `slug` (find-then-create), so a re-run
+   * creates nothing new. No logo or link is attached: the rows only need to
+   * fill the `/projects` grid past one page.
+   */
+  const seedProjects = async (): Promise<void> => {
+    for (const project of E2E_PROJECTS) {
+      const found = await payload.find({
+        collection: 'projects',
+        where: { slug: { equals: project.slug } },
+        limit: 1,
+      })
+      const data = {
+        title: project.title,
+        slug: project.slug,
+        slugLock: true,
+        description: project.description,
+        sortOrder: project.sortOrder,
+      }
+      if (found.docs[0]) {
+        await payload.update({
+          collection: 'projects',
+          id: found.docs[0].id,
+          data,
+          context: { disableRevalidate: true },
+        })
+      } else {
+        await payload.create({
+          collection: 'projects',
+          data,
+          context: { disableRevalidate: true },
+        })
+      }
+      report.projectsUpserted += 1
     }
   }
 
@@ -314,8 +314,7 @@ const run = async () => {
   })
 
   // 4. Published posts so `/articles` renders its search UI (not the empty state).
-  const publishedAt = new Date('2026-01-01T12:00:00.000Z').toISOString()
-  for (const post of POSTS) {
+  for (const post of E2E_POSTS) {
     const found = await payload.find({
       collection: 'posts',
       where: { slug: { equals: post.slug } },
@@ -328,7 +327,7 @@ const run = async () => {
       slugLock: true,
       excerpt: post.excerpt,
       content: lexicalParagraph(post.excerpt),
-      publishedAt,
+      publishedAt: post.publishedAt,
       access: { visibility: 'public' as const },
       _status: 'published' as const,
     }
@@ -350,11 +349,13 @@ const run = async () => {
     report.postsUpserted += 1
   }
 
-  // 5. Tech-stack + uses rows so `/tech` and `/uses` render the real
-  //    visualization (filter chips, cards, grouped sections) instead of the
-  //    empty `NotFoundState` — the `tech-viz.spec.ts` e2e suite depends on them.
+  // 5. Tech-stack, uses and project rows so `/tech`, `/uses` and `/projects`
+  //    render the real visualization (filter chips, cards, grouped sections)
+  //    instead of the empty `NotFoundState` — `tech-viz.spec.ts` depends on
+  //    them — and run past one page, which `pagination-anchor.spec.ts` needs.
   await seedTechStack()
   await seedUses()
+  await seedProjects()
 
   // 6. The published `home` doc, carrying the real composed home layout so `/`
   //    renders the true home hero + photo strip + the two-column rail. Media
@@ -562,7 +563,7 @@ const run = async () => {
   }
 
   payload.logger.info(
-    `[seed:e2e] done: mediaCreated=${report.mediaCreated} postsUpserted=${report.postsUpserted} techUpserted=${report.techUpserted} usesUpserted=${report.usesUpserted} home=${report.home} about=${report.about}`,
+    `[seed:e2e] done: mediaCreated=${report.mediaCreated} postsUpserted=${report.postsUpserted} techUpserted=${report.techUpserted} usesUpserted=${report.usesUpserted} projectsUpserted=${report.projectsUpserted} home=${report.home} about=${report.about}`,
   )
 }
 

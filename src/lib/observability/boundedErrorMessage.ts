@@ -5,6 +5,9 @@ const MAX_LOGGED_ERROR_LENGTH = 300
  * Reduce an unknown thrown value to a short, safe string for a log field.
  *
  * @param error - Anything a `catch` block caught.
+ * @param withheld - Values the line must not carry, such as the Clerk user id
+ * an SDK put in the URL it reports. Each is replaced with `[withheld]` before
+ * the message is cut, so no part of one survives at the cut (#506).
  * @returns The error's message truncated to 300 characters, or `'unknown'`
  * when the thrown value is not an `Error`.
  *
@@ -17,8 +20,14 @@ const MAX_LOGGED_ERROR_LENGTH = 300
  * arbitrary rejection is how a credential or a whole request payload ends up
  * in a log.
  */
-export function boundedErrorMessage(error: unknown): string {
-  return error instanceof Error
-    ? error.message.slice(0, MAX_LOGGED_ERROR_LENGTH)
-    : 'unknown'
+export function boundedErrorMessage(
+  error: unknown,
+  withheld: readonly string[] = [],
+): string {
+  if (!(error instanceof Error)) return 'unknown'
+  const message = withheld.reduce(
+    (text, value) => (value ? text.replaceAll(value, '[withheld]') : text),
+    error.message,
+  )
+  return message.slice(0, MAX_LOGGED_ERROR_LENGTH)
 }
