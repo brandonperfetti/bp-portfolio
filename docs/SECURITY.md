@@ -274,7 +274,7 @@ stay where they are:
   `overrideAccess: false` call — keeps `{ filename, url }` aside as a fetch
   source and strips both from `data` before any collection hook runs
   [source: payload 3.94.2 `collections/operations/create.js:34-52`,
-  `uploads/sanitizeUploadData.js:5-13`], so the app's create hook cannot see
+  `uploads/sanitizeUploadData.js:5-13` (set aside), `:76-78` (stripped)], so the app's create hook cannot see
   them there, and until this fix such a create made Payload fetch the
   caller's URL (`[measured, pg tier, in-memory Blob, 2026-12-02]`). Media
   therefore sets `upload.pasteURL: false` (Brandon, 2026-12-02): Payload
@@ -297,7 +297,10 @@ stay where they are:
   `uploadEdits` may not send either: Payload re-crops by re-fetching the file
   from those two body fields, from any public host or from another row's
   path on local disk, and the fetched bytes set `req.file`, which would pass
-  the update guard. An update that sends the row's own `url` and `filename`
+  the update guard (corrected 2026-12-02, #533: that re-fetch mechanism is
+  payload 3.88.0's; in 3.94.2 an update re-fetches from the stored row, not
+  the body [source: `uploads/generateFileData.js:65`], so the guard is now a
+  second layer, kept). An update that sends the row's own `url` and `filename`
   as read passes: `[measured, local disk, 2026-09-27]` an admin-shaped crop
   and focal-point edit (the doc as `findByID` returns it, plus
   `uploadEdits`) pass and apply, and a crop sending neither field changes
@@ -345,8 +348,8 @@ stay where they are:
   deleted file on local disk (measured 2026-11-15, CodeRabbit round 1 on
   #340); a `where` update with a file is refused for any non-empty coordinate
   [source: `src/collections/Media.ts` — `beforeValidate` hook
-  `refuseStorageCoordinateWrite` at `:295-320` and `beforeOperation` hook
-  `refuseStorageCoordinateUpload` at `:347-393`, over the fields at `:219`;
+  `refuseStorageCoordinateWrite` at `:323-348` and `beforeOperation` hook
+  `refuseStorageCoordinateUpload` at `:375-421`, over the fields at `:247`;
   pinned on the pg tier, including with the adapter enabled,
   `evals/media-storage-coordinates-integration.test.ts`,
   `evals/media-storage-schema-integration.test.ts`]. The media backup relies
@@ -381,7 +384,7 @@ stay where they are:
   the declared length and on the bytes (`:13`, `:126`, `:137`).
 - SVG uploads through the admin stay allowed for legacy content, and SVG
   can carry scripts, so only trusted staff hold editor accounts
-  [source: `src/collections/Media.ts:523-524`, the collection's TSDoc].
+  [source: `src/collections/Media.ts:551-552`, the collection's TSDoc].
   **Operational.**
 
 ## End-user authorization (Clerk)

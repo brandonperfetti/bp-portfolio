@@ -17,7 +17,7 @@ import { MEDIA_CREATE_FROM_URL_ERROR } from '../src/collections/Media'
  * 3.94.2 keeps `{ filename, url }` aside as its own fetch source and strips
  * both from `data` before any collection hook runs
  * (`collections/operations/create.js:34-52`,
- * `uploads/sanitizeUploadData.js:5-13`), so a guard that reads `data` cannot
+ * `uploads/sanitizeUploadData.js:5-13` sets them aside, `:76-78` strips them), so a guard that reads `data` cannot
  * see them. Only this tier runs that ordering.
  *
  * **How a fetch is observed without touching the network.** Payload fetches a
@@ -64,10 +64,11 @@ const blobModule = vi.hoisted(async () => {
   return join(dirname(blobCjs), 'index.js')
 })
 
-const store = vi.hoisted(() => {
+const { store, ambientBlobApiUrl } = vi.hoisted(() => {
+  const ambientBlobApiUrl = process.env.VERCEL_BLOB_API_URL
   // Backstop: should the mock ever miss, the client talks to loopback.
   process.env.VERCEL_BLOB_API_URL = 'http://127.0.0.1:9'
-  return new Map<string, Buffer>()
+  return { store: new Map<string, Buffer>(), ambientBlobApiUrl }
 })
 
 vi.mock(await blobModule, () => ({
@@ -205,11 +206,16 @@ describe.skipIf(!connectionString)(
       try {
         if (payload) await sweep()
       } finally {
+        // Process-wide state first, so a rejected destroy cannot skip it.
         if (safeFetchGlobal) safeFetchGlobal.lookup = originalLookup
-        await payload?.db?.destroy?.()
         vi.unstubAllEnvs()
         vi.unstubAllGlobals()
-        delete process.env.VERCEL_BLOB_API_URL
+        if (ambientBlobApiUrl === undefined) {
+          delete process.env.VERCEL_BLOB_API_URL
+        } else {
+          process.env.VERCEL_BLOB_API_URL = ambientBlobApiUrl
+        }
+        await payload?.db?.destroy?.()
       }
     }, 60_000)
 

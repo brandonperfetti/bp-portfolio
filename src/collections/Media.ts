@@ -53,7 +53,7 @@ export const MEDIA_CREATE_FROM_URL_ERROR =
  * `{ filename, url }` aside as its own fetch source and strips both (and
  * `sizes`) from `data` before any `beforeOperation` hook runs
  * (`collections/operations/create.js:34-52`,
- * `uploads/sanitizeUploadData.js:5-13`). So on those paths this hook never
+ * `uploads/sanitizeUploadData.js:5-13` sets them aside, `:76-78` strips them). So on those paths this hook never
  * sees `filename` or `url`, and a create carrying only those two (plus
  * `alt`) passed it and Payload fetched the caller's URL (measured on the pg
  * tier, `evals/media-url-create-guard-integration.test.ts`). That case is
