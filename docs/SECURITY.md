@@ -291,7 +291,8 @@ stay where they are:
   `url` is never stored, because the `url` field's `beforeChange` recomputes
   it from `filename` on every write (`[measured, local disk, 2026-09-27]`,
   pinned on the pg tier; with Blob, `[source]` `plugin-cloud-storage`
-  `hooks/beforeChange.js:7-13`). An update carrying an `uploadEdits`
+  `hooks/beforeChange.js:11-29` at 3.94.2: the filename at `:11-13`, the URL
+  generated from it at `:16-29`). An update carrying an `uploadEdits`
   query (crop, resize or focal point) and no file may not send a `url` or
   `filename` that differs from the stored row's, and a `where` update under
   `uploadEdits` may not send either: Payload re-crops by re-fetching the file
@@ -301,15 +302,17 @@ stay where they are:
   payload 3.88.0's; in 3.94.2 an update re-fetches from the stored row, not
   the body [source: `uploads/generateFileData.js:65`], so the guard is now a
   second layer, kept). An update that sends the row's own `url` and `filename`
-  as read passes: `[measured, local disk, 2026-09-27]` an admin-shaped crop
-  and focal-point edit (the doc as `findByID` returns it, plus
-  `uploadEdits`) pass and apply, and a crop sending neither field changes
-  nothing. That the real admin form posts exactly that shape is
-  `[inference]`, unmeasured: its edit view loads the doc with `findByID`
-  and puts `uploadEdits` in the action URL `[source]`, and it must post the
-  hidden `url`/`filename`, since Payload's crop cannot re-fetch without
-  them. **Unmeasured on Blob.** All three refusals are a 400 naming the
-  ingest route [source: `src/collections/Media.ts` — `beforeOperation` hook
+  as read passes: `[measured, local disk, 2026-09-27, payload 3.88.0]` an
+  admin-shaped crop and focal-point edit (the doc as `findByID` returns it,
+  plus `uploadEdits`) pass and apply, and a crop sending neither field
+  changed nothing. The rest of this sentence is historical too: at 3.88.0
+  the admin form had to post the hidden `url`/`filename` for a crop to
+  re-fetch at all `[inference]`; at 3.94.2 a crop re-fetches the stored row
+  whether or not the body carries them `[source: generateFileData.js:65]`,
+  unmeasured. **Unmeasured on Blob.** The app's three guards refuse with a
+  400 naming the ingest route; an access-enforced create carrying
+  `filename` + `url` is refused earlier by `pasteURL: false`, with Payload's
+  own 400 text, which does not name it [source: `src/collections/Media.ts` — `beforeOperation` hook
   `refuseCreateWithoutUpload` at `:105-126` over the fields at `:25-32`;
   `upload.pasteURL: false` at `:577`;
   `beforeValidate` hook `refuseFilelessFileRewrite` at `:213-239` over the
@@ -378,10 +381,11 @@ stay where they are:
   measurements are in `docs/CONTENT_WORKFLOW.md` §4.
 - **The ingest route's rails** [source: `src/app/api/media/ingest/route.ts`]:
   shared-secret auth through `isValidSecret`; the source must be `https:`
-  on `res.cloudinary.com` only (`:10`, `:72-84`), fetched with
-  `redirect: 'error'` so a 3xx cannot leave the allowlist (`:85-92`); a
-  raster `image/*` type, SVG refused (`:106-118`); at most 12 MB, checked on
-  the declared length and on the bytes (`:13`, `:126`, `:137`).
+  on `res.cloudinary.com` only (`:10`, `:73-85`), fetched with
+  `redirect: 'error'` so a 3xx cannot leave the allowlist (`:86-93`); a
+  raster `image/*` type, SVG refused (`:107-119`); at most 12 MB, checked on
+  the declared length and on the bytes (`:13`, `:127`, `:138`; line numbers
+  corrected 2026-12-02 with #533).
 - SVG uploads through the admin stay allowed for legacy content, and SVG
   can carry scripts, so only trusted staff hold editor accounts
   [source: `src/collections/Media.ts:551-552`, the collection's TSDoc].
