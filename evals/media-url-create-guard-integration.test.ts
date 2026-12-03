@@ -2,6 +2,8 @@
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { MEDIA_CREATE_FROM_URL_ERROR } from '../src/collections/Media'
+
 /**
  * An access-enforced Media create that carries `filename` + `url` and no file
  * is refused with a 400 before Payload fetches anything (#533), through the
@@ -29,6 +31,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
  * returns, CodeRabbit r4776978247 on #532) routes its host past `safeFetch`
  * with the collection's own `skipSafeFetch` option, for that case only, and
  * answers it from a stubbed `fetch`. With the fix it never gets that far.
+ * Recorded while red (2026-12-02, in-memory Blob): the tool's response
+ * carried the pre-suffix `url` (`…-fetchable.png`) while the stored row and
+ * its read carried the suffixed one (`…-fetchable-<suffix>.png`), so the
+ * response `url` did NOT match the stored row.
+ *
+ * The refusal is `upload.pasteURL: false` on Media (Brandon, 2026-12-02):
+ * Payload checks it before any fetch, with its own 400 text.
  *
  * **No real store is touched.** Blob is enabled with a dummy token over an
  * in-memory `@vercel/blob`, as in `media-random-suffix-integration.test.ts`,
@@ -226,7 +235,10 @@ describe.skipIf(!connectionString)(
         (error: unknown) => error,
       )
       expect(looked, 'Payload began to fetch the caller URL').toEqual([])
-      expect(outcome).toMatchObject({ status: 400 })
+      expect(outcome).toMatchObject({
+        message: MEDIA_CREATE_FROM_URL_ERROR,
+        status: 400,
+      })
       expect(await countMarked()).toBe(before)
     })
 
@@ -240,7 +252,9 @@ describe.skipIf(!connectionString)(
       })
       const text = result.content.map((part) => part.text).join('\n')
       expect(looked, 'Payload began to fetch the caller URL').toEqual([])
-      expect(text).toMatch(/^Error creating resource in collection "media"/)
+      expect(text).toBe(
+        `Error creating resource in collection "media": ${MEDIA_CREATE_FROM_URL_ERROR}`,
+      )
       expect(await countMarked()).toBe(before)
     })
 
@@ -317,6 +331,9 @@ describe.skipIf(!connectionString)(
           )
         }
         expect(fetched, 'Payload fetched the caller URL').toEqual([])
+        expect(text).toBe(
+          `Error creating resource in collection "media": ${MEDIA_CREATE_FROM_URL_ERROR}`,
+        )
       } finally {
         upload.skipSafeFetch = previousSkip
         vi.unstubAllGlobals()
