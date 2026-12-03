@@ -12,6 +12,19 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.03
+
+Media creates require an uploaded file. The approved Media ingest route
+continues to accept images from its allowlisted sources.
+Release PR [#545](https://github.com/brandonperfetti/bp-portfolio/pull/545) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.03).
+
+**CMS operators and MCP users**
+
+- The Media editor removes Paste URL. Upload a local file in the CMS, or
+  use the approved ingest route for a supported source URL. Standard REST
+  and MCP Media creates reject URL-only requests (#533, #544).
+
 ## v2026.12.02.1
 
 The contact form gets real labels, Corvus answers career questions from the
