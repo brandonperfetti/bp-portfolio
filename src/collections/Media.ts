@@ -36,7 +36,35 @@ export const MEDIA_CREATE_WITHOUT_UPLOAD_ERROR =
   'Media rows are created from an upload. To attach an image from a URL use POST /api/media/ingest.'
 
 /**
+ * Payload's own refusal of a create that carries a URL to fetch, raised by
+ * `upload.pasteURL: false` below (payload 3.94.2
+ * `uploads/generateFileData.js:78-81`). Exported so tests pin the exact text
+ * REST and MCP callers see.
+ */
+export const MEDIA_CREATE_FROM_URL_ERROR =
+  'Uploading files from URLs is disabled for this collection.'
+
+/**
  * Refuse a Media create that carries file metadata but no file (#242).
+ *
+ * @remarks **Which callers this hook still sees (corrected 2026-12-02,
+ * #533).** Since payload 3.94.2 an access-enforced create — REST, the MCP
+ * `createMedia` tool, any `overrideAccess: false` call — keeps
+ * `{ filename, url }` aside as its own fetch source and strips both (and
+ * `sizes`) from `data` before any `beforeOperation` hook runs
+ * (`collections/operations/create.js:34-52`,
+ * `uploads/sanitizeUploadData.js:5-13`). So on those paths this hook never
+ * sees `filename` or `url`, and a create carrying only those two (plus
+ * `alt`) passed it and Payload fetched the caller's URL (measured on the pg
+ * tier, `evals/media-url-create-guard-integration.test.ts`). That case is
+ * refused by `upload.pasteURL: false` on the collection, which Payload checks
+ * before any fetch with a 400 of its own (`MEDIA_CREATE_FROM_URL_ERROR`).
+ * This hook still refuses, with its own text naming the ingest route,
+ * `mimeType`/`filesize`/`width`/`height` on those paths (Payload does not
+ * strip them) and all six fields on the privileged Local API
+ * (`overrideAccess: true`: scripts, seeds, server code), where `data`
+ * arrives unchanged. Do not rely on the history below for the access-enforced
+ * ordering; it describes payload 3.88.0.
  *
  * @remarks Without this, the generated MCP `createMedia` called with `alt`,
  * `url`, `filename`, `mimeType`, `width`, `height` and `filesize` (and no
@@ -540,6 +568,13 @@ export const Media: CollectionConfig = {
     },
   ],
   upload: {
+    // No create fetches a URL server-side (#533): on an access-enforced
+    // create Payload strips `filename`/`url` before
+    // `refuseCreateWithoutUpload` can see them, then fetches the URL itself
+    // unless this is `false`. It also hides the admin's "Paste URL" button,
+    // which nothing in the content workflow uses (Brandon, 2026-12-02). A URL
+    // enters Media only through `POST /api/media/ingest`.
+    pasteURL: false,
     mimeTypes: [
       'image/jpeg',
       'image/png',

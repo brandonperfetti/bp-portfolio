@@ -250,8 +250,9 @@ collection or straight from the post's Hero Image field. Then attach the
 resulting media id via MCP `updatePosts` (§5). No secret, no curl.
 
 **Agent path:** the MCP cannot upload files (`createMedia` requires
-multipart; admin "Paste URL" is a client-side fetch — spiked
-2026-08-09). Worse, the wrong shape does not fail: `createMedia` with
+multipart; admin "Paste URL" was a client-side fetch — spiked
+2026-08-09 — and is off since #533: Media sets `upload.pasteURL: false`,
+so a create that carries a URL is refused with a 400 before any fetch). Worse, the wrong shape does not fail: `createMedia` with
 metadata-only fields (`filename`, `mimeType`, `width`, `height`,
 `filesize`) is **accepted** but fetches nothing — it mints a row whose
 Blob URL is derived from `filename` with no bytes behind it, a dead row

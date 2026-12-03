@@ -268,7 +268,26 @@ stay where they are:
   `mimeType`, `filesize`, `width` or `height`, and a Media **update** with no
   uploaded file may not change `filename`, `mimeType`, `filesize`, `width`
   or `height` from the stored value (sending them back unchanged, and
-  `alt` or focal-point edits, pass). `url` needs no such rule: a caller-sent
+  `alt` or focal-point edits, pass). **Two layers for the create, by trust
+  path (corrected 2026-12-02, #533).** Since payload 3.94.2 an
+  access-enforced create — REST, the MCP `createMedia` tool, any
+  `overrideAccess: false` call — keeps `{ filename, url }` aside as a fetch
+  source and strips both from `data` before any collection hook runs
+  [source: payload 3.94.2 `collections/operations/create.js:34-52`,
+  `uploads/sanitizeUploadData.js:5-13`], so the app's create hook cannot see
+  them there, and until this fix such a create made Payload fetch the
+  caller's URL (`[measured, pg tier, in-memory Blob, 2026-12-02]`). Media
+  therefore sets `upload.pasteURL: false` (Brandon, 2026-12-02): Payload
+  refuses any create that carries a URL to fetch with its own 400, "Uploading
+  files from URLs is disabled for this collection.", before any fetch
+  [source: `uploads/generateFileData.js:78-81`]. This also hides the admin's
+  "Paste URL" button, which no content workflow uses. The app's hook still
+  refuses, naming the ingest route, the fields Payload leaves in `data`
+  (`mimeType`, `filesize`, `width`, `height`) on those paths, and all six on
+  the privileged Local API (`overrideAccess: true`), where `data` arrives
+  unchanged. Pinned on the pg tier
+  (`evals/media-url-create-guard-integration.test.ts`, REST shape and the
+  real MCP tool). `url` needs no update rule: a caller-sent
   `url` is never stored, because the `url` field's `beforeChange` recomputes
   it from `filename` on every write (`[measured, local disk, 2026-09-27]`,
   pinned on the pg tier; with Blob, `[source]` `plugin-cloud-storage`
@@ -288,12 +307,13 @@ stay where they are:
   hidden `url`/`filename`, since Payload's crop cannot re-fetch without
   them. **Unmeasured on Blob.** All three refusals are a 400 naming the
   ingest route [source: `src/collections/Media.ts` — `beforeOperation` hook
-  `refuseCreateWithoutUpload` at `:77-98` over the fields at `:25-32`;
-  `beforeValidate` hook `refuseFilelessFileRewrite` at `:185-211` over the
-  fields at `:119-125`, compared by `sameStoredValue` at `:132-135`;
-  `beforeOperation` hook `refuseUploadEditsRefetch` at `:461-514` over the
-  fields at `:399`; registered at `:556-566`; lane D, #242; #270; line
-  numbers corrected 2026-11-15 with #339]. The
+  `refuseCreateWithoutUpload` at `:105-126` over the fields at `:25-32`;
+  `upload.pasteURL: false` at `:577`;
+  `beforeValidate` hook `refuseFilelessFileRewrite` at `:213-239` over the
+  fields at `:147-153`, compared by `sameStoredValue` at `:160-163`;
+  `beforeOperation` hook `refuseUploadEditsRefetch` at `:489-542` over the
+  fields at `:427`; registered at `:591-601`; lane D, #242; #270; #533; line
+  numbers corrected 2026-12-02 with #533]. The
   update guard also passes the storage adapter's own metadata write-back,
   which runs with the server-only `context.skipCloudStorage`.
 - **Media storage is flat: no write sets or changes `prefix` or
