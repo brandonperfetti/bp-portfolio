@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -571,6 +572,39 @@ describe('shadcn token layer — WCAG floors in both themes (#190)', () => {
         ).toBeGreaterThan(rest)
       })
 
+      it('link accent hover as the hover of neutral ink: on the hover surfaces (#464)', () => {
+        // Nine chrome sites rest on zinc ink and turn teal on hover: the
+        // header nav, the footer links and its agent row, "Manage Cookies",
+        // the article byline, the social links, Corvus's send button,
+        // TechCard's details toggle and the chat's "scroll to latest" pill.
+        // They carried literal teal-500 and teal-600 hovers (2.42:1 and
+        // 3.66:1 on white, under 1.4.3) and now take the link's hover ink,
+        // `hover:text-link-accent-hover` (teal-800 light, teal-300 dark).
+        // Its page/card/popover floors are pinned above; these are the extra
+        // surfaces those sites paint under the hovered ink: the header pill
+        // (white/90 light, zinc-800/90 dark, read as the opaque step, which
+        // is the worse case in dark), Corvus's send-button hover fill
+        // (zinc-100 light, zinc-800 dark) and the chat pill (white light,
+        // zinc-900 dark).
+        const surfaces =
+          theme === 'light'
+            ? (['white', 'zinc-100'] as const)
+            : (['zinc-800', 'zinc-900'] as const)
+        for (const step of surfaces) {
+          expectRatio(
+            token(sel, 'link-accent-hover'),
+            RAMP[step] as unknown as Oklch,
+            TEXT_AA,
+            `[${theme}] --link-accent-hover on ${step}`,
+          )
+        }
+        // The header's hovered nav link stays distinct from the active one,
+        // which rests on --link-accent: hover is never the active ink.
+        expect(token(sel, 'link-accent-hover')).not.toEqual(
+          token(sel, 'link-accent'),
+        )
+      })
+
       it('badge accent: chip ink on its own tint, over the page and a card (#230)', () => {
         // Measured against the TINT, not the page — the chip's ink never sits
         // on the page directly. The tint is translucent in dark, so it is
@@ -736,5 +770,96 @@ describe('base-layer focus-visible outline (#190)', () => {
       NON_TEXT_AA,
       `[dark] base-layer outline (${step}) on --background`,
     )
+  })
+})
+
+/**
+ * No call site writes a literal teal hover on text (#231, #464).
+ *
+ * @remarks The hover ink is a token, `hover:text-link-accent-hover`, whether
+ * the text rests on `text-link-accent` or on zinc. A
+ * literal `hover:text-teal-*` is how both regressions shipped: teal-500 and
+ * teal-600 are under 4.5:1 on white, and a light-only literal overrode the
+ * dark ink. Tests and stories are skipped because they quote the class to
+ * assert its absence; comments are skipped because prose naming the old
+ * class is not a use of it.
+ */
+describe('no literal teal hover on text (#464)', () => {
+  const root = path.resolve(__dirname, '..')
+
+  /** Every `.ts`/`.tsx` source file under `src/`, tests and stories excluded. */
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) return sourceFiles(full)
+      if (!/\.tsx?$/.test(entry.name)) return []
+      if (/\.(test|stories)\.tsx?$/.test(entry.name)) return []
+      return [full]
+    })
+  }
+
+  /**
+   * Every literal teal text hover in a file's code, comments excluded.
+   *
+   * @remarks Reads the parsed AST, not the raw text, so a comment is never
+   * a match (comments are not nodes) and a string that merely looks like one
+   * is still read: a regex that strips `//…` as a line comment also eats
+   * `href="//example.com" className="hover:text-teal-500"` (CodeRabbit on
+   * #522). Class names reach the DOM through string literals, template
+   * literal parts and JSX text, so those are the nodes searched.
+   */
+  function tealHovers(fileName: string, code: string): string[] {
+    const source = ts.createSourceFile(
+      fileName,
+      code,
+      ts.ScriptTarget.Latest,
+      false,
+      fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    )
+    const found: string[] = []
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node) ||
+        ts.isJsxText(node)
+      ) {
+        found.push(...(node.text.match(/hover:text-teal-\d+/g) ?? []))
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
+    return found
+  }
+
+  it('reads strings, not comments', () => {
+    // A protocol-relative URL before the class must not hide it.
+    expect(
+      tealHovers(
+        'x.tsx',
+        'const a = <a href="//example.com" className="hover:text-teal-500" />',
+      ),
+    ).toEqual(['hover:text-teal-500'])
+    expect(
+      tealHovers('x.ts', 'const b = `x ${y} hover:text-teal-600`'),
+    ).toEqual(['hover:text-teal-600'])
+    // Prose about the old class is not a use of it.
+    expect(
+      tealHovers(
+        'x.ts',
+        '// was hover:text-teal-600\n/* hover:text-teal-500 */ const c = 1',
+      ),
+    ).toEqual([])
+  })
+
+  it('finds none outside tests and stories', () => {
+    const offenders = sourceFiles(root).flatMap((file) =>
+      tealHovers(file, readFileSync(file, 'utf8')).map(
+        (match) => `${path.relative(root, file)}: ${match}`,
+      ),
+    )
+    expect(offenders, 'use hover:text-link-accent-hover instead').toEqual([])
   })
 })

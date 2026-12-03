@@ -12,12 +12,12 @@ import { interactUntil } from './support/hydration'
  * position because the page lives only in the URL.
  *
  * @remarks Content-dependent, like the existing `/articles` specs: the control
- * only exists above the 12-per-page threshold, and the e2e seed
- * (`scripts/seed-e2e.ts`) plants far fewer posts than that. Each test therefore
- * skips itself when the environment has a single page of articles, exactly the
- * way `ui-regression.spec.ts` skips on the empty/non-empty articles split — the
- * assertions run against a production-like corpus and never flake on a thin
- * one. Interactions go through `interactUntil` because the explorer's handlers
+ * only exists above the 12-per-page threshold. The e2e seed
+ * (`scripts/seed-e2e.ts`) writes 24 posts so these run in CI (#446), and its
+ * unit test keeps it above the threshold. Each test still skips itself when an
+ * environment has a single page of articles (a local restore, a thin corpus),
+ * exactly the way `ui-regression.spec.ts` skips on the empty/non-empty
+ * articles split. Interactions go through `interactUntil` because the explorer's handlers
  * attach post-hydration under cacheComponents/PPR (#114 mechanism A).
  */
 

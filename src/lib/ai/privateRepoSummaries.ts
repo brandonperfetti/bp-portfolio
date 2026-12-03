@@ -12,15 +12,17 @@ import {
  * @remarks **The rule is enforced at ingestion, not in the prompt.** Retrieval
  * quotes stored chunks into an anonymous chat, and a private README or issue
  * collects internal URLs, client names and occasionally secrets. So nothing
- * from a private repository is ever fetched: every value a summary row holds
- * is written HERE, by Brandon, in a reviewed pull request. Corvus cannot leak
- * what was never stored, and the sync cannot store what it never read.
+ * from a private repository's files is ever fetched. The `name`, `blurb` and
+ * `publicUrl` are written HERE, by Brandon, in a reviewed pull request; the
+ * `description` and `topics` are his too when he writes them. Corvus cannot
+ * leak what was never stored, and the sync cannot store what it never read.
  *
- * That is also why no GitHub token is involved. The public sync's credential
- * reads public repositories only (`.github/workflows/corvus-github-sync.yml`);
- * reading private metadata would need a wider one, and the four fields below
- * are short enough that the owner writing them is both safer and simpler than
- * granting it.
+ * Since #470 the sync may fill a `description` or `topics` the owner left out
+ * from the repository's metadata endpoint (`GET /repos/{owner}/{repo}`, two
+ * fields only), with its own read-only token,
+ * `CORVUS_GITHUB_PRIVATE_METADATA_TOKEN`, separate from the public sync's.
+ * Without that token nothing is fetched and the owner's fields are used as
+ * they are. A fetched value passes {@link isPublishableText} or is dropped.
  */
 export interface PrivateRepoSummary {
   /**
@@ -28,10 +30,22 @@ export interface PrivateRepoSummary {
    * the name is a label here, never the start of a URL.
    */
   name: string
-  /** One line saying what the repository is. */
-  description: string
-  /** A few topic words, as GitHub topics are. */
-  topics: readonly string[]
+  /**
+   * One line saying what the repository is.
+   *
+   * @remarks Optional since #470: left out (or blank), the sync uses the
+   * repository's GitHub description when its metadata token is set. When
+   * present, the owner's line wins.
+   */
+  description?: string
+  /**
+   * A few topic words, as GitHub topics are.
+   *
+   * @remarks Optional since #470, on the same terms as `description`: an
+   * empty or absent list takes the repository's GitHub topics when they can
+   * be read; a non-empty one wins.
+   */
+  topics?: readonly string[]
   /**
    * What the repository is for and where it is headed, in Brandon's words,
    * written for the public. This is the story; the other fields are its frame.
@@ -49,15 +63,52 @@ export interface PrivateRepoSummary {
 }
 
 /**
- * The allowlist. **Empty by default, and that is the point.**
+ * The allowlist. **Named entries only, each added on purpose.**
  *
  * @remarks Adding a repository is a deliberate act with a reviewer: an entry
  * here, in a pull request, with every word that will reach the index visible
  * in the diff. There is no wildcard, no pattern and no "all private repos"
  * switch, and there must never be one. `docs/AI.md` § Private repositories
  * has the workflow.
+ *
+ * The first three entries are Brandon's choice (2026-12-02, #193). Each one
+ * leaves `description` and `topics` out, so the sync takes GitHub's (#470),
+ * and none has a `publicUrl`, because no page on this site is about it yet.
+ * Each blurb was drafted from the repository's GitHub description (which the
+ * sync publishes anyway once its metadata token is set) and from what is
+ * already public on this site and in public repositories, never from the
+ * private repository's own files, README or issues.
  */
-export const PRIVATE_REPO_SUMMARIES: readonly PrivateRepoSummary[] = []
+export const PRIVATE_REPO_SUMMARIES: readonly PrivateRepoSummary[] = [
+  {
+    name: 'alchemist-ui',
+    blurb:
+      "Alchemist UI is a user-interface project I'm building. It's private " +
+      "while it takes shape, and when it's ready to share, I'll write about " +
+      'it here.',
+  },
+  {
+    name: 'claude-skills',
+    blurb:
+      'claude-skills is my personal library of agent skills, packaged as a ' +
+      'Claude plugin. Each skill turns a piece of recurring work, such as ' +
+      "reviewing a change or making an article's cover, into instructions, " +
+      'reference material and executable checks that an AI coding agent ' +
+      'loads only when that work comes up. The approach behind them is the ' +
+      'one I wrote up in "From Runbook to Agent Skill". The skills follow ' +
+      'the same rules as my public Agent Working Agreements.',
+  },
+  {
+    name: 'build',
+    blurb:
+      'Build is a dashboard of the shipping signal in my GitHub work: ' +
+      'contributions, pull requests, reviews and releases, and what actually ' +
+      'moved. Every figure is counted from what GitHub records, with no ' +
+      "spreadsheets and no self-reporting, and a view that can't be read says " +
+      "so instead of showing zeros. It's the public showcase of my " +
+      'engineering work, read straight from the source.',
+  },
+]
 
 /** The fields a summary row is built from, and the only ones it can contain. */
 export const PRIVATE_SUMMARY_FIELDS = [
@@ -84,6 +135,23 @@ export class UnpublishableSummaryError extends Error {
 // word character in front of it (#193 review).
 const URL_LIKE =
   /(?:[a-z][a-z0-9+.-]*:\/\/|(?<![a-z0-9])(?:mailto|tel|urn|data):|www\.)\S+|github\.com\b/i
+
+/**
+ * May `text` go into a summary row's free-text fields?
+ *
+ * @remarks The same rule {@link assertPublishableSummary} applies to the
+ * owner's fields, exposed so the sync can drop a value it read from GitHub
+ * (#470) rather than refuse the whole entry over it: a repository
+ * description that holds a URL is GitHub's text, not a decision the owner
+ * reviewed, so it falls back to what the owner wrote.
+ *
+ * @param text - A candidate description or topic.
+ * @returns `false` for a non-string or a string holding a URL or a
+ * `github.com` address.
+ */
+export function isPublishableText(text: unknown): text is string {
+  return typeof text === 'string' && !URL_LIKE.test(text)
+}
 
 /** A stand-in origin: only whether a path stays on it matters. */
 const SITE_ORIGIN = 'https://site.invalid'
@@ -202,7 +270,7 @@ export function chunkPrivateRepoSummary(
     .filter(Boolean)
   const content = [
     `Private repository: ${name}`,
-    entry.description.trim() ? `Description: ${entry.description.trim()}` : '',
+    entry.description?.trim() ? `Description: ${entry.description.trim()}` : '',
     topics.length ? `Topics: ${topics.join(', ')}` : '',
     `About: ${entry.blurb.trim()}`,
     PRIVATE_SUMMARY_NOTICE,

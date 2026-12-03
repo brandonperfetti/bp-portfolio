@@ -185,7 +185,7 @@ export function ArticleMeta({
                   <Link
                     href={authorHref}
                     {...getExternalLinkProps(authorHref)}
-                    className="text-sm font-semibold text-zinc-800 no-underline transition hover:text-teal-500 hover:underline hover:underline-offset-2 dark:text-zinc-100 dark:hover:text-teal-400"
+                    className="text-sm font-semibold text-zinc-800 no-underline transition hover:text-link-accent-hover hover:underline hover:underline-offset-2 dark:text-zinc-100"
                   >
                     {authorMeta.name}
                   </Link>
@@ -215,7 +215,7 @@ export function ArticleMeta({
                             aria-label={link.label}
                             className="group -m-1 block rounded-md p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/80 dark:focus-visible:ring-teal-400/80"
                           >
-                            <Icon className="h-5 w-5 fill-zinc-500 transition group-hover:fill-teal-500 dark:fill-zinc-400 dark:group-hover:fill-teal-400" />
+                            <Icon className="h-5 w-5 fill-zinc-500 transition group-hover:fill-link-accent-hover dark:fill-zinc-400" />
                           </a>
                         </li>
                       )

@@ -232,7 +232,7 @@ function ConversationScrollButton({
       data-slot="conversation-scroll-button"
       aria-label="Scroll to latest message"
       className={cn(
-        'absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 shadow-sm hover:text-teal-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-teal-400',
+        'absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 shadow-sm hover:text-link-accent-hover dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300',
         className,
       )}
       {...props}

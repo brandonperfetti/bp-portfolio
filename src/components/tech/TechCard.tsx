@@ -186,7 +186,7 @@ export function TechCard({
               onClick={() => setExpanded((current) => !current)}
               aria-expanded={expanded}
               aria-controls={detailId}
-              className="flex items-center gap-1 rounded text-xs font-medium text-zinc-500 transition hover:text-teal-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/70 dark:text-zinc-400 dark:hover:text-teal-400 dark:focus-visible:ring-teal-400/70"
+              className="flex items-center gap-1 rounded text-xs font-medium text-zinc-500 transition hover:text-link-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/70 dark:text-zinc-400 dark:focus-visible:ring-teal-400/70"
             >
               <ChevronDown
                 aria-hidden

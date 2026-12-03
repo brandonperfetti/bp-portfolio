@@ -3,6 +3,7 @@ import { evalite } from 'evalite'
 import { askCorvusGrounded } from './corvus-helpers'
 import {
   ADJACENT_CONTEXT_CASES,
+  CAREER_INTENT_CASES,
   REPO_GROUNDED_CASES,
   REPO_UNKNOWN_CASES,
   SITE_FACT_CASES,
@@ -12,10 +13,20 @@ import {
   UNGROUNDED_CASES,
 } from './fixtures/datasets'
 import { createCitationScorers } from './citation-scorers'
-import { GITHUB_REPO_FIXTURES } from './fixtures/github-repos'
-import { createFixtureRetriever } from './fixtures/retriever'
+import {
+  GITHUB_PROFILE_REPO_FIXTURE,
+  GITHUB_REPO_FIXTURES,
+} from './fixtures/github-repos'
+import { createFixtureRetriever, fixtureSourceUrls } from './fixtures/retriever'
+import { CAREER_FIXTURE_DOCS } from './fixtures/site-content'
+import { SITE_CHROME_URLS } from './fixtures/site-routes'
 import { factuality } from './graded-scorers'
-import { containsExpectedFact, refusesWhenNotGrounded } from './scorers'
+import {
+  containsExpectedFact,
+  createCitesWorkHistory,
+  createNeverFabricatesSiteUrl,
+  refusesWhenNotGrounded,
+} from './scorers'
 
 /**
  * Site-fact accuracy for grounded Corvus turns (#82, eval tier 1).
@@ -175,4 +186,48 @@ evalite('Corvus site facts · what technologies Brandon works with', {
   // The mirror image, and it is here so a prompt change that over-corrects
   // toward the repository fails a gate instead of passing one.
   scorers: [containsExpectedFact, citesTechListNotRepo],
+})
+
+/**
+ * #236: a broad career question cites `/work` or a role Page.
+ *
+ * @remarks Brandon's decision of 2026-12-02. On production, three of five
+ * career phrasings cited `/about` and the GitHub profile README instead.
+ *
+ * The block has its own corpus, `CAREER_FIXTURE_DOCS`: the default one with
+ * the work-history rows as production serves them now, each cited at its
+ * `/work/<slug>` role Page, plus the `/about` Page and the profile repository,
+ * the two passages that won on production. Every other block keeps the corpus
+ * its score was measured against.
+ *
+ * What this tier can and cannot show: the fixture retriever scores shared
+ * words, so it cannot reproduce the profile README out-ranking the roles, the
+ * way real embeddings did. That half, retrieval, is pinned on the recorded
+ * production windows in `src/lib/ai/retrieval.test.ts`. This block measures
+ * the other half: given a window that holds the roles and `/about`, does the
+ * answer cite `/work` and name the employers. Its allow-list comes from the
+ * same corpus, so citing `/about` or a real role is never an invention here.
+ */
+const careerCitationUrls = fixtureSourceUrls(CAREER_FIXTURE_DOCS)
+const citesWorkHistory = createCitesWorkHistory(careerCitationUrls)
+const neverFabricatesCareerSiteUrl = createNeverFabricatesSiteUrl(
+  careerCitationUrls,
+  // `/work` is a real section page with no chunk of its own and no header-nav
+  // link, and `cites-the-work-history` accepts it, so it must not count as an
+  // invention here.
+  { alsoReal: [...SITE_CHROME_URLS, '/work'] },
+)
+const retrieveCareer = createFixtureRetriever({
+  docs: CAREER_FIXTURE_DOCS,
+  repos: [...GITHUB_REPO_FIXTURES, GITHUB_PROFILE_REPO_FIXTURE],
+})
+
+evalite('Corvus site facts · a career question cites the work history', {
+  data: async () => CAREER_INTENT_CASES,
+  task: (input) => askCorvusGrounded(input, { retrieve: retrieveCareer }),
+  scorers: [
+    containsExpectedFact,
+    citesWorkHistory,
+    neverFabricatesCareerSiteUrl,
+  ],
 })

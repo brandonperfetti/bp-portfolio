@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const createMock = vi.fn()
+const findByIDMock = vi.fn()
+const loggerErrorMock = vi.fn()
 
 vi.mock('payload', () => ({
-  getPayload: vi.fn(async () => ({ create: createMock })),
+  getPayload: vi.fn(async () => ({
+    create: createMock,
+    findByID: findByIDMock,
+    logger: { error: loggerErrorMock },
+  })),
 }))
 vi.mock('@payload-config', () => ({ default: {} }))
 
@@ -27,6 +33,8 @@ const SECRET = 'test-ingest-secret'
 beforeEach(() => {
   vi.stubEnv('CMS_REVALIDATE_SECRET', SECRET)
   createMock.mockReset()
+  findByIDMock.mockReset()
+  loggerErrorMock.mockReset()
 })
 
 afterEach(() => {
@@ -104,6 +112,11 @@ describe('POST /api/media/ingest', () => {
       url: 'https://examplestore.public.blob.vercel-storage.com/my-post-cover-A.png',
       filename: 'my-post-cover-A.png',
     })
+    findByIDMock.mockResolvedValue({
+      id: 99,
+      url: 'https://examplestore.public.blob.vercel-storage.com/my-post-cover-A.png',
+      filename: 'my-post-cover-A.png',
+    })
 
     const res = await POST(
       makeRequest({
@@ -130,5 +143,79 @@ describe('POST /api/media/ingest', () => {
         }),
       }),
     )
+  })
+
+  /** An allowlisted PNG source, for the read-back cases. */
+  const ingestPng = () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(new Uint8Array([137, 80, 78, 71]), {
+            headers: { 'content-type': 'image/png' },
+          }),
+      ),
+    )
+    return POST(
+      makeRequest({
+        secret: SECRET,
+        url: 'https://res.cloudinary.com/demo/image/upload/v1/bp-portfolio/images/articles/my-post/cover-A.png',
+        alt: 'Cover for my post',
+      }),
+    )
+  }
+
+  it('returns the stored url and filename, read back after the create (#452)', async () => {
+    // With `addRandomSuffix` the adapter renames the row after the upload,
+    // and the doc `create` returns still carries the url built from the
+    // pre-suffix name (`src/lib/storage/mediaBlobStorage.test.ts`), which
+    // names no object. The route answers with the row as stored.
+    const ORIGIN = 'https://examplestore.public.blob.vercel-storage.com'
+    createMock.mockResolvedValue({
+      id: 99,
+      url: `${ORIGIN}/my-post-cover-A.png`,
+      filename: 'my-post-cover-A-Zq1xRandomSuffix.png',
+    })
+    findByIDMock.mockResolvedValue({
+      id: 99,
+      url: `${ORIGIN}/my-post-cover-A-Zq1xRandomSuffix.png`,
+      filename: 'my-post-cover-A-Zq1xRandomSuffix.png',
+    })
+
+    const res = await ingestPng()
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      ok: true,
+      media: {
+        id: 99,
+        url: `${ORIGIN}/my-post-cover-A-Zq1xRandomSuffix.png`,
+        filename: 'my-post-cover-A-Zq1xRandomSuffix.png',
+      },
+    })
+    expect(findByIDMock).toHaveBeenCalledWith(
+      expect.objectContaining({ collection: 'media', depth: 0, id: 99 }),
+    )
+  })
+
+  it('names the created id when the read-back fails, instead of a stale url', async () => {
+    createMock.mockResolvedValue({
+      id: 99,
+      url: 'https://examplestore.public.blob.vercel-storage.com/my-post-cover-A.png',
+      filename: 'my-post-cover-A-Zq1xRandomSuffix.png',
+    })
+    findByIDMock.mockRejectedValue(new Error('connection reset'))
+
+    const res = await ingestPng()
+
+    expect(res.status).toBe(500)
+    const json = (await res.json()) as {
+      ok: boolean
+      error: string
+      media: Record<string, unknown>
+    }
+    expect(json.ok).toBe(false)
+    expect(json.media).toEqual({ id: 99 })
+    expect(json.error).toMatch(/created/)
   })
 })

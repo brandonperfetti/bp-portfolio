@@ -167,9 +167,9 @@ const sameStoredValue = (incoming: unknown, stored: unknown): boolean =>
  * with `context.skipCloudStorage` set and `req.file` cleared right after it
  * uploaded the bytes (`plugin-cloud-storage` `hooks/afterChange.js`). With
  * `addRandomSuffix` on, that write-back changes `filename` to the suffixed
- * name the Blob store chose (`storage-vercel-blob` `uploadFile.js`); it is
- * off in this config, and the exemption keeps enabling it from breaking every
- * upload. `context` is server-side only — no request body can set it.
+ * name the Blob store chose (`uploadFile.js`); on for Blob since #452
+ * (`lib/storage/mediaBlobStorage.ts`), so this exemption lets every Blob upload
+ * finish. `context` is server-side only — no request body can set it.
  *
  * A `beforeValidate` hook, not `beforeOperation` like the create guard,
  * because the comparison needs the stored doc and Payload hands it to

@@ -213,6 +213,13 @@ a statement runs.
 - `releaseRequestTransaction` covers one Users operation over REST and GraphQL,
   which then holds one connection at a time. Others can still hold one while
   waiting for another, and end with the timeout's error.
+- That operation is forgot-password, so its new token commits before the
+  email is sent, and a failed send no longer rolls it back.
+  `keepEarlierResetLink` (`src/collections/Users/hooks/`) then puts back an
+  account's earlier unexpired token and expiry, so a link already sent keeps
+  working (#505). It wraps that request's email send rather than holding a
+  transaction through it; the restore is one conditional write. With no
+  earlier link, the unsent token stays and the next request replaces it.
 - `runScheduledPublishes` (`src/lib/jobs/scheduledPublishes.ts`) holds one for
   its lock while the job uses others. Only one run holds it at a time, and
   Postgres ends the transaction if it sits idle for two minutes.
@@ -504,6 +511,16 @@ Write to `req.context` after your awaits, and read from `req.context` too. This
 cost #120 a preview cycle: the hook worked for a one-shot rename (no nested
 call) and did nothing on the admin path (nested `find`), which is very hard to
 spot because the branching logic is identical.
+
+**The swap runs both ways, and it stays.** The nested call's context is the
+caller's whole bag spread with its own, and the caller keeps that spread once
+the call returns. So a nested write inherits flags it was never sent (a
+restore's `isRestoringVersion`, which turns off the fallback to stored values
+for every field the write leaves out), and the caller inherits the nested
+write's flags. A hook that makes nested writes meant to carry only their own
+flags runs each through `withOwnContext` in
+`src/collections/Pages/hooks/pageHierarchy.ts`, which empties `req.context` for
+the call and puts the caller's back (#518, #519).
 
 **The old slug comes from the main table, never from `previousDoc`.** Posts and
 Pages both run `autosave.interval: 100`, and Payload resolves the hook's
