@@ -268,32 +268,63 @@ stay where they are:
   `mimeType`, `filesize`, `width` or `height`, and a Media **update** with no
   uploaded file may not change `filename`, `mimeType`, `filesize`, `width`
   or `height` from the stored value (sending them back unchanged, and
-  `alt` or focal-point edits, pass). `url` needs no such rule: a caller-sent
+  `alt` or focal-point edits, pass). **Two layers for the create, by trust
+  path (corrected 2026-12-02, #533).** Since payload 3.94.2 an
+  access-enforced create — REST, the MCP `createMedia` tool, any
+  `overrideAccess: false` call — keeps `{ filename, url }` aside as a fetch
+  source and strips both from `data` before any collection hook runs
+  [source: payload 3.94.2 `collections/operations/create.js:34-52`,
+  `uploads/sanitizeUploadData.js:5-13` (set aside), `:76-78` (stripped)], so the app's create hook cannot see
+  them there, and until this fix such a create made Payload fetch the
+  caller's URL (`[measured, pg tier, in-memory Blob, 2026-12-02]`). Media
+  therefore sets `upload.pasteURL: false` (Brandon, 2026-12-02): Payload
+  refuses any create that carries a URL to fetch with its own 400, "Uploading
+  files from URLs is disabled for this collection.", before any fetch
+  [source: `uploads/generateFileData.js:78-81`]. This also hides the admin's
+  "Paste URL" button, which no content workflow uses. The app's hook still
+  refuses, naming the ingest route, the fields Payload leaves in `data`
+  (`mimeType`, `filesize`, `width`, `height`) on those paths, and all six on
+  the privileged Local API (`overrideAccess: true`), where `data` arrives
+  unchanged. Pinned on the pg tier
+  (`evals/media-url-create-guard-integration.test.ts`, REST shape and the
+  real MCP tool). `url` needs no update rule: a caller-sent
   `url` is never stored, because the `url` field's `beforeChange` recomputes
   it from `filename` on every write (`[measured, local disk, 2026-09-27]`,
   pinned on the pg tier; with Blob, `[source]` `plugin-cloud-storage`
-  `hooks/beforeChange.js:7-13`). An update carrying an `uploadEdits`
+  `hooks/beforeChange.js:11-29` at 3.94.2: the filename at `:11-13`, the URL
+  generated from it at `:16-29`). An update carrying an `uploadEdits`
   query (crop, resize or focal point) and no file may not send a `url` or
   `filename` that differs from the stored row's, and a `where` update under
   `uploadEdits` may not send either: Payload re-crops by re-fetching the file
   from those two body fields, from any public host or from another row's
   path on local disk, and the fetched bytes set `req.file`, which would pass
-  the update guard. An update that sends the row's own `url` and `filename`
-  as read passes: `[measured, local disk, 2026-09-27]` an admin-shaped crop
-  and focal-point edit (the doc as `findByID` returns it, plus
-  `uploadEdits`) pass and apply, and a crop sending neither field changes
-  nothing. That the real admin form posts exactly that shape is
-  `[inference]`, unmeasured: its edit view loads the doc with `findByID`
-  and puts `uploadEdits` in the action URL `[source]`, and it must post the
-  hidden `url`/`filename`, since Payload's crop cannot re-fetch without
-  them. **Unmeasured on Blob.** All three refusals are a 400 naming the
-  ingest route [source: `src/collections/Media.ts` — `beforeOperation` hook
-  `refuseCreateWithoutUpload` at `:77-98` over the fields at `:25-32`;
-  `beforeValidate` hook `refuseFilelessFileRewrite` at `:185-211` over the
-  fields at `:119-125`, compared by `sameStoredValue` at `:132-135`;
-  `beforeOperation` hook `refuseUploadEditsRefetch` at `:461-514` over the
-  fields at `:399`; registered at `:556-566`; lane D, #242; #270; line
-  numbers corrected 2026-11-15 with #339]. The
+  the update guard (corrected 2026-12-02, #533: that re-fetch mechanism is
+  payload 3.88.0's; in 3.94.2 an update re-fetches from the stored row, not
+  the body [source: `uploads/generateFileData.js:65`], so the guard is now a
+  second layer, kept). An update that sends the row's own `url` and `filename`
+  as read passes: `[measured, local disk, 2026-09-27, payload 3.88.0]` an
+  admin-shaped crop and focal-point edit (the doc as `findByID` returns it,
+  plus `uploadEdits`) pass and apply, and a crop sending neither field
+  changed nothing. The rest of this sentence is historical too: at 3.88.0
+  the admin form had to post the hidden `url`/`filename` for a crop to
+  re-fetch at all `[inference]`; at 3.94.2 a crop re-fetches the stored row
+  whether or not the body carries them `[source: generateFileData.js:65]`,
+  unmeasured. **Unmeasured on Blob.** The app's three guards refuse with a
+  400 naming the ingest route. An access-enforced create carrying only
+  `filename` + `url` passes the create hook (Payload stripped both) and is
+  refused after it, inside `generateFileData` and before any fetch, by
+  `pasteURL: false`, with Payload's own 400 text, which does not name the
+  route; one that also carries `mimeType`, `filesize`, `width` or `height`
+  gets the hook's text first [source: payload 3.94.2
+  `collections/operations/create.js:75` (hook), `:135` (`generateFileData`),
+  `uploads/generateFileData.js:78-81` (refusal); `src/collections/Media.ts` — `beforeOperation` hook
+  `refuseCreateWithoutUpload` at `:105-126` over the fields at `:25-32`;
+  `upload.pasteURL: false` at `:577`;
+  `beforeValidate` hook `refuseFilelessFileRewrite` at `:213-239` over the
+  fields at `:147-153`, compared by `sameStoredValue` at `:160-163`;
+  `beforeOperation` hook `refuseUploadEditsRefetch` at `:489-542` over the
+  fields at `:427`; registered at `:591-601`; lane D, #242; #270; #533; line
+  numbers corrected 2026-12-02 with #533]. The
   update guard also passes the storage adapter's own metadata write-back,
   which runs with the server-only `context.skipCloudStorage`.
 - **Media storage is flat: no write sets or changes `prefix` or
@@ -325,8 +356,8 @@ stay where they are:
   deleted file on local disk (measured 2026-11-15, CodeRabbit round 1 on
   #340); a `where` update with a file is refused for any non-empty coordinate
   [source: `src/collections/Media.ts` — `beforeValidate` hook
-  `refuseStorageCoordinateWrite` at `:295-320` and `beforeOperation` hook
-  `refuseStorageCoordinateUpload` at `:347-393`, over the fields at `:219`;
+  `refuseStorageCoordinateWrite` at `:323-348` and `beforeOperation` hook
+  `refuseStorageCoordinateUpload` at `:375-421`, over the fields at `:247`;
   pinned on the pg tier, including with the adapter enabled,
   `evals/media-storage-coordinates-integration.test.ts`,
   `evals/media-storage-schema-integration.test.ts`]. The media backup relies
@@ -355,13 +386,14 @@ stay where they are:
   measurements are in `docs/CONTENT_WORKFLOW.md` §4.
 - **The ingest route's rails** [source: `src/app/api/media/ingest/route.ts`]:
   shared-secret auth through `isValidSecret`; the source must be `https:`
-  on `res.cloudinary.com` only (`:10`, `:72-84`), fetched with
-  `redirect: 'error'` so a 3xx cannot leave the allowlist (`:85-92`); a
-  raster `image/*` type, SVG refused (`:106-118`); at most 12 MB, checked on
-  the declared length and on the bytes (`:13`, `:126`, `:137`).
+  on `res.cloudinary.com` only (`:10`, `:73-85`), fetched with
+  `redirect: 'error'` so a 3xx cannot leave the allowlist (`:86-93`); a
+  raster `image/*` type, SVG refused (`:107-119`); at most 12 MB, checked on
+  the declared length and on the bytes (`:13`, `:127`, `:138`; line numbers
+  corrected 2026-12-02 with #533).
 - SVG uploads through the admin stay allowed for legacy content, and SVG
   can carry scripts, so only trusted staff hold editor accounts
-  [source: `src/collections/Media.ts:523-524`, the collection's TSDoc].
+  [source: `src/collections/Media.ts:551-552`, the collection's TSDoc].
   **Operational.**
 
 ## End-user authorization (Clerk)
