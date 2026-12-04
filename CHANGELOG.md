@@ -12,6 +12,19 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.04
+
+Updates three dependencies to versions that address published security
+advisories.
+Release PR [#547](https://github.com/brandonperfetti/bp-portfolio/pull/547) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.04).
+
+**Developers**
+
+- The lockfile now resolves `ws` 8.23.1, `cross-spawn` 7.1.2, and Terser 5.51.4
+  within their consumers' existing version ranges (#546). Other dependency
+  alerts remain tracked in Dependabot.
+
 ## v2026.12.03
 
 Media creates require an uploaded file. The approved Media ingest route
