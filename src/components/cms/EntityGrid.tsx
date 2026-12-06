@@ -109,7 +109,7 @@ export function EntityGrid({
 
   return (
     <>
-      <ScrollReveal targets="li" revealKey={String(currentPage)}>
+      <ScrollReveal targets=":scope > ul > li" revealKey={String(currentPage)}>
         {/* #183 re-anchor target — see the note in `ArticlesExplorer` for why
             `tabIndex={-1}` draws no focus ring, what `scroll-mt-16` pays for,
             and why the container carries an accessible name. */}
@@ -172,6 +172,22 @@ export function EntityGrid({
                     <span className="relative z-10">{item.name}</span>
                   </h2>
                   <Card.Description>{item.description}</Card.Description>
+                  {item.techLabels?.length ? (
+                    <ul
+                      role="list"
+                      aria-label="Technology stack"
+                      className="relative z-10 mt-3 flex flex-wrap gap-2 text-xs"
+                    >
+                      {item.techLabels.map((technology) => (
+                        <li
+                          key={technology}
+                          className="rounded-full bg-badge-accent-surface px-2 py-0.5 wrap-anywhere text-badge-accent"
+                        >
+                          {technology}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                   {item.link?.label ? (
                     <p className="relative z-10 mt-5 flex text-sm font-medium text-zinc-500 dark:text-zinc-300">
                       <LinkIcon data-hover-icon className="h-6 w-6 flex-none" />

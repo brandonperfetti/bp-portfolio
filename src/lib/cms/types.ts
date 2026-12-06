@@ -153,6 +153,8 @@ export interface CmsEntityItem {
   description: string
   logo?: string
   link?: CmsLinkItem
+  /** Names of the technologies linked to this project. */
+  techLabels?: string[]
   category?: string
   /** Self-assessed proficiency tier (tech-stack rows only). */
   proficiency?: string
