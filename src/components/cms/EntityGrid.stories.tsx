@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { expect, userEvent, within } from 'storybook/test'
 
 import { EntityGrid } from '@/components/cms/EntityGrid'
 
@@ -30,5 +31,15 @@ export const Projects: Story = {
         description: 'A notebook for recipes and kitchen experiments.',
       },
     ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const link = await canvas.findByRole('link', { name: 'Recipe Search' })
+    const stack = canvas.getByRole('list', { name: 'Technology stack' })
+
+    await expect(within(stack).getByText('PostgreSQL')).toBeVisible()
+    await expect(link).toHaveAttribute('href', 'https://example.com')
+    await userEvent.tab()
+    await expect(link).toHaveFocus()
   },
 }

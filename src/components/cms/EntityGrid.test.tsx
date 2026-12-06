@@ -41,7 +41,13 @@ vi.mock('next/link', () => ({
 }))
 
 vi.mock('@/components/motion/ScrollReveal', () => ({
-  ScrollReveal: ({ children }: any) => <>{children}</>,
+  ScrollReveal: ({
+    children,
+    targets,
+  }: {
+    children: React.ReactNode
+    targets: string
+  }) => <div data-reveal-targets={targets}>{children}</div>,
 }))
 
 vi.mock('@/components/motion/HoverMotionCard', () => ({
@@ -90,9 +96,9 @@ afterEach(() => {
   cleanup()
 })
 
-it('renders project technology labels only for cards with a stack', () => {
+it('renders technology labels without adding them to the card reveal', () => {
   const [project, otherProject] = makeProjects(2)
-  render(
+  const { container } = render(
     <EntityGrid
       items={[
         { ...project, techLabels: ['PostgreSQL', 'pgvector'] },
@@ -105,6 +111,9 @@ it('renders project technology labels only for cards with a stack', () => {
   const stack = screen.getByRole('list', { name: 'Technology stack' })
   expect(within(stack).getByText('PostgreSQL')).toBeVisible()
   expect(within(stack).getByText('pgvector')).toBeVisible()
+  const reveal = container.querySelector('[data-reveal-targets]')!
+  const targets = reveal.getAttribute('data-reveal-targets')!
+  expect(reveal.querySelectorAll(targets)).toHaveLength(2)
 })
 
 describe('EntityGrid pagination (#88)', () => {

@@ -182,6 +182,12 @@ describe('CMS repo cacheTag / cacheLife wiring', () => {
       expect(rec.profiles).toContain('cmsContent')
     })
   }
+
+  it('invalidates project technology labels when a tech-stack entry changes', async () => {
+    await getCmsProjects()
+
+    expect(rec.tags).toEqual(expect.arrayContaining(['projects', 'tech-stack']))
+  })
 })
 
 /**
