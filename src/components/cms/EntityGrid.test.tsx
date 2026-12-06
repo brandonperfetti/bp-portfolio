@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   afterEach,
@@ -88,6 +88,23 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+})
+
+it('renders project technology labels only for cards with a stack', () => {
+  const [project, otherProject] = makeProjects(2)
+  render(
+    <EntityGrid
+      items={[
+        { ...project, techLabels: ['PostgreSQL', 'pgvector'] },
+        otherProject,
+      ]}
+      label="Projects pagination"
+    />,
+  )
+
+  const stack = screen.getByRole('list', { name: 'Technology stack' })
+  expect(within(stack).getByText('PostgreSQL')).toBeVisible()
+  expect(within(stack).getByText('pgvector')).toBeVisible()
 })
 
 describe('EntityGrid pagination (#88)', () => {
