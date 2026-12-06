@@ -11,13 +11,13 @@ import type { CmsEntityItem } from '@/lib/cms/types'
  * mapped to the v3 `CmsEntityItem` shape the /projects page renders.
  *
  * @remarks `'use cache: remote'` so a `projects` tag purge reaches every
- * serverless instance, not only the one that ran the hook (#118).
- * @returns `null` when the collection is empty so the page falls back to its
- * hard-coded v3 project list until content is populated.
+ * serverless instance, not only the one that ran the hook (#118). A tech
+ * rename or deletion also invalidates cached project labels.
+ * @returns `null` when the collection is empty.
  */
 export const getCmsProjects = async (): Promise<CmsEntityItem[] | null> => {
   'use cache: remote'
-  cacheTag(CMS_TAGS.projects)
+  cacheTag(CMS_TAGS.projects, CMS_TAGS.tech)
   cacheLife('cmsContent')
   const payload = await getPayload({ config: configPromise })
   const { docs } = await payload.find({
@@ -37,6 +37,15 @@ export const getCmsProjects = async (): Promise<CmsEntityItem[] | null> => {
     link: p.link
       ? { href: p.link, label: p.linkLabel || new URL(p.link).hostname }
       : undefined,
+    techLabels: Array.from(
+      new Set(
+        p.tech?.flatMap((technology) =>
+          typeof technology === 'object' && technology?.name
+            ? [technology.name]
+            : [],
+        ),
+      ),
+    ),
     order: index,
     updatedAt: p.updatedAt,
   }))
