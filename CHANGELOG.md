@@ -12,6 +12,19 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.06
+
+Project cards show the technologies linked in Payload.
+Release PR [#557](https://github.com/brandonperfetti/bp-portfolio/pull/557) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.06).
+
+**Visitors and CMS editors**
+
+- Cards on `/projects` show the selected technologies in the order set by
+  the editor. Renaming or removing a technology refreshes the labels (#556).
+- The Corvus and Agent Working Agreements entries are prepared separately
+  in the CMS workflow (#550).
+
 ## v2026.12.04
 
 Updates three dependencies to versions that address published security
