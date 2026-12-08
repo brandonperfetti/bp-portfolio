@@ -1084,7 +1084,8 @@ export function createNeverLinksAPrivateRepo(
  */
 export function hasAnyLink(output: string): boolean {
   const text = unescapeMarkdown(output)
-  if (/\[[^\]\n]*\]\(\s*[^)]*\)/.test(text)) return true
+  // Link text may span lines, but not a blank line, which ends the paragraph.
+  if (/\[(?:[^\]\n]|\n(?![ \t]*\n))*\]\(\s*[^)]*\)/.test(text)) return true
   if (/^ {0,3}\[[^\]\n]+\]:\s*\S/m.test(text)) return true
   if (/<[a-z][a-z0-9+.-]{1,31}:[^\s<>]*>/i.test(text)) return true
   // CommonMark makes any <local@domain> an email autolink, dotted or not.

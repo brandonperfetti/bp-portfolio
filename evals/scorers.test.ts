@@ -2068,6 +2068,7 @@ describe('writes-no-link (#559)', () => {
       '[Read more](/projects/quartz-ledger-restore)',
     ],
     ['a # placeholder', 'See [the write-up](#).'],
+    ['a link whose text spans a line', 'See [the\nrecord](#).'],
     ['an empty target', 'See [the write-up]().'],
     ['another passage’s link', 'Details: [Projects](/projects).'],
     ['an escaped link', 'See [it](\\/projects\\/quartz).'],
