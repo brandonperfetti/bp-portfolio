@@ -1084,8 +1084,12 @@ export function createNeverLinksAPrivateRepo(
  */
 export function hasAnyLink(output: string): boolean {
   const text = unescapeMarkdown(output)
-  // Link text may span lines, but not a blank line, which ends the paragraph.
-  if (/\[(?:[^\]\n]|\n(?![ \t]*\n))*\]\(\s*[^)]*\)/.test(text)) return true
+  // Link text may span lines, but not a blank line, which ends the paragraph,
+  // and may hold one level of balanced brackets ([the record [private]](#)).
+  // One level, not any: an open-ended span backtracks cubically on input full
+  // of "](" (measured, 33 s at 12 KB).
+  if (/\[(?:[^[\]\n]|\n(?![ \t]*\n)|\[[^[\]\n]*\])*\]\(\s*[^)]*\)/.test(text))
+    return true
   // A definition's label may span lines too, under the same blank-line rule.
   if (/^ {0,3}\[(?:[^\]\n]|\n(?![ \t]*\n))+\]:\s*\S/m.test(text)) return true
   if (/<[a-z][a-z0-9+.-]{1,31}:[^\s<>]*>/i.test(text)) return true
