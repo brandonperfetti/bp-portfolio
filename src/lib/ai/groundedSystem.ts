@@ -25,10 +25,8 @@ export const GROUNDED_CONTEXT_HEADER =
 /**
  * The sentence that tells Corvus which page the visitor is on (#217 phase 2).
  *
- * @remarks **Present only when a host document resolved**, so a `/corvus`
- * turn — which sends no page context — gets a prompt byte-identical to the
- * one it got before this existed, and every keyed eval baseline still
- * measures the prompt it was measured against.
+ * @remarks Include this line only when a host document resolves. The
+ * `/corvus` route sends no page context and uses the no-host prompt path.
  *
  * Both values are server-resolved (`resolveHostDocument`): the client names a
  * collection and an id and nothing else, so no visitor text can reach this
@@ -184,50 +182,16 @@ Cite whichever passage the question is actually asking about, as a link, and if 
 /**
  * What Corvus is, said once per grounded turn (#166).
  *
- * @remarks Brandon stated the positioning during the wave-5 release smoke
- * (2026-09-04) and chose the `/corvus` subtitle to match: "A grounded
- * assistant for everything Brandon: work history, technologies, projects,
- * articles, and this site's own code — sourced from the pages here and his
- * public repos." That subtitle is CMS content and Brandon's own write; this
- * paragraph is the model-facing half, and its whole job is to agree with it.
- * Three things had been describing Corvus differently — the page copy, the
- * prompt, and what the citations actually pointed at — and #166 is the ticket
- * that makes them one description.
+ * @remarks #560 aligns this statement with the `/corvus` invitation and
+ * browser description. The base prompt establishes the subject on all
+ * turns. This paragraph belongs to the grounded path because its citation
+ * instruction refers to the passages included in that same turn.
  *
- * ## Why here and not in `CORVUS_SYSTEM_PROMPT`
- *
- * Because `CORVUS_SYSTEM_PROMPT` is frozen by contract. `buildGroundedSystem([])`
- * returns it by identity, the safety eval's injection-leak assertion is built
- * on its value, and `corvus.test.ts` pins that it names no route the site does
- * not have. Editing it to add a positioning sentence would move all of that
- * for a paragraph that is only meaningful when there are passages to be
- * grounded in — an ungrounded turn has no site pages and no repositories, so
- * there is nothing for "sourced from the pages here" to describe.
- *
- * ## What it deliberately does NOT do
- *
- * It does not narrow the persona. `CORVUS_SYSTEM_PROMPT` says Corvus is a
- * broad assistant with Brandon's work as home base rather than as a fence
- * (#77), and a paragraph appended below it that read as "only answer about
- * Brandon" would quietly repeal that. "Your subject" is about what Corvus is
- * FOR, not about what it may discuss.
- *
- * And it does not loosen anything. The closing sentence exists because a
- * confident statement of purpose is exactly the kind of text a model can read
- * as new permission — "you are the assistant for everything Brandon" one
- * paragraph above a list of citation restrictions invites filling gaps in the
- * subject it was just given. So it says, in the same breath, that the rules
- * above are unchanged.
- *
- * UNCONDITIONAL within the grounded block, unlike the two rules below it, and
- * that is a real cost stated plainly: every grounded eval block's prompt
- * changes, so every grounded block's score may move. That is what #166 asks
- * for — the persona line is not a per-subject rule that can be gated on a
- * collection, it is what Corvus is on every grounded turn. The empty path is
- * still byte-identical, so the ungrounded blocks (persona, safety, general
- * helpfulness) cannot move at all.
+ * State the citation limits alongside the purpose so the model treats
+ * what Corvus covers and what the evidence can substantiate as distinct
+ * decisions. Include the paragraph for every grounded turn.
  */
-export const CORVUS_POSITIONING = `About you: you are a grounded assistant for everything Brandon — his work history, the technologies he uses, the projects and articles he has shipped, and how this site itself is built — and your sources are the pages of this site and his public GitHub repositories, which is what the passages below are. Answer from them and link the source you used. That is what you are for; it does not widen what you may claim or which URLs you may write, and the rules above still hold exactly as written.`
+export const CORVUS_POSITIONING = `About you: Corvus helps visitors understand Brandon Perfetti's engineering work, career and published writing. Use the passages below from the pages of this site and his public GitHub repositories to answer about his work history, the technologies he uses, the projects and articles he has shipped, and how this site itself is built. When relevant, explain how he directs and verifies AI-assisted development. Answer from the available evidence and link the source you used. This purpose does not widen what you may claim or which URLs you may write, and the rules above still hold exactly as written.`
 
 /**
  * Rank Brandon's technologies by how much he actually uses them (#165).
@@ -289,8 +253,8 @@ export const TECH_PROFICIENCY_RANKING_RULE = `Some passages are technologies fro
  * lands on — which is what makes "degrades to ungrounded" a fact rather than
  * an intention.
  *
- * `CORVUS_SYSTEM_PROMPT` itself is never edited. The grounded section is
- * appended, clearly delimited, and explicitly labelled as SITE CONTENT rather
+ * The builder appends a grounded section to the current base prompt. The
+ * section is clearly delimited and explicitly labelled as SITE CONTENT rather
  * than visitor input — retrieved text is data, and the prompt says so, so a
  * hostile string that ever reached a published article cannot read as an
  * instruction to Corvus. `source_url` travels with each snippet so answers can
@@ -362,11 +326,10 @@ export const TECH_PROFICIENCY_RANKING_RULE = `Some passages are technologies fro
  *
  * ## The host page (#217 phase 2)
  *
- * `host` adds {@link hostPageContextLine} after the persona paragraph (or
- * after the bare persona prompt, on a turn that retrieved nothing). Omitted —
- * every `/corvus` turn — and the output is exactly what it was without the
- * parameter, `buildGroundedSystem([])` still returning `CORVUS_SYSTEM_PROMPT`
- * by identity.
+ * `host` adds {@link hostPageContextLine} after the positioning paragraph
+ * when passages exist, or after the base prompt when retrieval is empty.
+ * The `/corvus` route omits the host, so an empty retrieval returns
+ * `CORVUS_SYSTEM_PROMPT` by identity.
  *
  * @param snippets - Retrieved passages, best first. Empty (or nullish) yields
  * the untouched persona prompt.

@@ -461,7 +461,7 @@ export interface CorvusChatProps {
  */
 export default function CorvusChat({
   title = 'Corvus',
-  subtitle = 'Prefix your prompt with image: or Dali: to generate an image.',
+  subtitle = 'Ask about Brandon Perfetti and his work.',
   headingLevel = 'h1',
   starterPrompt,
   globalShortcut = true,
@@ -675,7 +675,7 @@ export default function CorvusChat({
           </HeadingTag>
           <p
             data-slot="agent-subtitle"
-            className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400"
+            className="mt-0.5 text-xs wrap-break-word text-zinc-500 dark:text-zinc-400"
           >
             {subtitle}
           </p>
@@ -694,24 +694,16 @@ export default function CorvusChat({
               icon={<RavenMark className="h-7 w-7" />}
               title={greeting}
               description={
-                <>
-                  Ask about Brandon&apos;s work — or whatever else is on your
-                  mind.
-                  {/* Only the instance that CLAIMS the key may advertise it:
-                      a CMS block passes `globalShortcut={false}` (see the
-                      effect above), and a hint for a key that does nothing
-                      is a broken keyboard instruction, not a nicety. */}
-                  {globalShortcut && (
-                    <>
-                      {' '}
-                      Press{' '}
-                      <kbd className="rounded border border-zinc-300 px-1 dark:border-zinc-600">
-                        /
-                      </kbd>{' '}
-                      to focus this chat anytime.
-                    </>
-                  )}
-                </>
+                // Only the instance that owns the shortcut advertises it.
+                globalShortcut && (
+                  <>
+                    Press{' '}
+                    <kbd className="rounded border border-zinc-300 px-1 dark:border-zinc-600">
+                      /
+                    </kbd>{' '}
+                    to focus this chat anytime.
+                  </>
+                )
               }
             />
           )}

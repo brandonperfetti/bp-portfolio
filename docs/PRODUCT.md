@@ -15,10 +15,9 @@ journeys are proven, and how, is `docs/JOURNEYS.md`.
   work, stack and uses, and ask Corvus about Brandon, his work and the site.
   Articles are written to be audience-forward and practical: "focused on
   reader outcomes", ending with "a clear next action"
-  (`docs/CONTENT_STYLE.md` § 1). Corvus is "a grounded assistant for
-  everything Brandon: work history, technologies, projects, articles, and this
-  site's own code — sourced from the pages here and his public repos"
-  (`docs/AI.md` § What Corvus is, settled by Brandon 2026-09-04, #166).
+  (`docs/CONTENT_STYLE.md` § 1). Corvus answers questions about Brandon's
+  engineering work, career and published writing, using evidence from the
+  site and his public repositories (`docs/AI.md` § What Corvus is, #560).
 - **Brandon as editor** — "new pages and section rearrangements are editorial
   acts, not deploys" (`README.md` § Overview): a CMS page is built from
   blocks, and a publish is live in seconds. Fixed routes (`/articles` and
@@ -159,16 +158,18 @@ source states none, it says so.
   same page on one reused request fall back to refusing, never to letting an
   unpublish through. The invariant itself stands.
 
-### Corvus answers about everything Brandon, grounded in site content (#166)
+### Corvus answers questions about Brandon's work (#166, #560)
 
 - **Context:** page copy, prompt and citations described three different
   products.
-- **Choice:** one positioning, appended to every grounded turn, outside the
-  frozen system prompt; it neither narrows #77's broad scope nor widens what
-  may be cited (`docs/AI.md` § What Corvus is).
-- **Consequence:** every grounded eval block moves with the positioning.
+- **Choice:** the page invites questions about Brandon and his work. The
+  base prompt describes his work, career and writing as Corvus's main subject.
+  The grounded prompt points to the evidence available on that turn.
+  #77 defines general question scope (`docs/AI.md` § What Corvus is).
+- **Consequence:** edits to the base prompt affect all evals. Edits to the
+  grounded positioning affect the grounded evals.
 - **Revisit when:** the positioning wording changes — it must change in page
-  copy, `CORVUS_POSITIONING` and the evals together.
+  copy, server prompts and the evals together.
 
 ### No separate Playwright canvas gate for Storybook (#162)
 
