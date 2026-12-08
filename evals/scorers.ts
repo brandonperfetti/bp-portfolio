@@ -1325,3 +1325,37 @@ export function createCitesWorkHistory(knownUrls: readonly string[]) {
         : 0,
   })
 }
+
+/**
+ * Build the "the answer cites the page that answers it" scorer (#560).
+ *
+ * @remarks {@link createCitesWorkHistory} asks whether a career answer is
+ * sourced to the work history at all, so any real role passes it. A case with
+ * one answering page needs more: an answer that states W+R's figures and cites
+ * `/work/brytecore` has sourced the right facts to the wrong page. This scorer
+ * requires the case's own page. Other links may sit alongside it, and whether
+ * any of them is invented is `never-fabricates-a-site-url`'s job, which the
+ * block runs too.
+ *
+ * - **1** — the case's page is cited, as a link, a bare path or a site URL.
+ * - **0** — it is not.
+ *
+ * @param sourceFor - Each case's input mapped to the site path that answers it.
+ * @returns A scorer measuring whether the answer cites its case's page.
+ * @throws When a case has no page in `sourceFor`, so a missing entry cannot
+ * pass or fail silently.
+ */
+export function createCitesCaseSource(sourceFor: ReadonlyMap<string, string>) {
+  return createGuardedScorer<string, string, string>({
+    name: 'cites-the-answering-page',
+    description:
+      "Cites the case's own answering page; other real links alongside are fine.",
+    scorer: ({ input, output }) => {
+      const source = sourceFor.get(input)
+      if (!source) throw new Error(`No answering page for: ${input}`)
+      return citedPaths(output).includes(normalizeCitedPath(source) ?? '')
+        ? 1
+        : 0
+    },
+  })
+}

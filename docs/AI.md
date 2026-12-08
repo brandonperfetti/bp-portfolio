@@ -1603,8 +1603,9 @@ Two known gaps in that snapshot:
   one more: a broad career question must cite `/work` or a role Page
   (`cites-the-work-history`), over its own corpus (§ The career-intent nudge).
   #560 adds the first two-turn block: a follow-up that names no employer must
-  state the fact and cite the role, over the same corpus (§ Follow-ups: the
-  previous turn fills empty slots).
+  state the fact and cite the page that answers it (`cites-the-answering-page`;
+  any other role would pass `cites-the-work-history`), over the same corpus
+  (§ Follow-ups: the previous turn fills empty slots).
 - `evals/matrix.eval.ts` — opt-in, see below.
 
 Scorers are mostly deterministic and unit-tested at zero provider cost in
