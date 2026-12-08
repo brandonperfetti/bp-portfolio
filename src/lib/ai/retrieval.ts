@@ -600,6 +600,44 @@ async function searchWindow(
   )
 }
 
+/**
+ * Search the latest turn, then fill its empty slots from the previous turn
+ * plus the latest one (#560).
+ *
+ * @remarks The one place the follow-up rule lives, so production and the eval
+ * tier run the same step with different searches: {@link retrieveCorvusContext}
+ * passes the gated vector search, the eval harness its fixture retriever. The
+ * second search runs only when `contextQuery` is non-empty, differs from
+ * `query`, and the latest turn's window is short of `topK`. Its failure keeps
+ * the latest turn's passages; a failure of the first search rejects, as it
+ * always has, into the caller's catch.
+ *
+ * @param query - The latest user turn.
+ * @param contextQuery - The previous user turn plus the latest one, or empty.
+ * @param topK - Maximum snippets to return.
+ * @param search - One floored window for a text, best first.
+ * @returns The latest turn's window, filled by {@link fillFromContext}.
+ */
+export async function searchWithFollowUp(
+  query: string,
+  contextQuery: string | undefined,
+  topK: number,
+  search: (text: string) => CorvusSnippet[] | Promise<CorvusSnippet[]>,
+): Promise<CorvusSnippet[]> {
+  const primary = await search(query)
+  const context = contextQuery?.trim()
+  if (!context || context === query || primary.length >= topK) return primary
+  try {
+    return fillFromContext(primary, await search(context), topK)
+  } catch (error) {
+    console.error(
+      '[corvus] follow-up retrieval failed; keeping the latest turn:',
+      error,
+    )
+    return primary
+  }
+}
+
 /** Arguments for {@link retrieveCorvusContext}. */
 export interface RetrieveCorvusContextArgs {
   /** The visitor's latest message. */
@@ -621,7 +659,8 @@ export interface RetrieveCorvusContextArgs {
  * @remarks This is the whole dark-launch contract in one function. Every
  * failure path — kill switch, empty query, provider outage, embedding-dimension
  * mismatch, database error, an empty table, a query that simply misses —
- * returns `[]`, and `buildGroundedSystem([])` returns `CORVUS_SYSTEM_PROMPT`
+ * returns `[]` (or, when only a follow-up's second lookup fails, the latest
+ * turn's own passages; see below), and `buildGroundedSystem([])` returns `CORVUS_SYSTEM_PROMPT`
  * byte-identical. So the worst case of this entire feature is exactly today's
  * behavior, and #82's "no chat guardrail changes / degrade gracefully" ACs are
  * discharged by construction rather than by hoping.
@@ -642,8 +681,9 @@ export interface RetrieveCorvusContextArgs {
  * When `contextQuery` is given and the latest turn's window has fewer than
  * `topK` passages, the previous user turn plus the latest one is searched too,
  * under the same gate, floor and bounds, and fills the empty slots
- * ({@link fillFromContext}). A turn whose own window is full makes exactly the
- * one embedding and one query it always did. The about-Corvus passage and the
+ * ({@link searchWithFollowUp}). A turn whose own window is full makes exactly
+ * the one embedding and one query it always did. If the second lookup fails,
+ * the latest turn's passages are kept rather than dropped. The about-Corvus passage and the
  * site-subject mark still read the latest turn alone. A thin follow-up pays
  * one more bounded round trip before its first token.
  *
@@ -683,27 +723,12 @@ export async function retrieveCorvusContext(
     if (!query) return []
 
     const topK = args.topK ?? getRetrievalTopK()
-    const primary = await searchWindow(query, args.isAuthenticated, topK)
-
-    // A follow-up (#560): only when the latest turn left slots empty, and
-    // only to fill them. A failure here keeps the latest turn's passages
-    // rather than throwing them away in the catch below.
-    const contextQuery = args.contextQuery?.trim()
-    let snippets = primary
-    if (contextQuery && contextQuery !== query && primary.length < topK) {
-      try {
-        snippets = fillFromContext(
-          primary,
-          await searchWindow(contextQuery, args.isAuthenticated, topK),
-          topK,
-        )
-      } catch (error) {
-        console.error(
-          '[corvus] follow-up retrieval failed; keeping the latest turn:',
-          error,
-        )
-      }
-    }
+    const snippets = await searchWithFollowUp(
+      query,
+      args.contextQuery,
+      topK,
+      (text) => searchWindow(text, args.isAuthenticated, topK),
+    )
 
     // The question's subject is the latest turn's, whatever came before it.
     return markSiteSubject(query, withAboutCorvusSnippet(query, snippets))

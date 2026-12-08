@@ -904,7 +904,8 @@ evidence/2026-12-08-bp-560-a02-followup-retrieval/]`.
 `retrieveCorvusContext` now takes a `contextQuery`: the previous user turn and
 the latest one, on two lines (`extractContextQuery`). It is searched only when
 the latest turn's own window has empty slots, and only fills them
-(`fillFromContext`):
+(`searchWithFollowUp`, which the eval harness calls too, and
+`fillFromContext`):
 
 - **The latest turn keeps every slot it fills.** Joining the turns into one
   query fixed the follow-ups but evicted three to five of the right passages
@@ -921,8 +922,13 @@ the latest turn's own window has empty slots, and only fills them
   site-subject mark and the career nudge on the latest window are unchanged.
 
 On the recorded development conversations, the fill put the answering passage
-in the window for three of the four follow-ups the latest turn missed, and A02,
-held out of that choice, gained the "How I got here" chunk. One follow-up ("At
+in the window for three of the four follow-ups the latest turn missed. A02's
+follow-up and its answers were held out of that choice (its opening question
+does open two of the topic-switch controls), and with the fill A02 gained the
+"How I got here" chunk. One side effect is intended and worth knowing: a topic
+switch whose own window is thin ("Does it store my conversation?" after a
+projects question) now gets the earlier topic's passages in its empty slots,
+after all of its own. One follow-up ("At
 which job did that start for him?" after an AI question) is missed by every
 strategy measured. What it does to live answers is a signed-in check of A02 on
 staging after the merge, recorded on #560.
@@ -1511,6 +1517,11 @@ never in the database, so losing it to a database or provider outage would be a
 failure with no excuse. Every other question still degrades to the untouched
 persona prompt, and `CORVUS_DISABLE_RETRIEVAL` still returns `[]`
 unconditionally.
+
+**A follow-up's second lookup (#560) degrades to the first.** When the
+previous-turn search fails, the turn keeps the passages its own search found
+instead of dropping to `[]`; only a failure of the first search takes the paths
+above.
 
 A query that "misses" is a real path, not a theoretical one.
 `applySimilarityFloor` over-fetches 4× and discards everything under

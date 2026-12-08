@@ -250,10 +250,14 @@ const openingFor = new Map(
 
 evalite('Corvus site facts · a follow-up refers back to an earlier turn', {
   data: async () => FOLLOW_UP_CASES,
-  task: (input) =>
-    askCorvusGroundedFollowUp([openingFor.get(input) ?? '', input], {
+  task: (input) => {
+    const opening = openingFor.get(input)
+    // A case without its opening would silently score a one-turn answer.
+    if (!opening) throw new Error(`No opening question for: ${input}`)
+    return askCorvusGroundedFollowUp([opening, input], {
       retrieve: retrieveCareer,
-    }),
+    })
+  },
   scorers: [
     containsExpectedFact,
     citesWorkHistory,
