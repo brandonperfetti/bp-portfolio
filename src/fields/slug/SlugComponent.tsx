@@ -166,7 +166,12 @@ export const SlugComponent: React.FC<SlugComponentProps> = ({
     ? `${path}.${checkboxFieldPathFromProps}`
     : checkboxFieldPathFromProps
 
-  const { value, setValue } = useField<string>({ path: path || field.name })
+  // `showError` is Payload's own flag for "this field failed validation on the
+  // last submit"; without it a required slug that formats to nothing (#566)
+  // fails only in a toast, with nothing at the field to say where or why.
+  const { value, setValue, showError } = useField<string>({
+    path: path || field.name,
+  })
 
   const { dispatchFields } = useForm()
   const { collectionSlug, hasPublishedDoc } = useDocumentInfo()
@@ -223,7 +228,11 @@ export const SlugComponent: React.FC<SlugComponentProps> = ({
   return (
     <div className="field-type slug-field-component">
       <div className="label-wrapper">
-        <FieldLabel htmlFor={`field-${path}`} label={label} />
+        <FieldLabel
+          htmlFor={`field-${path}`}
+          label={label}
+          required={Boolean(field.required)}
+        />
 
         <Button className="lock-button" buttonStyle="none" onClick={handleLock}>
           {locked ? 'Unlock' : 'Lock'}
@@ -235,6 +244,8 @@ export const SlugComponent: React.FC<SlugComponentProps> = ({
         onChange={setValue}
         path={path || field.name}
         readOnly={Boolean(readOnly)}
+        required={Boolean(field.required)}
+        showError={showError}
         htmlAttributes={describedByDescription(descriptionId)}
       />
 

@@ -152,6 +152,15 @@ describe('credentialUrl (#566)', () => {
     )
   })
 
+  it('refuses an array, which would be stored as JSON text', () => {
+    expect(
+      validateCredentialUrl(
+        ['https://issuer.example/cert'] as never,
+        validationOptions(),
+      ),
+    ).toEqual(expect.stringContaining('single https://'))
+  })
+
   it.each([undefined, null, ''])('accepts an empty value (%s)', (value) => {
     expect(validateCredentialUrl(value as never, validationOptions())).toBe(
       true,
@@ -177,6 +186,9 @@ describe('expiryDate (#566)', () => {
 
   it('refuses an expiry before the issue date', () => {
     expect(expiryNotBeforeIssued('2026-04-01', '2026-03-31')).toBe(false)
+    // Extended years: an ISO string slice would compare these wrongly.
+    expect(expiryNotBeforeIssued('+010000-01-02', '+010000-01-01')).toBe(false)
+    expect(expiryNotBeforeIssued('9999-12-31', '+010000-01-01')).toBe(true)
     expect(
       validateExpiryDate(
         '2025-04-01T12:00:00.000Z' as never,

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   formFields: {} as Record<string, { value: unknown }>,
   hasPublishedDoc: { value: false },
   setValue: vi.fn(),
+  showError: { value: false },
   value: { current: '' as string },
 }))
 
@@ -30,7 +31,12 @@ vi.mock('@payloadcms/ui', () => ({
       {children}
     </button>
   ),
-  FieldLabel: ({ label }: { label: string }) => <span>{label}</span>,
+  FieldLabel: ({ label, required }: { label: string; required?: boolean }) => (
+    <span>
+      {label}
+      {required ? ' (required)' : ''}
+    </span>
+  ),
   // `htmlAttributes` is spread onto the `<input>`, and spread LAST, because
   // that is what the pinned `@payloadcms/ui@3.86.0` dist does
   // (`dist/fields/Text/Input.js`: `...(htmlAttributes ?? {})` after every
@@ -39,13 +45,16 @@ vi.mock('@payloadcms/ui', () => ({
   TextInput: ({
     htmlAttributes,
     readOnly,
+    showError,
     value,
   }: {
     htmlAttributes?: Record<string, string>
     readOnly?: boolean
+    showError?: boolean
     value?: string
   }) => (
     <input
+      aria-invalid={showError ? true : undefined}
       readOnly={readOnly}
       value={value ?? ''}
       onChange={() => {}}
@@ -56,7 +65,11 @@ vi.mock('@payloadcms/ui', () => ({
     collectionSlug: mocks.collectionSlug.value,
     hasPublishedDoc: mocks.hasPublishedDoc.value,
   }),
-  useField: () => ({ setValue: mocks.setValue, value: mocks.value.current }),
+  useField: () => ({
+    setValue: mocks.setValue,
+    showError: mocks.showError.value,
+    value: mocks.value.current,
+  }),
   useForm: () => ({ dispatchFields: mocks.dispatchFields }),
   useFormFields: (
     selector: (state: [Record<string, { value: unknown }>]) => unknown,
@@ -137,6 +150,29 @@ describe('slugFieldDescription for a collection no route resolves (#566)', () =>
       expect(description).not.toMatch(/published URL|automatic redirect/)
     },
   )
+})
+
+describe('SlugComponent required and error state (#566)', () => {
+  beforeEach(() => {
+    mocks.showError.value = false
+  })
+
+  it('marks a required slug as required and shows its validation error', () => {
+    mocks.showError.value = true
+    renderSlug({
+      field: { name: 'slug', type: 'text', label: 'Slug', required: true },
+    } as never)
+    expect(screen.getByText('Slug (required)')).toBeTruthy()
+    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBe(
+      'true',
+    )
+  })
+
+  it('leaves an optional slug unmarked and without an error', () => {
+    renderSlug()
+    expect(screen.queryByText('Slug (required)')).toBeNull()
+    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBeNull()
+  })
 })
 
 describe('resolvedPublicPath', () => {

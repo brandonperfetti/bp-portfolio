@@ -52,24 +52,30 @@ export const validateCredentialUrl: TextFieldValidation = (value, options) => {
   const base = validations.text(value, options)
   if (base !== true) return base
   if (value === null || value === undefined || value === '') return true
-  return isHttpsUrl(String(value))
+  // A scalar string only: an array would pass on its string coercion and then
+  // be written to the varchar column as JSON text.
+  if (typeof value !== 'string') {
+    return 'Use a single https:// address.'
+  }
+  return isHttpsUrl(value)
     ? true
     : 'Use a full https:// address, such as https://example.com/certificate/123.'
 }
 
 /**
- * A date's UTC calendar day, `YYYY-MM-DD`, or `undefined` when unreadable.
+ * A date's UTC calendar day as a day count since the epoch, or `undefined`
+ * when unreadable.
  *
  * @remarks Both date fields are day-only, so they compare by day. Comparing
  * instants would refuse a same-day expiry whenever the two arrive in different
  * forms: an issue date stored at noon UTC (the convention for day-only fields
  * here) against an expiry sent as a bare `2026-04-01`, which parses as midnight.
  */
-const utcDay = (value: unknown): string | undefined => {
+const utcDay = (value: unknown): number | undefined => {
   const time = new Date(value as string | Date).getTime()
-  return Number.isNaN(time)
-    ? undefined
-    : new Date(time).toISOString().slice(0, 10)
+  // A day number, not an ISO string slice: extended years (`+010000-…`)
+  // make string slices compare wrongly.
+  return Number.isNaN(time) ? undefined : Math.floor(time / 86_400_000)
 }
 
 /**
@@ -89,7 +95,7 @@ export const expiryNotBeforeIssued = (
   if (!issued || !expiry) return true
   const issuedDay = utcDay(issued)
   const expiryDay = utcDay(expiry)
-  if (!issuedDay || !expiryDay) return true
+  if (issuedDay === undefined || expiryDay === undefined) return true
   return expiryDay >= issuedDay
 }
 
