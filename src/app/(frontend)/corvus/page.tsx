@@ -11,7 +11,7 @@ import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 const defaultCorvusMeta: Metadata = {
   title: 'Corvus',
   description:
-    'Chat with Corvus using streaming responses and image generation prompts.',
+    'Ask Corvus about Brandon Perfetti’s engineering work, career and published writing, including how he directs and verifies AI-assisted development.',
 }
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -44,9 +44,7 @@ function CorvusChatSkeleton() {
 export default async function CorvusPage() {
   const page = await getCmsPageByPath('/corvus')
   const headingText = page?.title || 'Corvus'
-  const subtitleText =
-    page?.subtitle ||
-    'Prefix your prompt with image: or Dali: to generate an image.'
+  const subtitleText = page?.subtitle || undefined
 
   return (
     <Container className="py-0">

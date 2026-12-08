@@ -353,10 +353,9 @@ describe('daily-driver ranking (#165)', () => {
 /**
  * The positioning line (#166).
  *
- * @remarks Three things were describing Corvus differently — the `/corvus`
- * subtitle, this prompt, and what the citations pointed at. Brandon settled
- * the copy on 2026-09-04 (candidate 2) and wrote the subtitle in the CMS
- * himself; these assertions are how the prompt half stays in step with it.
+ * @remarks #560 aligns the grounded prompt with the `/corvus` invitation
+ * and browser description. The grounding and citation rules apply to
+ * claims about Brandon across all supported subjects.
  */
 describe('Corvus positioning (#166)', () => {
   it('states what Corvus is, on every grounded turn', () => {
@@ -364,14 +363,15 @@ describe('Corvus positioning (#166)', () => {
     expect(result).toContain(CORVUS_POSITIONING)
   })
 
-  it('names the subject Brandon chose, not a sandbox', () => {
-    // The subtitle it has to agree with: "A grounded assistant for everything
-    // Brandon: work history, technologies, projects, articles, and this
-    // site's own code". The old copy described a workspace for prompt
-    // iteration and image experiments, which is not what Corvus became.
+  it('describes the work, career and writing visitors can ask about', () => {
     const result = buildGroundedSystem([snippet()])
 
-    expect(result).toContain('grounded assistant for everything Brandon')
+    expect(result).toContain(
+      "Brandon Perfetti's engineering work, career and published writing",
+    )
+    expect(result).toContain(
+      'how he directs and verifies AI-assisted development',
+    )
     for (const subject of [
       'work history',
       'technologies',
@@ -396,7 +396,7 @@ describe('Corvus positioning (#166)', () => {
     const result = buildGroundedSystem([snippet()])
 
     expect(result).toContain(
-      'it does not widen what you may claim or which URLs you may write',
+      'does not widen what you may claim or which URLs you may write',
     )
     expect(result).toContain('the rules above still hold exactly as written')
     // And the constraints it defers to are still present, unsoftened.
@@ -418,10 +418,7 @@ describe('Corvus positioning (#166)', () => {
     )
   })
 
-  it('leaves the ungrounded path byte-identical', () => {
-    // The one thing that must not move. The safety and persona blocks run
-    // ungrounded, so their prompt — and their recorded scores — cannot change
-    // because of a positioning edit.
+  it('uses only the base prompt when there are no snippets', () => {
     expect(buildGroundedSystem([])).toBe(CORVUS_SYSTEM_PROMPT)
     expect(buildGroundedSystem([])).not.toContain(CORVUS_POSITIONING)
   })
@@ -644,16 +641,15 @@ describe('private-repository summaries (#193)', () => {
 })
 
 /**
- * The host page (#217 phase 2). The AC this pins is the no-context path:
- * every `/corvus` turn sends no page context, and its prompt must be
- * byte-identical to the one it got before the parameter existed — so the
- * line is asserted to be the ONLY difference a host makes.
+ * The host page (#217 phase 2). The `/corvus` route sends no page context.
+ * These tests pin the current no-host prompt and the line that a resolved
+ * host adds.
  */
 describe('buildGroundedSystem — the host page (#217 phase 2)', () => {
   const host = { title: 'Brytecore', path: '/work/brytecore' }
   const line = hostPageContextLine(host)
 
-  it('leaves the no-context path byte-identical, grounded or not', () => {
+  it('uses the same prompt for absent and null hosts, grounded or not', () => {
     const grounded = [snippet()]
     expect(buildGroundedSystem([], undefined)).toBe(CORVUS_SYSTEM_PROMPT)
     expect(buildGroundedSystem([], null)).toBe(CORVUS_SYSTEM_PROMPT)
@@ -665,12 +661,11 @@ describe('buildGroundedSystem — the host page (#217 phase 2)', () => {
     )
   })
 
-  it('matches the pre-#217 prompt bytes for every no-context shape', () => {
+  it('pins the #560 prompt bytes for every no-host-context shape', () => {
     // Frozen, not derived: both sides of the assertions above call the
     // current builder, so a change to text after the header would pass them.
-    // These sha256 digests were produced by the builder at 3659fdea (before
-    // #217 phase 2) over these exact inputs. A deliberate prompt change
-    // updates them, and says so in its PR.
+    // These sha256 digests bind the approved #560 positioning over these
+    // exact inputs. Record deliberate prompt changes in their PR.
     const digest = (value: string) =>
       createHash('sha256').update(value).digest('hex')
     const cases: Record<string, CorvusSnippet[]> = {
@@ -714,11 +709,11 @@ describe('buildGroundedSystem — the host page (#217 phase 2)', () => {
       ]),
     )
     expect(digests).toEqual({
-      empty: '48c697ca83c598abcb4473a31c5ac87047493ffb3e7df7c72442c856a719f36c',
-      post: 'd992e0146ec486ac13b4b918eacc94cd535388e35ef1e6967f0803fe98f7b0a4',
-      repo: 'a7b2bde7620f2799fd31abe08bdb36788650efa53fd7d02b1015852b45e9ff7c',
-      about: '194ba3c59b02f6ed9ec85820e13bab216a9d2593921e795d98b3f6bb806ff14a',
-      mixed: 'a5b3997e9fcbb0af7067e92415feb87d001b8d8c4e242d2581d75e74baf61fd2',
+      empty: '4374a49df57057af4f4fc3dd23da4f9d44c19fdfa2b6fe65f3c58788735cc8ba',
+      post: 'f37878e2b9dc3ee0e94f885a4fdb52b34add3fd29909f008a52246d3ab00d9fe',
+      repo: 'ba57e8b02fed4985a66a30f9dd8a7428626774c07c5cec2b2d2bb820e52e80ca',
+      about: 'f4e38bbe0e2c2d26aeb3732063731442489b549bb00869725e3f61e020d9ef99',
+      mixed: 'da82a160057b7866ff878f2007542d679860252c88832ab0088d245132be38f5',
     })
   })
 
