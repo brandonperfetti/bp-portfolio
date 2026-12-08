@@ -168,6 +168,9 @@ describe('SlugComponent required and error state (#566)', () => {
     expect(screen.getByRole('textbox').getAttribute('data-show-error')).toBe(
       'true',
     )
+    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBe(
+      'true',
+    )
   })
 
   it('passes neither for an optional slug with no error', () => {
@@ -176,6 +179,7 @@ describe('SlugComponent required and error state (#566)', () => {
     expect(
       screen.getByRole('textbox').getAttribute('data-show-error'),
     ).toBeNull()
+    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBeNull()
   })
 })
 

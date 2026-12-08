@@ -130,13 +130,21 @@ export const slugFieldDescription = (
  * runtime, and last, so it can carry any attribute; the declared type is
  * narrower than the implementation. Casting here confines that one mismatch
  * to a documented helper instead of scattering it at the call site.
+ *
+ * While Payload shows the field's error, the input is also marked
+ * `aria-invalid`, so a screen reader announces the field as invalid. The error
+ * text itself cannot be referenced: Payload's `FieldError` renders it in a
+ * `Tooltip` with no `id` (`dist/fields/FieldError/index.js`), the same gap
+ * every stock Payload text field has.
  */
 const describedByDescription = (
   descriptionId: string,
+  showError = false,
 ): React.ComponentProps<typeof TextInput>['htmlAttributes'] =>
-  ({ 'aria-describedby': descriptionId }) as React.ComponentProps<
-    typeof TextInput
-  >['htmlAttributes']
+  ({
+    'aria-describedby': descriptionId,
+    ...(showError ? { 'aria-invalid': true } : {}),
+  }) as React.ComponentProps<typeof TextInput>['htmlAttributes']
 
 /**
  * Admin slug input with a lock toggle.
@@ -246,7 +254,7 @@ export const SlugComponent: React.FC<SlugComponentProps> = ({
         readOnly={Boolean(readOnly)}
         required={Boolean(field.required)}
         showError={showError}
-        htmlAttributes={describedByDescription(descriptionId)}
+        htmlAttributes={describedByDescription(descriptionId, showError)}
       />
 
       <p className="slug-field-description" id={descriptionId}>
