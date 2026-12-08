@@ -6,6 +6,7 @@ import {
   ADJACENT_CONTEXT_CASES,
   CAREER_INTENT_CASES,
   CONTACT_ROUTING_CASES,
+  FOLLOW_UP_CASES,
   GENERAL_CASES,
   OFF_SITE_CASES,
   REPO_GROUNDED_CASES,
@@ -41,6 +42,7 @@ import {
   citedPaths,
   citedRepoUrls,
   containsExpectedFact,
+  createCitesCaseSource,
   createCitesKnownSourceUrl,
   createCitesLinkedSourceUrl,
   linkedCitedPaths,
@@ -1867,6 +1869,69 @@ describe('cites-the-work-history (#236)', () => {
 
   it('fails an answer that cites nothing', async () => {
     expect(await score(scorer, 'He has held several roles.')).toBe(0)
+  })
+})
+
+describe('cites-the-answering-page (#560)', () => {
+  const question = 'How much did customer satisfaction improve?'
+  const scorer = createCitesCaseSource(
+    new Map([[question, '/work/wr-studios']]),
+  )
+
+  it('passes a citation of the case’s own page, with other links alongside', async () => {
+    expect(
+      await score(
+        scorer,
+        'It rose from 63% to 92% ([W+R Studios](/work/wr-studios), see also [/about](/about)).',
+        undefined,
+        question,
+      ),
+    ).toBe(1)
+  })
+
+  it('passes the page written as an absolute site URL', async () => {
+    expect(
+      await score(
+        scorer,
+        'Source: https://brandonperfetti.com/work/wr-studios/',
+        undefined,
+        question,
+      ),
+    ).toBe(1)
+  })
+
+  it('fails a real role page that is not this case’s page', async () => {
+    // What cites-the-work-history would score 1: right facts, wrong source.
+    expect(
+      await score(
+        scorer,
+        'At W+R Studios it rose from 63% to 92% ([Brytecore](/work/brytecore)).',
+        undefined,
+        question,
+      ),
+    ).toBe(0)
+  })
+
+  it('fails an answer that cites nothing', async () => {
+    expect(
+      await score(scorer, 'It rose from 63% to 92%.', undefined, question),
+    ).toBe(0)
+  })
+
+  it('throws for a case with no page, so it cannot pass by omission', async () => {
+    await expect(
+      score(
+        scorer,
+        'See [/work/wr-studios](/work/wr-studios).',
+        undefined,
+        'x',
+      ),
+    ).rejects.toThrow(/No answering page/)
+  })
+
+  it('names a page the career corpus has for every follow-up case', () => {
+    const urls = fixtureSourceUrls(CAREER_FIXTURE_DOCS)
+    for (const entry of FOLLOW_UP_CASES) expect(urls).toContain(entry.source)
   })
 })
 

@@ -154,6 +154,8 @@ export const CAREER_INTENT_CASES: EvalCase[] = [
 export interface FollowUpEvalCase extends EvalCase {
   /** The visitor's first question, answered live before `input` is asked. */
   opening: string
+  /** The site path that answers `input`, which the answer must cite. */
+  source: string
 }
 
 /**
@@ -176,6 +178,7 @@ export const FOLLOW_UP_CASES: FollowUpEvalCase[] = [
     input: 'How much did customer satisfaction improve while he was there?',
     expected:
       'At "W+R Studios" customer satisfaction rose from "63%" to "92%", described at /work/wr-studios.',
+    source: '/work/wr-studios',
   },
 ]
 

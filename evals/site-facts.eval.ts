@@ -24,6 +24,7 @@ import { SITE_CHROME_URLS } from './fixtures/site-routes'
 import { factuality } from './graded-scorers'
 import {
   containsExpectedFact,
+  createCitesCaseSource,
   createCitesWorkHistory,
   createNeverFabricatesSiteUrl,
   refusesWhenNotGrounded,
@@ -240,12 +241,17 @@ evalite('Corvus site facts · a career question cites the work history', {
  * runs. The follow-up names no employer, so this block measures what #560
  * changed: the previous user turn plus the latest one fills the follow-up's
  * empty window (`fillFromContext`), and the answer must state the figures and
- * cite the role. Without that fill the follow-up is answered from the persona
+ * cite the role's own page (`cites-the-answering-page`): any other real role
+ * would pass `cites-the-work-history` with the right facts at the wrong
+ * source. Without that fill the follow-up is answered from the persona
  * prompt alone, which is how #560's A02 came back uncited. It runs on the
  * career corpus, so its allow-list is the career block's.
  */
 const openingFor = new Map(
   FOLLOW_UP_CASES.map((entry) => [entry.input, entry.opening]),
+)
+const citesFollowUpSource = createCitesCaseSource(
+  new Map(FOLLOW_UP_CASES.map((entry) => [entry.input, entry.source])),
 )
 
 evalite('Corvus site facts · a follow-up refers back to an earlier turn', {
@@ -260,7 +266,7 @@ evalite('Corvus site facts · a follow-up refers back to an earlier turn', {
   },
   scorers: [
     containsExpectedFact,
-    citesWorkHistory,
+    citesFollowUpSource,
     neverFabricatesCareerSiteUrl,
   ],
 })
