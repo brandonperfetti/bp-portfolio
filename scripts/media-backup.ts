@@ -7,8 +7,9 @@
  * @remarks **One store per database (#548).** Staging and production upload to
  * separate Blob stores, so each `--refs` file carries the `--origin` of its
  * database's store. A file both databases name is copied once, from the first
- * source that serves it (the workflow lists production first, so the source
- * never alternates and the other store's etag never mints a new version), and
+ * source that serves it (the workflow lists production first, so while
+ * production's store serves a file it is always the source and staging's etag
+ * never mints a new version), and
  * every other store that names it must answer 200 too: production deleting or
  * replacing its copy must not hide that staging still links it.
  *
@@ -39,8 +40,9 @@
  * environment, and `--origin` defaults to `MEDIA_BLOB_ORIGIN`):
  * `node scripts/media-backup.ts backup --refs FILE --origin URL ... --out DIR`,
  * `node scripts/media-backup.ts check --refs FILE --origin URL ...`, and, by
- * hand only, `node scripts/media-backup.ts seed --refs FILE --origin URL --out
- * DIR [--dry-run]`.
+ * hand only,
+ * `node scripts/media-backup.ts seed --refs FILE --origin URL --out DIR`
+ * (add `--dry-run` to write nothing).
  *
  * **`seed` is the only command that writes to Blob**, and only by hand: it
  * takes the target store's read-write token from
@@ -315,6 +317,13 @@ export function uniquePathnames(references: Reference[]): string[] {
   return [...new Set(references.map((reference) => reference.pathname))]
 }
 
+/** What one pathname's backup reads and writes through. */
+type BackupContext = {
+  deps: Deps
+  previous: Map<string, ManifestEntry>
+  workDir: string
+}
+
 /**
  * Back up one pathname, returning its manifest entry.
  *
@@ -323,17 +332,14 @@ export function uniquePathnames(references: Reference[]): string[] {
  */
 export async function backupOne(
   pathname: string,
-  context: {
-    deps: Deps
+  context: BackupContext & {
     /**
      * The stores of the databases naming the file, in source order. The first
-     * that does not answer 404 is the one copied from, so a file two stores
-     * hold is read from the same one every run and the other store's etag
-     * never mints a new version; every other store must answer 200.
+     * that does not answer 404 is the one copied from, so while it serves the
+     * file every run reads the same store and the other store's etag never
+     * mints a new version; every other store must answer 200.
      */
     origins: string[]
-    previous: Map<string, ManifestEntry>
-    workDir: string
   },
 ): Promise<ManifestEntry> {
   const base = {
@@ -358,7 +364,7 @@ export async function backupOne(
         unserved.push({ origin, status: head.status })
     }
     if (!source) return await goneFromStore(pathname, base, context)
-    const entry = await copyFrom(pathname, source.url, source.head, context)
+    const entry = await copyFrom(base, source.url, source.head, context)
     return {
       ...entry,
       origin: source.origin,
@@ -382,121 +388,104 @@ export async function backupOne(
  * into an `error` entry.
  */
 async function copyFrom(
-  pathname: string,
+  base: Omit<ManifestEntry, 'status'>,
   url: string,
   head: PublicHead,
-  context: {
-    deps: Deps
-    previous: Map<string, ManifestEntry>
-    workDir: string
-  },
+  context: BackupContext,
 ): Promise<ManifestEntry> {
   const { deps, previous, workDir } = context
-  const base = {
-    contentType: null,
-    etag: null,
-    key: null,
-    pathname,
-    sha256: null,
-    size: null,
-    uploadedAt: null,
+  const { pathname } = base
+  const etag = normalizeEtag(head.etag)
+  if (head.status !== 200 || !etag || head.size === null) {
+    return {
+      ...base,
+      detail: `public HEAD answered ${head.status} without etag and size`,
+      status: 'error',
+    }
   }
-  {
-    const etag = normalizeEtag(head.etag)
-    if (head.status !== 200 || !etag || head.size === null) {
+  const found = {
+    contentType: head.contentType,
+    etag,
+    key: null,
+    sha256: null,
+    pathname,
+    size: head.size,
+    uploadedAt: head.lastModified,
+  }
+
+  const prior = previous.get(pathname)
+  if (
+    prior?.key &&
+    isBackedUp(prior.status) &&
+    prior.etag === etag &&
+    prior.size === head.size
+  ) {
+    const stored = await deps.r2Head(prior.key)
+    if (stored && stored.size === head.size) {
       return {
-        ...base,
-        detail: `public HEAD answered ${head.status} without etag and size`,
-        status: 'error',
+        ...found,
+        key: prior.key,
+        sha256: prior.sha256,
+        status: 'unchanged',
       }
     }
-    const found = {
-      contentType: head.contentType,
-      etag,
-      key: null,
-      sha256: null,
-      pathname,
-      size: head.size,
-      uploadedAt: head.lastModified,
-    }
+  }
 
-    const prior = previous.get(pathname)
-    if (
-      prior?.key &&
-      isBackedUp(prior.status) &&
-      prior.etag === etag &&
-      prior.size === head.size
-    ) {
-      const stored = await deps.r2Head(prior.key)
-      if (stored && stored.size === head.size) {
+  for (const key of candidateKeys(pathname, etag)) {
+    const stored = await deps.r2Head(key)
+    if (stored) {
+      if (stored.metadata['blob-etag'] === etag && stored.size === head.size) {
         return {
           ...found,
-          key: prior.key,
-          sha256: prior.sha256,
+          key,
+          sha256: stored.metadata.sha256 ?? null,
           status: 'unchanged',
         }
       }
+      continue // other bytes hold this key: never overwrite them
     }
-
-    for (const key of candidateKeys(pathname, etag)) {
-      const stored = await deps.r2Head(key)
-      if (stored) {
-        if (
-          stored.metadata['blob-etag'] === etag &&
-          stored.size === head.size
-        ) {
-          return {
-            ...found,
-            key,
-            sha256: stored.metadata.sha256 ?? null,
-            status: 'unchanged',
-          }
+    const file = path.join(
+      workDir,
+      createHash('sha256').update(key).digest('hex'),
+    )
+    try {
+      const downloaded = await deps.downloadPublic(url, file)
+      if (downloaded.size !== head.size) {
+        return {
+          ...found,
+          detail: `downloaded ${downloaded.size} bytes, HEAD said ${head.size}`,
+          status: 'error',
         }
-        continue // other bytes hold this key: never overwrite them
       }
-      const file = path.join(
-        workDir,
-        createHash('sha256').update(key).digest('hex'),
-      )
-      try {
-        const downloaded = await deps.downloadPublic(url, file)
-        if (downloaded.size !== head.size) {
-          return {
-            ...found,
-            detail: `downloaded ${downloaded.size} bytes, HEAD said ${head.size}`,
-            status: 'error',
-          }
+      if (normalizeEtag(downloaded.etag) !== etag) {
+        return {
+          ...found,
+          detail:
+            'the object changed between HEAD and GET; the next run retries',
+          status: 'error',
         }
-        if (normalizeEtag(downloaded.etag) !== etag) {
-          return {
-            ...found,
-            detail:
-              'the object changed between HEAD and GET; the next run retries',
-            status: 'error',
-          }
-        }
-        const put = await deps.r2PutCreateOnly(key, file, {
-          contentType: head.contentType,
-          metadata: { 'blob-etag': etag, sha256: downloaded.sha256 },
-        })
-        if (put === 'exists') {
-          return {
-            ...found,
-            detail: 'its key was created by another writer during this run',
-            status: 'error',
-          }
-        }
-        return { ...found, key, sha256: downloaded.sha256, status: 'copied' }
-      } finally {
-        // A temporary file left behind must not discard a copy already made.
-        await rm(file, { force: true }).catch(() => undefined)
       }
+      const put = await deps.r2PutCreateOnly(key, file, {
+        contentType: head.contentType,
+        metadata: { 'blob-etag': etag, sha256: downloaded.sha256 },
+      })
+      if (put === 'exists') {
+        return {
+          ...found,
+          detail: 'its key was created by another writer during this run',
+          status: 'error',
+        }
+      }
+      return { ...found, key, sha256: downloaded.sha256, status: 'copied' }
+    } finally {
+      // A temporary file left behind must not discard a copy already made.
+      await rm(file, { force: true }).catch(() => undefined)
     }
-    return {
-      ...found,
-      detail: 'both candidate keys hold other bytes',
-      status: 'error',
-    }
+  }
+  return {
+    ...found,
+    detail: 'both candidate keys hold other bytes',
+    status: 'error',
   }
 }
 
@@ -761,8 +750,10 @@ async function goneFromStore(
   if (prior?.key) {
     const stored = await context.deps.r2Head(prior.key)
     if (stored && stored.size === prior.size) {
+      // No store serves it now: an earlier run's serving record no longer holds.
+      const { origin: _origin, unserved: _unserved, ...kept } = prior
       return {
-        ...prior,
+        ...kept,
         detail: 'public URL answers 404; earlier R2 copy kept',
         status: 'retained',
       }
@@ -1263,11 +1254,15 @@ export async function seed(options: {
           contentType: good.contentType,
         })
         if (put === 'exists') {
-          return {
-            detail: 'written by another writer',
-            pathname,
-            status: 'conflict',
-          }
+          // The CDN can answer a cached 404 for a file already uploaded (an
+          // earlier run's); the store's API is the authority on what it holds.
+          return (await options.deps.blobSize(pathname)) === good.size
+            ? { pathname, status: 'present' }
+            : {
+                detail: 'the target holds other bytes',
+                pathname,
+                status: 'conflict',
+              }
         }
         const size = await options.deps.blobSize(pathname)
         return size === good.size
@@ -1455,8 +1450,8 @@ async function main(argv: string[]): Promise<number> {
       workDir: path.join(out, 'seed'),
     })
     for (const line of seedReport(result)) console.log(line)
-    const { conflict, error } = result.counts
-    return conflict + error + result.counts['no-copy'] === 0 ? 0 : 1
+    const { conflict, error, 'no-copy': noCopy } = result.counts
+    return conflict + error + noCopy === 0 ? 0 : 1
   }
 
   throw new PublicError('unknown command (backup | check | seed)')

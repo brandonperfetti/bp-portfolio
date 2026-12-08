@@ -144,7 +144,8 @@
   **public** Blob URLs, each database's from its own store (#548:
   production first, so a file both name is always copied from production's
   store, and the other store must also serve it or the check fails), into
-  the **private R2 bucket `bp-portfolio-media-backups`**, writes a dated manifest, then checks that
+  the **private R2 bucket `bp-portfolio-media-backups`**, writes a dated
+  manifest, then checks that
   every media file is in that manifest with its bytes in R2 (each database
   must name at least one file). It fails closed: a file the store now answers
   404 for fails, even when its earlier R2 copy is kept (`retained`), since a
@@ -205,10 +206,15 @@ https://6h0szc1qzcsstrxa.public.blob.vercel-storage.com --out <dir>
   create-only: a file already there is left alone, nothing is deleted, and
   bytes that disagree with the manifest are refused. First run 2026-12-08:
   177 files, 177 in place [#548].
+  **Order when pointing an environment at a store:** seed the store first,
+  then switch that environment's `BLOB_READ_WRITE_TOKEN` and redeploy, then
+  run the backup; switched first, its images 404 until the seed lands.
   **Undo the separation:** set the `staging` environment's and the Preview
   target's `BLOB_READ_WRITE_TOKEN` back to `bp-portfolio-media`'s read-write
-  token (Vercel → Storage → bp-portfolio-media), redeploy staging, and set
-  the workflow's `MEDIA_BLOB_ORIGIN_STAGING` back to production's origin.
+  token (Vercel → Storage → bp-portfolio-media), redeploy staging, set the
+  workflow's `MEDIA_BLOB_ORIGIN_STAGING` back to production's origin, and
+  correct the staging origin named in `docs/WORKFLOW.md` § Local database
+  and above.
   Nothing was deleted from `bp-portfolio-media`, so every file staging named
   on 2026-12-08 is still there; anything uploaded on staging since lives
   only in the staging store and would need copying across first.
