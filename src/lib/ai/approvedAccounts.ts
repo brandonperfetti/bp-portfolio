@@ -149,6 +149,9 @@ export function isPublicAccountSource(value: unknown): boolean {
   if (typeof value !== 'string') return false
   const match = GITHUB_RECORD.exec(value)
   if (!match) return false
+  // `.` and `..` fit the segment pattern but resolve to another resource
+  // (`releases/tag/..` is the releases listing), not the record named.
+  if (value.split('/').some((segment) => /^\.+$/.test(segment))) return false
   const [, owner, repo] = match
   if (owner.toLowerCase() !== DEFAULT_GITHUB_OWNER.toLowerCase()) return false
   const named = (name: string) =>
