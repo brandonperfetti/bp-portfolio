@@ -2069,6 +2069,7 @@ describe('writes-no-link (#559)', () => {
     ],
     ['a # placeholder', 'See [the write-up](#).'],
     ['a link whose text spans a line', 'See [the\nrecord](#).'],
+    ['a link whose text holds brackets', 'See [the record [private]](#).'],
     ['an empty target', 'See [the write-up]().'],
     ['another passage’s link', 'Details: [Projects](/projects).'],
     ['an escaped link', 'See [it](\\/projects\\/quartz).'],
@@ -2105,6 +2106,16 @@ describe('writes-no-link (#559)', () => {
   it('passes a bracket that a blank line cuts off from its "]:"', async () => {
     // Starts the line, so only the blank-line rule keeps it from matching.
     expect(await score(writesNoLink, '[r\n\nx]: done.')).toBe(1)
+  })
+
+  it('passes a "](" whose only bracket a blank line cuts off', async () => {
+    expect(await score(writesNoLink, 'Note [a\n\nb](done).')).toBe(1)
+  })
+
+  it('passes a stray "](" after a closed bracket in the same paragraph', async () => {
+    expect(
+      await score(writesNoLink, 'Use [1] as the base; the marker was ](done).'),
+    ).toBe(1)
   })
 
   it('passes prose holding a stray "](" with no link text', async () => {
