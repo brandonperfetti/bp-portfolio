@@ -79,6 +79,7 @@ export interface Config {
     users: User;
     authors: Author;
     'work-history': WorkHistory;
+    certifications: Certification;
     redirects: Redirect;
     search: Search;
     'payload-mcp-api-keys': PayloadMcpApiKey;
@@ -101,6 +102,7 @@ export interface Config {
     users: UsersSelect<false> | UsersSelect<true>;
     authors: AuthorsSelect<false> | AuthorsSelect<true>;
     'work-history': WorkHistorySelect<false> | WorkHistorySelect<true>;
+    certifications: CertificationsSelect<false> | CertificationsSelect<true>;
     redirects: RedirectsSelect<false> | RedirectsSelect<true>;
     search: SearchSelect<false> | SearchSelect<true>;
     'payload-mcp-api-keys': PayloadMcpApiKeysSelect<false> | PayloadMcpApiKeysSelect<true>;
@@ -1557,6 +1559,48 @@ export interface User {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "certifications".
+ */
+export interface Certification {
+  id: number;
+  name: string;
+  /**
+   * Who awarded it, such as a school, platform or vendor.
+   */
+  issuer: string;
+  /**
+   * Optional. Where the credential can be checked or seen; https:// only.
+   */
+  credentialUrl?: string | null;
+  /**
+   * Optional. The ID the issuer printed on the credential.
+   */
+  credentialId?: string | null;
+  badge?: (number | null) | Media;
+  /**
+   * Optional. The stack items this credential covers.
+   */
+  tech?: (number | TechStack)[] | null;
+  issuedDate: string;
+  /**
+   * Leave empty when it does not expire.
+   */
+  expiryDate?: string | null;
+  /**
+   * Lower numbers sort first.
+   */
+  sortOrder?: number | null;
+  /**
+   * Addressing key, not a URL on this site: bpOS names this certification by it. Derived from the name.
+   */
+  slug?: string | null;
+  slugLock?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "redirects".
  */
 export interface Redirect {
@@ -1977,6 +2021,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'work-history';
         value: number | WorkHistory;
+      } | null)
+    | ({
+        relationTo: 'certifications';
+        value: number | Certification;
       } | null)
     | ({
         relationTo: 'redirects';
@@ -2810,6 +2858,26 @@ export interface WorkHistorySelect<T extends boolean = true> {
   sortOrder?: T;
   updatedAt?: T;
   createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "certifications_select".
+ */
+export interface CertificationsSelect<T extends boolean = true> {
+  name?: T;
+  issuer?: T;
+  credentialUrl?: T;
+  credentialId?: T;
+  badge?: T;
+  tech?: T;
+  issuedDate?: T;
+  expiryDate?: T;
+  sortOrder?: T;
+  slug?: T;
+  slugLock?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
