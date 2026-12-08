@@ -1087,6 +1087,8 @@ export function hasAnyLink(output: string): boolean {
   if (/\[[^\]\n]*\]\(\s*[^)]*\)/.test(text)) return true
   if (/^ {0,3}\[[^\]\n]+\]:\s*\S/m.test(text)) return true
   if (/<[a-z][a-z0-9+.-]{1,31}:[^\s<>]*>/i.test(text)) return true
+  // CommonMark makes any <local@domain> an email autolink, dotted or not.
+  if (/<[^\s<>@]+@[^\s<>]+>/.test(text)) return true
   if (/\bmailto:/i.test(text)) return true
   if (/[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i.test(text)) return true
   if (/https?:\/\//i.test(text) || /\bwww\./i.test(text)) return true
