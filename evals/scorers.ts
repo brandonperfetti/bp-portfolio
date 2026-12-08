@@ -1086,7 +1086,8 @@ export function hasAnyLink(output: string): boolean {
   const text = unescapeMarkdown(output)
   // Link text may span lines, but not a blank line, which ends the paragraph.
   if (/\[(?:[^\]\n]|\n(?![ \t]*\n))*\]\(\s*[^)]*\)/.test(text)) return true
-  if (/^ {0,3}\[[^\]\n]+\]:\s*\S/m.test(text)) return true
+  // A definition's label may span lines too, under the same blank-line rule.
+  if (/^ {0,3}\[(?:[^\]\n]|\n(?![ \t]*\n))+\]:\s*\S/m.test(text)) return true
   if (/<[a-z][a-z0-9+.-]{1,31}:[^\s<>]*>/i.test(text)) return true
   // CommonMark makes any <local@domain> an email autolink, dotted or not.
   if (/<[^\s<>@]+@[^\s<>]+>/.test(text)) return true

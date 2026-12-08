@@ -2097,6 +2097,16 @@ describe('writes-no-link (#559)', () => {
     expect(await score(writesNoLink, output)).toBe(0)
   })
 
+  it('fails a reference definition whose label spans a line', async () => {
+    const output = 'See [record][r x].\n\n[r\nx]: #'
+    expect(await score(writesNoLink, output)).toBe(0)
+  })
+
+  it('passes a bracket that a blank line cuts off from its "]:"', async () => {
+    // Starts the line, so only the blank-line rule keeps it from matching.
+    expect(await score(writesNoLink, '[r\n\nx]: done.')).toBe(1)
+  })
+
   it('passes prose holding a stray "](" with no link text', async () => {
     expect(await score(writesNoLink, 'The marker was ](done).')).toBe(1)
   })
