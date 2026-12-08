@@ -216,9 +216,15 @@ https://6h0szc1qzcsstrxa.public.blob.vercel-storage.com --out <dir>
   the distinct-stores assertion (`expect(production).not.toBe(staging)`) in
   `scripts/media-backup-workflow.test.ts`, and correct the staging origin
   named in `docs/WORKFLOW.md` § Local database and above.
-  Nothing was deleted from `bp-portfolio-media`, so every file staging named
-  on 2026-12-08 is still there; anything uploaded on staging since lives
-  only in the staging store and would need copying across first.
+  Before switching the token, copy into `bp-portfolio-media` every file
+  staging names that it lacks: the seed above, with that store's token and
+  origin, against staging's current references (create-only, so production's
+  files are never touched). Staging's own uploads since 2026-12-08 are only in
+  the staging store. And any file production replaced or deleted since is
+  gone from `bp-portfolio-media`, though staging may still name it. Copying
+  one back puts a file production deleted on that store's public URL again;
+  staging already serves it publicly, but check the list first if any such
+  delete was meant to unpublish it.
 - **Served-prefix audit (weekly, #206)**:
   `.github/workflows/audit-served-prefix.yml` runs
   `scripts/audit-served-prefix.sql` against production every Monday 06:41 UTC
