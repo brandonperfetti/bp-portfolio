@@ -13,7 +13,7 @@ import {
   useForm,
 } from '@payloadcms/ui'
 
-import { publicPathFor } from './slugPaths'
+import { isSlugRoutedCollection, publicPathFor } from './slugPaths'
 
 import './index.scss'
 
@@ -75,13 +75,25 @@ export const resolvedPublicPath = (
  * one used to promise a lock at publish that never happens, which is the
  * opposite of what the editor would then observe.
  *
+ * A collection no route resolves (Work History, Certifications) gets its own
+ * two sentences: its slug is an addressing key, so there is no URL to lock and
+ * nothing redirects, and the routed sentences would promise both (#566).
+ *
  * @param hasPublishedDoc - Whether a published version of this document exists.
  * @param locked - Current `slugLock` value.
+ * @param routed - Whether a route on this site resolves the collection by
+ *   slug (`isSlugRoutedCollection`). Defaults to `true`.
  */
 export const slugFieldDescription = (
   hasPublishedDoc: boolean,
   locked: boolean,
+  routed = true,
 ): string => {
+  if (!routed) {
+    return locked
+      ? 'Generated from the title. An addressing key, not a URL on this site: changing it changes how other systems name this entry, and nothing redirects.'
+      : 'Set by hand. An addressing key, not a URL on this site: changing it changes how other systems name this entry, and nothing redirects.'
+  }
   if (hasPublishedDoc) {
     return locked
       ? 'Locked to the published URL. Editing the title will not move it. Unlock to rename — the old URL keeps working via an automatic redirect.'
@@ -232,7 +244,11 @@ export const SlugComponent: React.FC<SlugComponentProps> = ({
             Served at <code>{publicPath}</code>.{' '}
           </>
         ) : null}
-        {slugFieldDescription(Boolean(hasPublishedDoc), locked)}
+        {slugFieldDescription(
+          Boolean(hasPublishedDoc),
+          locked,
+          !collectionSlug || isSlugRoutedCollection(collectionSlug),
+        )}
       </p>
     </div>
   )

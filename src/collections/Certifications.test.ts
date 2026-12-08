@@ -64,7 +64,14 @@ describe('Certifications access (#566)', () => {
   )
 
   it('keeps publish state in Payload drafts, which the read rule keys on', () => {
-    expect(Certifications.versions).toMatchObject({ drafts: true })
+    expect(Certifications.versions).toMatchObject({ drafts: expect.anything() })
+  })
+
+  it('validates draft saves too, so no draft holds a value publish would refuse', () => {
+    // Payload skips field validation on a draft save unless this is on.
+    expect(Certifications.versions).toMatchObject({
+      drafts: { validate: true },
+    })
   })
 })
 
@@ -100,7 +107,13 @@ describe('Certifications fields (#566)', () => {
   })
 
   it('carries a unique slug derived from the name, so bpOS can address one', () => {
-    expect(findField('slug')).toMatchObject({ type: 'text', unique: true })
+    // Required: a name with no Latin letters or digits formats to an empty
+    // slug, and bpOS's ingest refuses a document with an empty slug.
+    expect(findField('slug')).toMatchObject({
+      type: 'text',
+      required: true,
+      unique: true,
+    })
     expect(findField('slugLock')).toMatchObject({ type: 'checkbox' })
   })
 
@@ -126,6 +139,12 @@ describe('credentialUrl (#566)', () => {
     '/certificates/1',
     'example.com/certificate',
     'https://',
+    // Parses as absolute, but a browser resolves this href against the page
+    // it sits on (same special scheme), so it would point at bpOS's own host.
+    'https:issuer.example/cert',
+    'https:/issuer.example/cert',
+    'https:\\\\issuer.example\\cert',
+    ' https://issuer.example/cert',
   ])('refuses %s', (value) => {
     expect(isHttpsUrl(value)).toBe(false)
     expect(validateCredentialUrl(value, validationOptions())).toEqual(
@@ -143,6 +162,11 @@ describe('credentialUrl (#566)', () => {
 describe('expiryDate (#566)', () => {
   it('accepts an expiry on or after the issue date', () => {
     expect(expiryNotBeforeIssued('2026-04-01', '2026-04-01')).toBe(true)
+    // The same day in two forms: issue stored at noon UTC, expiry sent bare
+    // (midnight UTC). Day-only fields compare by day, not by instant.
+    expect(
+      expiryNotBeforeIssued('2026-04-01T12:00:00.000Z', '2026-04-01'),
+    ).toBe(true)
     expect(
       validateExpiryDate(
         '2028-04-01T12:00:00.000Z' as never,

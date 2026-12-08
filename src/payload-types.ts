@@ -1593,7 +1593,7 @@ export interface Certification {
   /**
    * Addressing key, not a URL on this site: bpOS names this certification by it. Derived from the name.
    */
-  slug?: string | null;
+  slug: string;
   slugLock?: boolean | null;
   updatedAt: string;
   createdAt: string;
