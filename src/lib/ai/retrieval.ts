@@ -660,10 +660,11 @@ export interface RetrieveCorvusContextArgs {
  * failure path — kill switch, empty query, provider outage, embedding-dimension
  * mismatch, database error, an empty table, a query that simply misses —
  * returns `[]` (or, when only a follow-up's second lookup fails, the latest
- * turn's own passages; see below), and `buildGroundedSystem([])` returns `CORVUS_SYSTEM_PROMPT`
- * byte-identical. So the worst case of this entire feature is exactly today's
- * behavior, and #82's "no chat guardrail changes / degrade gracefully" ACs are
- * discharged by construction rather than by hoping.
+ * turn's own passages; see below), and `buildGroundedSystem([])` returns
+ * `CORVUS_SYSTEM_PROMPT` byte-identical. So the worst case of this entire
+ * feature is exactly today's behavior, and #82's "no chat guardrail changes /
+ * degrade gracefully" ACs are discharged by construction rather than by
+ * hoping.
  *
  * That is also why the `catch` is deliberately broad and swallowing: a
  * rethrow, or a rejected promise escaping to the route, would turn a retrieval
