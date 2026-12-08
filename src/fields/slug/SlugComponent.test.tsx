@@ -54,7 +54,9 @@ vi.mock('@payloadcms/ui', () => ({
     value?: string
   }) => (
     <input
-      aria-invalid={showError ? true : undefined}
+      // A probe of the prop, not Payload's markup: the real input uses
+      // `showError` for its error styling and `FieldError`, not an attribute.
+      data-show-error={showError ? 'true' : undefined}
       readOnly={readOnly}
       value={value ?? ''}
       onChange={() => {}}
@@ -157,21 +159,23 @@ describe('SlugComponent required and error state (#566)', () => {
     mocks.showError.value = false
   })
 
-  it('marks a required slug as required and shows its validation error', () => {
+  it('passes the required flag to the label and showError to the input', () => {
     mocks.showError.value = true
     renderSlug({
       field: { name: 'slug', type: 'text', label: 'Slug', required: true },
     } as never)
     expect(screen.getByText('Slug (required)')).toBeTruthy()
-    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBe(
+    expect(screen.getByRole('textbox').getAttribute('data-show-error')).toBe(
       'true',
     )
   })
 
-  it('leaves an optional slug unmarked and without an error', () => {
+  it('passes neither for an optional slug with no error', () => {
     renderSlug()
     expect(screen.queryByText('Slug (required)')).toBeNull()
-    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBeNull()
+    expect(
+      screen.getByRole('textbox').getAttribute('data-show-error'),
+    ).toBeNull()
   })
 })
 
