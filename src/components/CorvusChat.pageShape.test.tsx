@@ -81,13 +81,16 @@ describe('/corvus is unchanged by the corvusChat block (#217 phase 1)', () => {
   })
 
   it('renders the agent header as an h1 with the same DOM as before the prop existed', () => {
-    render(<CorvusChat title="Corvus" subtitle="Prefix your prompt." />)
+    render(<CorvusChat />)
 
     const heading = screen.getByRole('heading', { level: 1, name: 'Corvus' })
     expect(heading.tagName).toBe('H1')
     expect(heading.outerHTML).toMatchInlineSnapshot(
       `"<h1 data-slot="agent-name" class="truncate text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Corvus</h1>"`,
     )
+    expect(
+      screen.getByText('Ask about Brandon Perfetti and his work.'),
+    ).toHaveClass('wrap-break-word')
   })
 
   it('starts with an empty composer when no starter is supplied', () => {
