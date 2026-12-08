@@ -1149,6 +1149,8 @@ describe.skipIf(!connectionString)(
         expect(visitor.sort()).toEqual([
           'read authors',
           'read categories',
+          // #566: published certifications only, like pages and posts.
+          `read certifications ${published}`,
           'read cookie-consent',
           'read footer',
           'read identity',
