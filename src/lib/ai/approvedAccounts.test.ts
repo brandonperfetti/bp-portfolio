@@ -103,6 +103,14 @@ describe('isPublicAccountSource', () => {
       'a dot-segment repository',
       'https://github.com/brandonperfetti/../pull/557',
     ],
+    [
+      'a dot-segment release tag',
+      'https://github.com/brandonperfetti/bp-portfolio/releases/tag/..',
+    ],
+    [
+      'a single-dot release tag',
+      'https://github.com/brandonperfetti/bp-portfolio/releases/tag/.',
+    ],
     ['a private repository', 'https://github.com/brandonperfetti/build/pull/3'],
     [
       'a private repository in other case',
