@@ -17,81 +17,36 @@ import {
  * A GitHub repository address: `https://github.com/<owner>/<repo>`, exactly.
  *
  * @remarks bpOS joins a project to its GitHub data by this owner and
- * repository pair (#567), so the stored text must name one repository and
- * nothing else: no `www.`, no `http:`, no trailing slash, `.git`, path, query
- * or fragment. The owner is letters, digits and hyphens, at most 39
- * characters, starting with a letter or digit. That is looser than GitHub's
- * signup rule on purpose: older accounts such as `Test-` end in a hyphen or
- * hold two in a row, and their repositories are real. The repository name is
- * letters, digits, `.`, `_` and `-`, and never `.` or `..`.
+ * repository pair (#567), so the stored text must have that shape and nothing
+ * else: no `www.`, no `http:`, no trailing slash, `.git`, path, query or
+ * fragment. The owner is letters, digits and hyphens, at most 39 characters,
+ * starting with a letter or digit. That is looser than GitHub's signup rule on
+ * purpose: older accounts such as `Test-` end in a hyphen or hold two in a
+ * row, and their repositories are real. The repository name is letters,
+ * digits, `.`, `_` and `-`, and never `.` or `..`.
+ *
+ * **This checks the shape, not that a repository exists.** Some of GitHub's
+ * own pages share the shape (`/topics/react`, `/education/students`), and so
+ * do a typo and a deleted repository. No offline rule tells them apart from a
+ * real repository: a list of GitHub's route names also refuses real
+ * repositories, because older accounts hold some of those names
+ * (`Customer-Stories`). bpOS joins only against the repositories it has
+ * fetched, so an address that names no repository it knows means no GitHub
+ * data for that project, not a broken join.
  */
 const GITHUB_REPOSITORY_URL =
-  /^https:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})$/
+  /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/([A-Za-z0-9._-]{1,100})$/
 
 /**
- * GitHub's own top-level routes that take a second path segment, so that
- * `https://github.com/<route>/<name>` has the repository shape but is a
- * GitHub page (`/topics/react`, `/orgs/acme`, `/sponsors/someone`).
- *
- * @remarks No account can be named any of these, so refusing them never
- * refuses a real repository. The list is not exhaustive: a typo or a deleted
- * repository is just as well-formed and still fails bpOS's join, which reads
- * a missing repository as no GitHub data.
- */
-const GITHUB_RESERVED_ROUTES = new Set([
-  'about',
-  'account',
-  'apps',
-  'blog',
-  'codespaces',
-  'collections',
-  'contact',
-  'customer-stories',
-  'dashboard',
-  'enterprise',
-  'enterprises',
-  'events',
-  'explore',
-  'features',
-  'issues',
-  'login',
-  'logout',
-  'marketplace',
-  'new',
-  'notifications',
-  'organizations',
-  'orgs',
-  'pricing',
-  'pulls',
-  'readme',
-  'resources',
-  'search',
-  'security',
-  'settings',
-  'site',
-  'solutions',
-  'sponsors',
-  'stars',
-  'team',
-  'teams',
-  'topics',
-  'trending',
-  'users',
-  'watching',
-])
-
-/**
- * Whether a value names exactly one GitHub repository.
+ * Whether a value has the shape of one GitHub repository address.
  *
  * @param value - The stored text.
  * @returns `true` for `https://github.com/<owner>/<repo>`.
  */
 export const isGitHubRepositoryUrl = (value: string): boolean => {
-  const match = GITHUB_REPOSITORY_URL.exec(value)
-  if (!match) return false
-  const [, owner, repo] = match
+  const repo = GITHUB_REPOSITORY_URL.exec(value)?.[1]
   return (
-    !GITHUB_RESERVED_ROUTES.has(owner.toLowerCase()) &&
+    repo !== undefined &&
     repo !== '.' &&
     repo !== '..' &&
     !repo.toLowerCase().endsWith('.git')
@@ -106,6 +61,53 @@ export const isGitHubRepositoryUrl = (value: string): boolean => {
  */
 export const emptyRepositoryToNull: FieldHook = ({ value }) =>
   value === '' ? null : value
+
+/**
+ * Whether a node of a Lexical document carries no content: a paragraph that
+ * is empty or holds only whitespace text and line breaks.
+ *
+ * @remarks Deliberately narrow. Any other node (a heading, list, quote,
+ * upload or link) counts as content, even when it is empty, so the rule can
+ * only ever turn a document an editor emptied into `null`, never drop
+ * something they wrote.
+ */
+const isBlankParagraph = (node: unknown): boolean => {
+  if (!node || typeof node !== 'object') return false
+  const { type, children } = node as { type?: unknown; children?: unknown }
+  if (type !== 'paragraph') return false
+  if (children === undefined) return true
+  if (!Array.isArray(children)) return false
+  return children.every((child) => {
+    if (!child || typeof child !== 'object') return false
+    const leaf = child as { type?: unknown; text?: unknown }
+    if (leaf.type === 'linebreak') return true
+    return (
+      leaf.type === 'text' &&
+      typeof leaf.text === 'string' &&
+      leaf.text.trim() === ''
+    )
+  })
+}
+
+/**
+ * Stores a case study an editor emptied as `null`, not as an empty document.
+ *
+ * @remarks The admin editor saves its serialized state when its contents
+ * change, so deleting the last paragraph stores a root holding one blank
+ * paragraph. bpOS reads "no case study" as `null` or absent (#567), and would
+ * otherwise treat that blank document as a case study. Only a root whose
+ * children are all blank paragraphs (or none) becomes `null`; anything else
+ * is returned untouched for the editor's own validation.
+ */
+export const emptyCaseStudyToNull: FieldHook = ({ value }) => {
+  if (value === '') return null
+  if (!value || typeof value !== 'object') return value
+  const root = (value as { root?: unknown }).root
+  if (!root || typeof root !== 'object') return value
+  const children = (root as { children?: unknown }).children
+  if (!Array.isArray(children)) return value
+  return children.every(isBlankParagraph) ? null : value
+}
 
 /**
  * `repository` validation: empty, or one GitHub repository address.
@@ -194,6 +196,9 @@ export const Projects: CollectionConfig = {
     {
       name: 'caseStudy',
       type: 'richText',
+      hooks: {
+        beforeValidate: [emptyCaseStudyToNull],
+      },
       admin: {
         description:
           'The long-form case study. Leave empty for a project without one.',

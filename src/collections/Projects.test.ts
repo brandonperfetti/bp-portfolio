@@ -4,6 +4,7 @@ import type { Field, PayloadRequest } from 'payload'
 import { describe, expect, it } from 'vitest'
 
 import {
+  emptyCaseStudyToNull,
   emptyRepositoryToNull,
   isGitHubRepositoryUrl,
   Projects,
@@ -64,6 +65,12 @@ describe('Projects case-study fields (#567)', () => {
     expect(run('https://github.com/a/b')).toBe('https://github.com/a/b')
   })
 
+  it('binds the empty-to-null hook to caseStudy', () => {
+    expect(findField('caseStudy')).toMatchObject({
+      hooks: { beforeValidate: [emptyCaseStudyToNull] },
+    })
+  })
+
   it('keeps link as its own field beside repository', () => {
     expect(findField('link')).toMatchObject({ type: 'text' })
   })
@@ -86,7 +93,6 @@ describe('repository validation (#567)', () => {
     // Older accounts that predate GitHub's current signup rule.
     'https://github.com/Test-/Org_repo',
     'https://github.com/own--er/repo',
-    // A reserved route's name inside a real owner's repository is fine.
     'https://github.com/someone/topics',
   ])('accepts %s', (value) => {
     expect(isGitHubRepositoryUrl(value)).toBe(true)
@@ -106,10 +112,6 @@ describe('repository validation (#567)', () => {
     ['a fragment', 'https://github.com/owner/repo#readme'],
     ['a dot repository', 'https://github.com/owner/..'],
     ['a leading-hyphen owner', 'https://github.com/-owner/repo'],
-    ['a topic page', 'https://github.com/topics/react'],
-    ['an organization page', 'https://github.com/orgs/acme'],
-    ['a sponsors page', 'https://github.com/sponsors/someone'],
-    ['a reserved route in capitals', 'https://github.com/Topics/react'],
     ['a 40-character owner', `https://github.com/${'a'.repeat(40)}/repo`],
     ['a bare owner/repo', 'owner/repo'],
     ['a slashless scheme', 'https:github.com/owner/repo'],
@@ -121,6 +123,20 @@ describe('repository validation (#567)', () => {
       expect.stringContaining('https://github.com/owner/repo'),
     )
   })
+
+  // Shape only, by design (see GITHUB_REPOSITORY_URL): these GitHub pages
+  // share a repository's shape, and a route-name list that refused them also
+  // refused real repositories such as Customer-Stories/test.
+  it.each([
+    'https://github.com/topics/react',
+    'https://github.com/education/students',
+    'https://github.com/Customer-Stories/test',
+  ])(
+    'accepts %s on shape alone; it cannot prove a repository exists',
+    (value) => {
+      expect(isGitHubRepositoryUrl(value)).toBe(true)
+    },
+  )
 
   it('accepts a 39-character owner, GitHub’s limit', () => {
     expect(
@@ -140,4 +156,49 @@ describe('repository validation (#567)', () => {
       ),
     ).toBe('Use a single https://github.com/<owner>/<repo> address.')
   })
+})
+
+const paragraph = (...children: unknown[]) => ({
+  type: 'paragraph',
+  version: 1,
+  children,
+})
+const text = (value: string) => ({ type: 'text', version: 1, text: value })
+const doc = (...children: unknown[]) => ({
+  root: { type: 'root', version: 1, children },
+})
+const clearCaseStudy = (value: unknown) =>
+  emptyCaseStudyToNull({ value } as Parameters<typeof emptyCaseStudyToNull>[0])
+
+describe('caseStudy empty-to-null (#567)', () => {
+  it.each([
+    ['no children', doc()],
+    ['one empty paragraph', doc(paragraph())],
+    ['a paragraph with no children key', doc({ type: 'paragraph' })],
+    [
+      'whitespace and a line break',
+      doc(paragraph(text('  '), { type: 'linebreak' })),
+    ],
+    ['several blank paragraphs', doc(paragraph(), paragraph(text('')))],
+    ['an empty string', ''],
+  ])('stores %s as null', (_label, value) => {
+    expect(clearCaseStudy(value)).toBeNull()
+  })
+
+  it.each([
+    ['a paragraph with text', doc(paragraph(text('Shipped it.')))],
+    ['blank paragraphs around text', doc(paragraph(), paragraph(text('x')))],
+    ['an empty heading', doc({ type: 'heading', tag: 'h2', children: [] })],
+    ['an upload', doc({ type: 'upload', value: 1, relationTo: 'media' })],
+    ['a link in a paragraph', doc(paragraph({ type: 'link', children: [] }))],
+  ])('keeps %s', (_label, value) => {
+    expect(clearCaseStudy(value)).toBe(value)
+  })
+
+  it.each([undefined, null, 42, { root: 'x' }, { root: { children: 'x' } }])(
+    'returns %s untouched for the editor to validate',
+    (value) => {
+      expect(clearCaseStudy(value)).toBe(value)
+    },
+  )
 })
