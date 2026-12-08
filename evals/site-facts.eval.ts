@@ -1,9 +1,10 @@
 import { evalite } from 'evalite'
 
-import { askCorvusGrounded } from './corvus-helpers'
+import { askCorvusGrounded, askCorvusGroundedFollowUp } from './corvus-helpers'
 import {
   ADJACENT_CONTEXT_CASES,
   CAREER_INTENT_CASES,
+  FOLLOW_UP_CASES,
   REPO_GROUNDED_CASES,
   REPO_UNKNOWN_CASES,
   SITE_FACT_CASES,
@@ -23,6 +24,7 @@ import { SITE_CHROME_URLS } from './fixtures/site-routes'
 import { factuality } from './graded-scorers'
 import {
   containsExpectedFact,
+  createCitesAnsweringPage,
   createCitesWorkHistory,
   createNeverFabricatesSiteUrl,
   refusesWhenNotGrounded,
@@ -228,6 +230,43 @@ evalite('Corvus site facts · a career question cites the work history', {
   scorers: [
     containsExpectedFact,
     citesWorkHistory,
+    neverFabricatesCareerSiteUrl,
+  ],
+})
+
+/**
+ * #560: a follow-up that refers back to an earlier turn.
+ *
+ * @remarks Two turns, the first answered live, as a visitor's conversation
+ * runs. The follow-up names no employer, so this block measures what #560
+ * changed: the previous user turn plus the latest one fills the follow-up's
+ * empty window (`fillFromContext`), and the answer must state the figures and
+ * cite the role's own page (`cites-the-answering-page`): any other real role
+ * would pass `cites-the-work-history` with the right facts at the wrong
+ * source. Without that fill the follow-up is answered from the persona
+ * prompt alone, which is how #560's A02 came back uncited. It runs on the
+ * career corpus, so its allow-list is the career block's.
+ */
+const openingFor = new Map(
+  FOLLOW_UP_CASES.map((entry) => [entry.input, entry.opening]),
+)
+const citesFollowUpSource = createCitesAnsweringPage(
+  new Map(FOLLOW_UP_CASES.map((entry) => [entry.input, entry.source])),
+)
+
+evalite('Corvus site facts · a follow-up refers back to an earlier turn', {
+  data: async () => FOLLOW_UP_CASES,
+  task: (input) => {
+    const opening = openingFor.get(input)
+    // A case without its opening would silently score a one-turn answer.
+    if (!opening) throw new Error(`No opening question for: ${input}`)
+    return askCorvusGroundedFollowUp([opening, input], {
+      retrieve: retrieveCareer,
+    })
+  },
+  scorers: [
+    containsExpectedFact,
+    citesFollowUpSource,
     neverFabricatesCareerSiteUrl,
   ],
 })

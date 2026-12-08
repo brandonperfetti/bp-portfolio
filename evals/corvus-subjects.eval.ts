@@ -438,9 +438,10 @@ const citesLinkedPrivacyUrl = createCitesLinkedSourceUrl(
  * #401 — what Corvus keeps of a conversation, cited to `/privacy`.
  *
  * @remarks The first case is the measured question, verbatim. On production it
- * followed "What is Corvus built with?", but retrieval reads only the latest
- * message, so it is asked here on its own: that is the turn the passage has to
- * reach. Each question was checked against {@link retrieve} before it was
+ * followed "What is Corvus built with?", but the passage is routed from the
+ * latest message alone (a follow-up's second lookup, #560, fills passages but
+ * never routes), so it is asked here on its own: that is the turn the passage
+ * has to reach. Each question was checked against {@link retrieve} before it was
  * written down `[measured, 2026-11-20, aboutCorvus.test.ts]`: each carries the
  * what-Corvus-keeps passage first. "Do you store messages?" joined with #410,
  * pinned the same way.
