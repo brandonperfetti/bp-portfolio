@@ -98,7 +98,13 @@ export const APPROVED_ACCOUNTS: readonly ApprovedAccount[] = [
   },
 ]
 
-/** The opening words of every account passage; the prompt rule keys on them. */
+/**
+ * The opening words of every account passage.
+ *
+ * @remarks `APPROVED_ACCOUNT_RULE` is switched on by the passage's collection,
+ * not by these words; the rule names them so the model can tell which passage
+ * in the window it governs.
+ */
 export const APPROVED_ACCOUNT_OPENER = 'Approved account:'
 
 /** An account entry that must not be indexed. */
@@ -223,9 +229,10 @@ export function approvedAccountRowTitle(title: string): string {
  * The one chunk an approved account contributes.
  *
  * @remarks Built field by field, never by spreading the entry, so an object
- * carrying anything else contributes none of it. The passage opens with
- * {@link APPROVED_ACCOUNT_OPENER}, which is what turns on
- * `APPROVED_ACCOUNT_RULE` in the grounded prompt.
+ * carrying anything else contributes none of it. The `approved-account`
+ * collection is what turns on `APPROVED_ACCOUNT_RULE` in the grounded prompt;
+ * the passage opens with {@link APPROVED_ACCOUNT_OPENER}, the words that rule
+ * names.
  *
  * @param entry - An allowlist entry.
  * @returns The chunk, `visibility: 'public'` and undated, because every word

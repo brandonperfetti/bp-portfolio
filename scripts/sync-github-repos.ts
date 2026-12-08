@@ -159,8 +159,8 @@ async function run(): Promise<void> {
     )
   }
 
-  // Approved accounts (#559): owner-written text only, no GitHub access, so
-  // like the summary pass it runs before anything that needs a token.
+  // Approved accounts (#559): owner-written text only and no GitHub request,
+  // so it runs before the public pass and needs no GitHub token at all.
   try {
     const accounts = await syncApprovedAccounts({
       db,
