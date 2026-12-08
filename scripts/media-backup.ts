@@ -1,9 +1,18 @@
 /**
  * Daily incremental backup of the media table's files, from Vercel Blob's
  * public URLs into a private R2 bucket, with a dated manifest and a check that
- * every file is in it (#328).
+ * every file is in it (#328); and `seed`, which fills a store from that backup
+ * (#548).
  *
- * @remarks **Why public URLs, not the Blob API.** Vercel Blob has no read-only
+ * @remarks **One store per database (#548).** Staging and production upload to
+ * separate Blob stores, so each `--refs` file carries the `--origin` of its
+ * database's store. A file both databases name is copied once, from the first
+ * source that serves it (the workflow lists production first, so the source
+ * never alternates and the other store's etag never mints a new version), and
+ * every other store that names it must answer 200 too: production deleting or
+ * replacing its copy must not hide that staging still links it.
+ *
+ * **Why public URLs, not the Blob API.** Vercel Blob has no read-only
  * token: listing the store takes `BLOB_READ_WRITE_TOKEN`, which can also
  * overwrite and delete every object in it — the failure this backup exists to
  * survive. Every object is public to read, so this job holds no Blob
@@ -26,9 +35,19 @@
  * and whose recorded object still answers a HEAD in R2, is carried forward
  * without a download.
  *
- * Usage (the workflow runs both; the R2 settings come from the environment):
- * `node scripts/media-backup.ts backup --refs FILE... --out DIR` and
- * `node scripts/media-backup.ts check --refs FILE...`.
+ * Usage (the workflow runs the first two; the R2 settings come from the
+ * environment, and `--origin` defaults to `MEDIA_BLOB_ORIGIN`):
+ * `node scripts/media-backup.ts backup --refs FILE --origin URL ... --out DIR`,
+ * `node scripts/media-backup.ts check --refs FILE --origin URL ...`, and, by
+ * hand only, `node scripts/media-backup.ts seed --refs FILE --origin URL --out
+ * DIR [--dry-run]`.
+ *
+ * **`seed` is the only command that writes to Blob**, and only by hand: it
+ * takes the target store's read-write token from
+ * `MEDIA_SEED_BLOB_READ_WRITE_TOKEN`, refuses an `--origin` that is not that
+ * token's store, uploads create-only and never deletes. The scheduled backup
+ * and check hold no Blob credential. Runbook: `docs/MAINTENANCE.md` § Media
+ * backups.
  *
  * Exit codes follow `audit-served-prefix.yml`: 0 clean, 1 a finding (a missing
  * or uncopied file), 2 the run did not complete (bad input, no manifest,
@@ -49,7 +68,18 @@ import { fileURLToPath } from 'node:url'
  * filename because Media is kept flat (no `prefix`, no `_objectKey`; #339,
  * enforced by {@link parseReferences}).
  */
-export type Reference = { pathname: string }
+export type Reference = {
+  /**
+   * The public origin of the Blob store of the database that names the file
+   * (#548). Staging and production have a store each, so a file is checked
+   * where the database naming it serves it. Absent: the run's default origin.
+   */
+  origin?: string
+  pathname: string
+}
+
+/** A store that names a file but did not serve it, with the status it gave. */
+export type Unserved = { origin: string; status: number }
 
 /** What a HEAD on a public Blob URL tells us. */
 export type PublicHead = {
@@ -93,10 +123,18 @@ export type ManifestEntry = {
   detail?: string
   etag: string | null
   key: string | null
+  /** The store origin the bytes were read from, when one served them. */
+  origin?: string
   pathname: string
   sha256: string | null
   size: number | null
   status: 'copied' | 'unchanged' | 'retained' | 'missing' | 'error'
+  /**
+   * Every other store whose database names the file and that did not answer
+   * 200 for it (#548). {@link check} fails the file: a page in that
+   * environment links a file its own store does not serve.
+   */
+  unserved?: Unserved[]
   uploadedAt: string | null
 }
 
@@ -105,7 +143,10 @@ export type Manifest = {
   /** One entry per pathname the databases name in this run. */
   entries: ManifestEntry[]
   generatedAt: string
+  /** The run's default store origin. */
   origin: string
+  /** Every store origin this run read, in source order, when more than one. */
+  origins?: string[]
   references: number
   /**
    * The last entry of every pathname an earlier run backed up or saw lost and
@@ -284,12 +325,17 @@ export async function backupOne(
   pathname: string,
   context: {
     deps: Deps
-    origin: string
+    /**
+     * The stores of the databases naming the file, in source order. The first
+     * that does not answer 404 is the one copied from, so a file two stores
+     * hold is read from the same one every run and the other store's etag
+     * never mints a new version; every other store must answer 200.
+     */
+    origins: string[]
     previous: Map<string, ManifestEntry>
     workDir: string
   },
 ): Promise<ManifestEntry> {
-  const { deps, origin, previous, workDir } = context
   const base = {
     contentType: null,
     etag: null,
@@ -301,12 +347,61 @@ export async function backupOne(
   }
   const unsafe = unsafePathname(pathname)
   if (unsafe) return { ...base, detail: unsafe, status: 'error' }
-  const url = publicUrl(origin, pathname)
   try {
-    const head = await deps.headPublic(url)
-    if (head.status === 404) {
-      return await goneFromStore(pathname, base, context)
+    let source: { head: PublicHead; origin: string; url: string } | null = null
+    const unserved: Unserved[] = []
+    for (const origin of context.origins) {
+      const url = publicUrl(origin, pathname)
+      const head = await context.deps.headPublic(url)
+      if (!source && head.status !== 404) source = { head, origin, url }
+      else if (head.status !== 200)
+        unserved.push({ origin, status: head.status })
     }
+    if (!source) return await goneFromStore(pathname, base, context)
+    const entry = await copyFrom(pathname, source.url, source.head, context)
+    return {
+      ...entry,
+      origin: source.origin,
+      ...(unserved.length > 0 ? { unserved } : {}),
+    }
+  } catch (error) {
+    const stderr = (error as { stderr?: string }).stderr?.trim()
+    const message = error instanceof Error ? error.message : String(error)
+    return {
+      ...base,
+      detail: stderr ? `${message}: ${stderr.slice(0, 500)}` : message,
+      status: 'error',
+    }
+  }
+}
+
+/**
+ * Copy one pathname from the store that served it, or carry it forward.
+ *
+ * @remarks Throws on an R2 or network failure; {@link backupOne} turns that
+ * into an `error` entry.
+ */
+async function copyFrom(
+  pathname: string,
+  url: string,
+  head: PublicHead,
+  context: {
+    deps: Deps
+    previous: Map<string, ManifestEntry>
+    workDir: string
+  },
+): Promise<ManifestEntry> {
+  const { deps, previous, workDir } = context
+  const base = {
+    contentType: null,
+    etag: null,
+    key: null,
+    pathname,
+    sha256: null,
+    size: null,
+    uploadedAt: null,
+  }
+  {
     const etag = normalizeEtag(head.etag)
     if (head.status !== 200 || !etag || head.size === null) {
       return {
@@ -402,14 +497,6 @@ export async function backupOne(
       detail: 'both candidate keys hold other bytes',
       status: 'error',
     }
-  } catch (error) {
-    const stderr = (error as { stderr?: string }).stderr?.trim()
-    const message = error instanceof Error ? error.message : String(error)
-    return {
-      ...base,
-      detail: stderr ? `${message}: ${stderr.slice(0, 500)}` : message,
-      status: 'error',
-    }
   }
 }
 
@@ -458,6 +545,15 @@ export async function backup(options: {
   )
   await mkdir(options.workDir, { recursive: true })
   const pathnames = uniquePathnames(options.references)
+  const originsOf = new Map<string, string[]>()
+  const origins: string[] = []
+  for (const reference of options.references) {
+    const origin = reference.origin ?? options.origin
+    const list = originsOf.get(reference.pathname) ?? []
+    if (!list.includes(origin)) list.push(origin)
+    originsOf.set(reference.pathname, list)
+    if (!origins.includes(origin)) origins.push(origin)
+  }
   const named = new Set(pathnames)
   const unreferenced = [...previous.values()].filter(
     (entry) => !named.has(entry.pathname),
@@ -469,7 +565,7 @@ export async function backup(options: {
       keepLastGood(
         await backupOne(pathname, {
           deps: options.deps,
-          origin: options.origin,
+          origins: originsOf.get(pathname) ?? [options.origin],
           previous,
           workDir: options.workDir,
         }),
@@ -481,6 +577,7 @@ export async function backup(options: {
     entries,
     generatedAt: options.now.toISOString(),
     origin: options.origin,
+    ...(origins.length > 1 ? { origins } : {}),
     references: options.references.length,
     ...(unreferenced.length > 0 ? { unreferenced } : {}),
     version: 1,
@@ -533,6 +630,11 @@ export function backupReport(
       entry.status === 'retained'
     ) {
       lines.push(`  ${entry.status}: ${referenceId(entry.pathname)}`)
+    }
+    if (entry.unserved?.length) {
+      lines.push(
+        `  not served by every store that names it: ${referenceId(entry.pathname)}`,
+      )
     }
   }
   return lines
@@ -726,6 +828,15 @@ export async function check(options: {
       failures.push({ pathname, reason: 'not in the manifest' })
       continue
     }
+    if (entry.unserved?.length) {
+      failures.push({
+        pathname,
+        reason: entry.unserved.some((store) => store.status === 404)
+          ? 'gone from the store of a database that names it (404), though another store serves it'
+          : 'a store of a database that names it did not answer for it',
+      })
+      continue
+    }
     if (entry.status === 'retained') {
       failures.push({
         pathname,
@@ -805,6 +916,7 @@ function aws(args: string[]): Promise<{ stdout: string }> {
 export function realDeps(bucket: string): Deps & {
   getObject: (key: string) => Promise<string>
   listKeys: (prefix: string) => Promise<string[]>
+  r2Download: SeedDeps['r2Download']
 } {
   return {
     async downloadPublic(url, dest) {
@@ -862,6 +974,14 @@ export function realDeps(bucket: string): Deps & {
         'json',
       ])
       return (JSON.parse(stdout || 'null') as string[] | null) ?? []
+    },
+    async r2Download(key, dest) {
+      await aws(['s3api', 'get-object', '--bucket', bucket, '--key', key, dest])
+      const bytes = await readFile(dest)
+      return {
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+        size: bytes.byteLength,
+      }
     },
     async r2Head(key) {
       try {
@@ -958,35 +1078,300 @@ export function combineSources(perSource: Reference[][]): Reference[] {
   return perSource.flat()
 }
 
-/** Parse `--name value` pairs; `--refs` may repeat. */
-function parseArgs(argv: string[]): {
+/** A public Blob store origin, and nothing else (#548). */
+const PUBLIC_STORE_ORIGIN =
+  /^https:\/\/[a-z0-9]+\.public\.blob\.vercel-storage\.com$/
+
+/** One `--refs` file and the store origin of the database it was read from. */
+export type Source = { file: string; origin?: string }
+
+/**
+ * Parse the CLI's arguments: `--refs FILE` may repeat, each optionally followed
+ * by `--origin URL`, the public origin of that database's store (#548);
+ * `--out DIR` and the `--dry-run` flag.
+ *
+ * @remarks An origin is checked against the public Blob origin shape, so a
+ * typo cannot send the check to another host. Errors never quote an argument:
+ * a file name can carry a pathname.
+ */
+export function parseArgs(argv: string[]): {
   command: string
+  dryRun: boolean
   out?: string
-  refs: string[]
+  sources: Source[]
 } {
   const [command = '', ...rest] = argv
-  const refs: string[] = []
+  const sources: Source[] = []
   let out: string | undefined
-  for (let index = 0; index < rest.length; index += 2) {
-    if (rest[index] === '--refs') refs.push(rest[index + 1])
-    else if (rest[index] === '--out') out = rest[index + 1]
-    else throw new PublicError('unknown argument (see the usage in this file)')
+  let dryRun = false
+  for (let index = 0; index < rest.length; index += 1) {
+    const flag = rest[index]
+    if (flag === '--dry-run') {
+      dryRun = true
+      continue
+    }
+    const value = rest[index + 1]
+    index += 1
+    if (value === undefined) {
+      throw new PublicError('an argument is missing its value')
+    }
+    if (flag === '--refs') sources.push({ file: value })
+    else if (flag === '--out') out = value
+    else if (flag === '--origin') {
+      const last = sources.at(-1)
+      if (!last || last.origin !== undefined) {
+        throw new PublicError('--origin must follow the --refs it applies to')
+      }
+      if (!PUBLIC_STORE_ORIGIN.test(value)) {
+        throw new PublicError(
+          'an --origin is not a public Blob store origin (https://<store id>.public.blob.vercel-storage.com)',
+        )
+      }
+      last.origin = value
+    } else
+      throw new PublicError('unknown argument (see the usage in this file)')
   }
-  return { command, out, refs }
+  return { command, dryRun, out, sources }
+}
+
+// ---------------------------------------------------------------------------
+// Seeding a store from the backup (#548).
+// ---------------------------------------------------------------------------
+
+/** What seeding touches outside its own memory, injectable for tests. */
+export type SeedDeps = {
+  /** A create-only upload to the target store; `exists` when the pathname is taken. */
+  blobPutCreateOnly: (
+    pathname: string,
+    file: string,
+    options: { contentType: string | null },
+  ) => Promise<'created' | 'exists'>
+  /**
+   * The size the target store's API reports for a pathname, or `null` when it
+   * holds none. Confirms an upload: the public URL can keep answering, from
+   * the CDN, the 404 the pre-upload HEAD saw [measured 2026-12-08: 74 of 177
+   * fresh uploads answered 404 at once, all 200 minutes later].
+   */
+  blobSize: (pathname: string) => Promise<number | null>
+  headPublic: Deps['headPublic']
+  r2Download: (
+    key: string,
+    dest: string,
+  ) => Promise<{ sha256: string; size: number }>
+}
+
+/** One file's seed outcome. */
+export type SeedStatus =
+  'conflict' | 'error' | 'no-copy' | 'present' | 'seeded' | 'would-seed'
+
+/** A seed run: one result per unique pathname, and the counts. */
+export type SeedResult = {
+  counts: Record<SeedStatus, number>
+  results: { detail?: string; pathname: string; status: SeedStatus }[]
+}
+
+/**
+ * The public origin of the store a Blob read-write token writes to, or `null`
+ * for anything that is not one.
+ *
+ * @remarks The same parse as `getMediaBlobBaseUrl` (`src/lib/storage/mediaBlobUrl.ts`),
+ * which this script cannot import: it runs on plain Node with no bundler.
+ */
+export function storeOriginFromToken(token: string): string | null {
+  const storeId = /^vercel_blob_rw_([a-z\d]+)_[a-z\d]+$/i.exec(token)?.[1]
+  return storeId
+    ? `https://${storeId.toLowerCase()}.public.blob.vercel-storage.com`
+    : null
+}
+
+/**
+ * Seed a store with the files a database names, from their backed-up copies
+ * in R2, at the same pathnames (#548).
+ *
+ * @remarks Staging has its own store, and a staging database restored from
+ * production names production's files, which that store lacks; this puts them
+ * there. Each file's bytes come from the newest manifest's last good key and
+ * must match its recorded size and sha256 before anything is written.
+ * Create-only: a pathname the target already serves is left alone (`present`
+ * at the recorded size, `conflict` at another), and nothing is ever deleted
+ * or overwritten. A file with no backed-up copy is `no-copy`: run the backup
+ * first. Uploads keep the pathname exactly (no random suffix), because the
+ * database row names it.
+ */
+export async function seed(options: {
+  concurrency?: number
+  deps: SeedDeps
+  dryRun: boolean
+  manifest: Manifest | null
+  origin: string
+  references: Reference[]
+  workDir: string
+}): Promise<SeedResult> {
+  const known = new Map(
+    [
+      ...(options.manifest?.unreferenced ?? []),
+      ...(options.manifest?.entries ?? []),
+    ].map((entry) => [entry.pathname, entry]),
+  )
+  await mkdir(options.workDir, { recursive: true })
+  const results = await mapPool(
+    uniquePathnames(options.references),
+    options.concurrency ?? 4,
+    async (pathname): Promise<SeedResult['results'][number]> => {
+      const unsafe = unsafePathname(pathname)
+      if (unsafe) return { detail: unsafe, pathname, status: 'error' }
+      const url = publicUrl(options.origin, pathname)
+      const good = lastGood(known.get(pathname))
+      const file = path.join(
+        options.workDir,
+        createHash('sha256').update(pathname).digest('hex'),
+      )
+      try {
+        const head = await options.deps.headPublic(url)
+        if (head.status === 200) {
+          return good &&
+            typeof good.size === 'number' &&
+            head.size !== good.size
+            ? {
+                detail: 'the target holds other bytes',
+                pathname,
+                status: 'conflict',
+              }
+            : { pathname, status: 'present' }
+        }
+        if (head.status !== 404) {
+          return {
+            detail: `target HEAD answered ${head.status}`,
+            pathname,
+            status: 'error',
+          }
+        }
+        if (!good?.key) return { pathname, status: 'no-copy' }
+        if (options.dryRun) return { pathname, status: 'would-seed' }
+        const copy = await options.deps.r2Download(good.key, file)
+        if (
+          copy.size !== good.size ||
+          (good.sha256 !== null && copy.sha256 !== good.sha256)
+        ) {
+          return {
+            detail: 'the R2 copy does not match the manifest',
+            pathname,
+            status: 'error',
+          }
+        }
+        const put = await options.deps.blobPutCreateOnly(pathname, file, {
+          contentType: good.contentType,
+        })
+        if (put === 'exists') {
+          return {
+            detail: 'written by another writer',
+            pathname,
+            status: 'conflict',
+          }
+        }
+        const size = await options.deps.blobSize(pathname)
+        return size === good.size
+          ? { pathname, status: 'seeded' }
+          : {
+              detail: `after upload the store reports size ${size}`,
+              pathname,
+              status: 'error',
+            }
+      } catch (error) {
+        return {
+          detail: error instanceof Error ? error.message : String(error),
+          pathname,
+          status: 'error',
+        }
+      } finally {
+        await rm(file, { force: true }).catch(() => undefined)
+      }
+    },
+  )
+  const counts: SeedResult['counts'] = {
+    conflict: 0,
+    error: 0,
+    'no-copy': 0,
+    present: 0,
+    seeded: 0,
+    'would-seed': 0,
+  }
+  for (const result of results) counts[result.status] += 1
+  return { counts, results }
+}
+
+/** The lines a seed run prints: counts and opaque ids only. */
+export function seedReport(result: SeedResult): string[] {
+  const { counts } = result
+  return [
+    `Media seed: ${result.results.length} files — ${counts.seeded} seeded, ${counts.present} already present, ${counts['would-seed']} would be seeded, ${counts.conflict} held by other bytes, ${counts['no-copy']} with no backed-up copy, ${counts.error} errors.`,
+    ...result.results
+      .filter((entry) =>
+        ['conflict', 'error', 'no-copy'].includes(entry.status),
+      )
+      .map((entry) => `  ${entry.status}: ${referenceId(entry.pathname)}`),
+  ]
+}
+
+/**
+ * The real create-only upload and size lookup, for `seed` only.
+ *
+ * @remarks Imported on demand: the scheduled backup runs on a bare checkout
+ * with no `node_modules`, and holds no Blob credential.
+ */
+async function blobDeps(
+  token: string,
+): Promise<Pick<SeedDeps, 'blobPutCreateOnly' | 'blobSize'>> {
+  const { BlobNotFoundError, head, put } = await import('@vercel/blob')
+  const blobSize = async (pathname: string) => {
+    try {
+      return (await head(pathname, { token })).size
+    } catch (error) {
+      if (error instanceof BlobNotFoundError) return null
+      throw error
+    }
+  }
+  const blobPutCreateOnly: SeedDeps['blobPutCreateOnly'] = async (
+    pathname,
+    file,
+    { contentType },
+  ) => {
+    if ((await blobSize(pathname)) !== null) return 'exists'
+    await put(pathname, await readFile(file), {
+      access: 'public',
+      addRandomSuffix: false,
+      allowOverwrite: false,
+      // The Payload Blob adapter's own default, so a seeded file caches like an uploaded one.
+      cacheControlMaxAge: 60 * 60 * 24 * 365,
+      ...(contentType ? { contentType } : {}),
+      token,
+    })
+    return 'created'
+  }
+  return { blobPutCreateOnly, blobSize }
 }
 
 async function main(argv: string[]): Promise<number> {
-  const { command, out, refs } = parseArgs(argv)
-  const origin = process.env.MEDIA_BLOB_ORIGIN
+  const { command, dryRun, out, sources } = parseArgs(argv)
   const bucket = process.env.R2_MEDIA_BACKUP_BUCKET
-  if (!origin || !bucket) {
+  if (!bucket) throw new PublicError('R2_MEDIA_BACKUP_BUCKET must be set')
+  const fallback = process.env.MEDIA_BLOB_ORIGIN
+  if (sources.some((source) => !source.origin) && !fallback) {
     throw new PublicError(
-      'MEDIA_BLOB_ORIGIN and R2_MEDIA_BACKUP_BUCKET must be set',
+      'every --refs needs an --origin, or MEDIA_BLOB_ORIGIN must be set',
     )
   }
+  const origin = sources[0]?.origin ?? fallback ?? ''
   const references = combineSources(
-    (await Promise.all(refs.map((file) => readFile(file, 'utf8')))).map(
-      (text) => parseReferences(text),
+    await Promise.all(
+      sources.map(async (source) =>
+        parseReferences(await readFile(source.file, 'utf8')).map(
+          (reference) => ({
+            ...reference,
+            origin: source.origin ?? fallback,
+          }),
+        ),
+      ),
     ),
   )
   const deps = realDeps(bucket)
@@ -1041,7 +1426,40 @@ async function main(argv: string[]): Promise<number> {
     return result.failures.length === 0 ? 0 : 1
   }
 
-  throw new PublicError('unknown command (backup | check)')
+  if (command === 'seed') {
+    // Writes to one store, the target, with its own token, never printed.
+    const token = process.env.MEDIA_SEED_BLOB_READ_WRITE_TOKEN ?? ''
+    const target = storeOriginFromToken(token)
+    if (!target) {
+      throw new PublicError(
+        "seed needs MEDIA_SEED_BLOB_READ_WRITE_TOKEN, the target store's read-write token",
+      )
+    }
+    if (sources.some((source) => source.origin !== target)) {
+      throw new PublicError(
+        "seed: every --origin must be the store the token writes to, so a database's files land in its own store",
+      )
+    }
+    if (!out) throw new PublicError('seed needs --out <dir>')
+    const prior = await latestManifest(deps)
+    const result = await seed({
+      deps: {
+        ...(await blobDeps(token)),
+        headPublic: deps.headPublic,
+        r2Download: deps.r2Download,
+      },
+      dryRun,
+      manifest: prior?.manifest ?? null,
+      origin: target,
+      references,
+      workDir: path.join(out, 'seed'),
+    })
+    for (const line of seedReport(result)) console.log(line)
+    const { conflict, error } = result.counts
+    return conflict + error + result.counts['no-copy'] === 0 ? 0 : 1
+  }
+
+  throw new PublicError('unknown command (backup | check | seed)')
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
