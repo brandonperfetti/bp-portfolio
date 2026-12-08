@@ -81,7 +81,11 @@ export type Reference = {
 }
 
 /** A store that names a file but did not serve it, with the status it gave. */
-export type Unserved = { origin: string; status: number }
+export type Unserved = {
+  origin: string
+  /** The HEAD's status, or 0 when the request itself failed. */
+  status: number
+}
 
 /** What a HEAD on a public Blob URL tells us. */
 export type PublicHead = {
@@ -358,7 +362,16 @@ export async function backupOne(
     const unserved: Unserved[] = []
     for (const origin of context.origins) {
       const url = publicUrl(origin, pathname)
-      const head = await context.deps.headPublic(url)
+      let head: PublicHead
+      try {
+        head = await context.deps.headPublic(url)
+      } catch (error) {
+        // With no source yet this store would have been it: fail the entry.
+        // Otherwise keep the source already found, and fail the check.
+        if (!source) throw error
+        unserved.push({ origin, status: 0 })
+        continue
+      }
       if (!source && head.status !== 404) source = { head, origin, url }
       else if (head.status !== 200)
         unserved.push({ origin, status: head.status })
@@ -1430,7 +1443,7 @@ async function main(argv: string[]): Promise<number> {
         "seed needs MEDIA_SEED_BLOB_READ_WRITE_TOKEN, the target store's read-write token",
       )
     }
-    if (sources.some((source) => source.origin !== target)) {
+    if (sources.some((source) => (source.origin ?? fallback) !== target)) {
       throw new PublicError(
         "seed: every --origin must be the store the token writes to, so a database's files land in its own store",
       )
