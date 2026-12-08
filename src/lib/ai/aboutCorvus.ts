@@ -241,8 +241,9 @@ const CORVUS_BY_NAME_PATTERN = /\bcorvus\b/i
  *
  * The known miss is a follow-up turn: "and what about you?" carries the
  * addressee and no topic word, and only the previous turn says what "what
- * about" refers to. Retrieval already embeds only the latest user message
- * (`extractRetrievalQuery`), so that limitation is the module's, not this
+ * about" refers to. This routing reads only the latest user message
+ * (`extractRetrievalQuery`); a follow-up's second lookup (#560) can fill
+ * passages but never routes. So that limitation is the module's, not this
  * function's, and widening the pattern to catch it would match most of English.
  *
  * @param query - The visitor's latest message.
@@ -327,7 +328,7 @@ const PRIVACY_PATTERN = /\b(privacy|private|confidential)\b/i
  * measured question has neither of its signals: "Does it store my
  * conversation?" names no Corvus and has no "you", and on production it
  * arrived as a follow-up whose referent only the previous turn supplied.
- * Retrieval reads only the latest message, so this rule keys on the question
+ * Routing reads only the latest message, so this rule keys on the question
  * itself: a retention verb with something of the visitor's as its object, the
  * object-less "what do you keep?", a yes/no "do you store messages?" or a
  * "how long do you keep…?" put to Corvus (#410), or privacy asked about Corvus, a chat or the visitor's own

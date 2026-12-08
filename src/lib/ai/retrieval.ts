@@ -372,16 +372,30 @@ export function applySimilarityFloor(
 /**
  * The text retrieval should search for, taken from the latest user message.
  *
- * @remarks Only the most recent user turn is embedded. Concatenating the whole
- * window would blur the query vector across topics and make retrieval worse
- * the longer a conversation ran — the opposite of what more context implies.
+ * @remarks This is the query every turn is answered from first. Concatenating
+ * the whole window would blur the query vector across topics and make
+ * retrieval worse the longer a conversation ran — the opposite of what more
+ * context implies. A follow-up that names no subject ("what did he do before
+ * that?") is the one case that loses by it, and {@link extractContextQuery}
+ * covers it without blurring this one (#560).
  *
  * @param messages - The validated, windowed UI messages.
  * @returns The latest user turn's text, or `''` when there is none.
  */
 export function extractRetrievalQuery(messages: unknown[]): string {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i] as
+  return userTurnTexts(messages).at(-1) ?? ''
+}
+
+/**
+ * The text of every user turn that has some, oldest first.
+ *
+ * @param messages - The validated, windowed UI messages.
+ * @returns One string per user turn with text; turns with none are skipped.
+ */
+function userTurnTexts(messages: unknown[]): string[] {
+  const texts: string[] = []
+  for (const entry of messages) {
+    const message = entry as
       { role?: unknown; parts?: unknown } | null | undefined
     if (message?.role !== 'user') continue
     const parts = Array.isArray(message.parts) ? message.parts : []
@@ -395,9 +409,78 @@ export function extractRetrievalQuery(messages: unknown[]): string {
       .filter(Boolean)
       .join(' ')
       .trim()
-    if (text) return text
+    if (text) texts.push(text)
   }
-  return ''
+  return texts
+}
+
+/**
+ * The text a follow-up's second lookup searches for: the previous user turn
+ * and the latest one, on two lines (#560).
+ *
+ * @remarks A follow-up often leaves its subject in the turn before it. In
+ * #560's A02, "What did he do before he stepped into the lead role there?"
+ * embedded alone put the `/work/brytecore` passage that answers it under the
+ * floor; joined with "What is Brandon's current role at Brytecore?" it ranked
+ * in the top five. Three choices, each measured or deliberate:
+ *
+ * - **Two turns, not the window.** On the recorded follow-ups a third turn
+ *   changed no window, and every extra turn is more of the blur
+ *   {@link extractRetrievalQuery} avoids.
+ * - **User turns only.** The visitor's own words name the subject. Corvus's
+ *   replies are model output, and searching on them would ground a turn in
+ *   whatever the last answer happened to say, right or wrong.
+ * - **It only fills.** {@link retrieveCorvusContext} uses this window for the
+ *   slots the latest turn left empty ({@link fillFromContext}), so a visitor
+ *   who changes topic keeps the window their new question earned.
+ *
+ * @param messages - The validated, windowed UI messages.
+ * @returns The two turns joined by a newline, or `''` when there are fewer
+ * than two user turns with text.
+ */
+export function extractContextQuery(messages: unknown[]): string {
+  const texts = userTurnTexts(messages)
+  return texts.length < 2 ? '' : texts.slice(-2).join('\n')
+}
+
+/**
+ * Fill the slots the latest turn's window left empty with passages from the
+ * previous-turn window (#560).
+ *
+ * @remarks The latest turn's passages keep their places and their order; the
+ * previous-turn window only adds what is not already there, in its own order,
+ * up to `topK`. That is what makes the second lookup safe for a topic switch:
+ * a question that fills its own window is answered from exactly that window.
+ * Both windows have already passed the floor, so a fill is never a passage the
+ * embedding did not match. A passage is the same one when its collection,
+ * citation and text all match, so one fact under two citations stays two
+ * passages, as it is in the index.
+ *
+ * Pure and exported so the eval tier composes a follow-up's window with the
+ * function production uses.
+ *
+ * @param primary - The latest turn's window, best first.
+ * @param context - The previous-turn window, best first.
+ * @param topK - Maximum snippets to return.
+ * @returns `primary`, then unseen `context` passages, at most `topK` in all.
+ */
+export function fillFromContext(
+  primary: CorvusSnippet[],
+  context: CorvusSnippet[],
+  topK: number,
+): CorvusSnippet[] {
+  if (primary.length >= topK) return primary
+  const key = (s: CorvusSnippet) =>
+    `${s.collection}\u0000${s.sourceUrl ?? ''}\u0000${s.content}`
+  const seen = new Set(primary.map(key))
+  const filled = [...primary]
+  for (const snippet of context) {
+    if (filled.length >= topK) break
+    if (seen.has(key(snippet))) continue
+    seen.add(key(snippet))
+    filled.push(snippet)
+  }
+  return filled
 }
 
 /**
@@ -474,10 +557,58 @@ export function markSiteSubject(
   }))
 }
 
+/**
+ * Embed one query, run the gated vector search, and apply the floor.
+ *
+ * @remarks Both round trips are bounded, as {@link retrieveCorvusContext}
+ * documents, and the viewer's auth state is bound into the query's gating
+ * predicate on every call, so a follow-up's second lookup is gated exactly as
+ * the first. The career nudge reads the text that was embedded.
+ *
+ * @param text - The text to search for.
+ * @param isAuthenticated - Whether the visitor has a Clerk session.
+ * @param topK - Maximum snippets to return.
+ * @returns Snippets above the floor, best first. Rejects on any failure.
+ */
+async function searchWindow(
+  text: string,
+  isAuthenticated: boolean,
+  topK: number,
+): Promise<CorvusSnippet[]> {
+  const embedding = await embedQuery(text, {
+    abortSignal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
+  })
+
+  const payload = await getPayload({ config: configPromise })
+  const result = await withTimeout(
+    payload.db.drizzle.execute(
+      buildRetrievalQuery(
+        toVectorLiteral(embedding),
+        isAuthenticated,
+        topK * RETRIEVAL_OVERFETCH_FACTOR,
+      ),
+    ),
+    RETRIEVAL_QUERY_TIMEOUT_MS,
+    `[corvus] retrieval query exceeded ${RETRIEVAL_QUERY_TIMEOUT_MS}ms`,
+  )
+
+  return applySimilarityFloor(
+    toRows(result),
+    topK,
+    CORVUS_SIMILARITY_FLOOR,
+    text,
+  )
+}
+
 /** Arguments for {@link retrieveCorvusContext}. */
 export interface RetrieveCorvusContextArgs {
   /** The visitor's latest message. */
   query: string
+  /**
+   * The previous user turn and the latest one ({@link extractContextQuery}),
+   * searched only when the latest turn's window has empty slots (#560).
+   */
+  contextQuery?: string
   /** Whether the visitor has a Clerk session — the gating input. */
   isAuthenticated: boolean
   /** Overrides `CORVUS_RETRIEVAL_TOP_K`. */
@@ -506,6 +637,16 @@ export interface RetrieveCorvusContextArgs {
  * delay and an ungrounded answer, rather than holding time-to-first-token
  * hostage until the route's `maxDuration`.
  *
+ * ## A follow-up's second lookup (#560)
+ *
+ * When `contextQuery` is given and the latest turn's window has fewer than
+ * `topK` passages, the previous user turn plus the latest one is searched too,
+ * under the same gate, floor and bounds, and fills the empty slots
+ * ({@link fillFromContext}). A turn whose own window is full makes exactly the
+ * one embedding and one query it always did. The about-Corvus passage and the
+ * site-subject mark still read the latest turn alone. A thin follow-up pays
+ * one more bounded round trip before its first token.
+ *
  * ## The one passage that is not retrieved (#167)
  *
  * A question addressed to Corvus about Corvus is answered from a code-owned
@@ -527,7 +668,7 @@ export interface RetrieveCorvusContextArgs {
  * is not about Corvus still returns `[]`, and `buildGroundedSystem([])` is
  * still `CORVUS_SYSTEM_PROMPT` byte for byte.
  *
- * @param args - Query, viewer auth state, optional top-k override.
+ * @param args - Query, optional follow-up context query, viewer auth state, optional top-k override.
  * @returns Snippets above the similarity floor, with the about-Corvus passage
  * first when the question is addressed to Corvus; `[]` on any failure.
  */
@@ -542,35 +683,30 @@ export async function retrieveCorvusContext(
     if (!query) return []
 
     const topK = args.topK ?? getRetrievalTopK()
-    const embedding = await embedQuery(query, {
-      abortSignal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
-    })
+    const primary = await searchWindow(query, args.isAuthenticated, topK)
 
-    const payload = await getPayload({ config: configPromise })
-    const result = await withTimeout(
-      payload.db.drizzle.execute(
-        buildRetrievalQuery(
-          toVectorLiteral(embedding),
-          args.isAuthenticated,
-          topK * RETRIEVAL_OVERFETCH_FACTOR,
-        ),
-      ),
-      RETRIEVAL_QUERY_TIMEOUT_MS,
-      `[corvus] retrieval query exceeded ${RETRIEVAL_QUERY_TIMEOUT_MS}ms`,
-    )
-
-    return markSiteSubject(
-      query,
-      withAboutCorvusSnippet(
-        query,
-        applySimilarityFloor(
-          toRows(result),
+    // A follow-up (#560): only when the latest turn left slots empty, and
+    // only to fill them. A failure here keeps the latest turn's passages
+    // rather than throwing them away in the catch below.
+    const contextQuery = args.contextQuery?.trim()
+    let snippets = primary
+    if (contextQuery && contextQuery !== query && primary.length < topK) {
+      try {
+        snippets = fillFromContext(
+          primary,
+          await searchWindow(contextQuery, args.isAuthenticated, topK),
           topK,
-          CORVUS_SIMILARITY_FLOOR,
-          query,
-        ),
-      ),
-    )
+        )
+      } catch (error) {
+        console.error(
+          '[corvus] follow-up retrieval failed; keeping the latest turn:',
+          error,
+        )
+      }
+    }
+
+    // The question's subject is the latest turn's, whatever came before it.
+    return markSiteSubject(query, withAboutCorvusSnippet(query, snippets))
   } catch (error) {
     console.error('[corvus] retrieval failed; answering ungrounded:', error)
     return markSiteSubject(query, withAboutCorvusSnippet(query, []))

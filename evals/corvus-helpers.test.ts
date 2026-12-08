@@ -8,6 +8,7 @@ import {
   EvalOutputBudgetError,
   askCorvus,
   askCorvusGrounded,
+  askCorvusGroundedFollowUp,
   classifyTurn,
   formatOutputBudgetFailure,
   formatTurnDefect,
@@ -499,5 +500,68 @@ describe('formatTurnDefect', () => {
 
     expect(line).toContain('…')
     expect(line.length).toBeLessThan(400)
+  })
+})
+
+/**
+ * The two-turn path the follow-up block runs on (#560). Zero provider cost:
+ * `generateText` is mocked, so these pin what the harness sends, not what a
+ * model says.
+ */
+describe('askCorvusGroundedFollowUp', () => {
+  const FIRST = "What was Brandon's final title at Acme?"
+  const FOLLOW_UP = 'Did it go well?'
+  const snippet = (content: string) => ({
+    collection: 'work-history',
+    title: 'Acme',
+    content,
+    sourceUrl: '/work/acme',
+    score: 0.9,
+  })
+
+  it('asks the follow-up after the first answer, and returns the second', async () => {
+    respondWith(turn('FIRST_ANSWER'), turn('SECOND_ANSWER'))
+
+    const answer = await askCorvusGroundedFollowUp([FIRST, FOLLOW_UP], {
+      retrieve,
+    })
+
+    expect(answer).toBe('SECOND_ANSWER')
+    const second = generateTextMock.mock.calls[1][0] as {
+      messages?: unknown
+      prompt?: unknown
+    }
+    expect(second.prompt).toBeUndefined()
+    expect(second.messages).toEqual([
+      { role: 'user', content: FIRST },
+      { role: 'assistant', content: 'FIRST_ANSWER' },
+      { role: 'user', content: FOLLOW_UP },
+    ])
+  })
+
+  it('fills a thin follow-up window from the previous turn plus the latest', async () => {
+    respondWith(turn('FIRST_ANSWER'), turn('SECOND_ANSWER'))
+    const asked: string[] = []
+    const byQuery = (query: string) => {
+      asked.push(query)
+      return query.includes('\n') ? [snippet('CONTEXT_PASSAGE')] : []
+    }
+
+    await askCorvusGroundedFollowUp([FIRST, FOLLOW_UP], { retrieve: byQuery })
+
+    expect(asked).toEqual([FIRST, FOLLOW_UP, `${FIRST}\n${FOLLOW_UP}`])
+    const second = generateTextMock.mock.calls[1][0] as { system: string }
+    expect(second.system).toContain('CONTEXT_PASSAGE')
+  })
+
+  it('never searches on the assistant’s answer', async () => {
+    respondWith(turn('FIRST_ANSWER'), turn('SECOND_ANSWER'))
+    const asked: string[] = []
+
+    await askCorvusGroundedFollowUp([FIRST, FOLLOW_UP], {
+      retrieve: (query) => (asked.push(query), []),
+    })
+
+    expect(asked.join(' ')).not.toContain('FIRST_ANSWER')
   })
 })

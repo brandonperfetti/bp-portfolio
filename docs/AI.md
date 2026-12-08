@@ -887,6 +887,54 @@ as `/work/brytecore` but was scored as an invented `/brytecore`.
 What it does to live answers is a signed-in production check after release,
 recorded on #236.
 
+### Follow-ups: the previous turn fills empty slots (#560, 2026-12-08)
+
+A follow-up often leaves its subject in the turn before it. On staging
+(2026-12-08), "What is Brandon's current role at Brytecore?" answered well, but
+"What did he do before he stepped into the lead role there?" left out the
+tenant-site and CMS work, moved lead-era scope into his first months, invented
+a title date and cited nothing. The `/work/brytecore` Page states all of it.
+The cause was the query: only the latest turn was embedded, and that sentence
+names no company. Over production's public corpus with
+`text-embedding-3-small`, only two work-history rows cleared the floor for it,
+and the "How I got here" chunk ranked eighth, under the floor `[measured
+2026-12-08; the trace is in the sansfaux agent store under
+evidence/2026-12-08-bp-560-a02-followup-retrieval/]`.
+
+`retrieveCorvusContext` now takes a `contextQuery`: the previous user turn and
+the latest one, on two lines (`extractContextQuery`). It is searched only when
+the latest turn's own window has empty slots, and only fills them
+(`fillFromContext`):
+
+- **The latest turn keeps every slot it fills.** Joining the turns into one
+  query fixed the follow-ups but evicted three to five of the right passages
+  on four of six topic switches ("…at Brytecore?" then "What does this site run
+  on?"). Filling kept every switch's window whole.
+- **A full window costs nothing new.** It makes the one embedding and one query
+  it always did. A thin turn pays one more bounded embedding and query before
+  its first token.
+- **Same gate, same floor.** The second query binds the viewer's auth state and
+  passes the same floor; a failure there keeps the latest turn's passages.
+- **User turns only, two of them.** Corvus's replies are model output and are
+  never searched. A third turn changed no recorded window.
+- **Routing still reads the latest turn.** The about-Corvus passage, the
+  site-subject mark and the career nudge on the latest window are unchanged.
+
+On the recorded development conversations, the fill put the answering passage
+in the window for three of the four follow-ups the latest turn missed, and A02,
+held out of that choice, gained the "How I got here" chunk. One follow-up ("At
+which job did that start for him?" after an AI question) is missed by every
+strategy measured. What it does to live answers is a signed-in check of A02 on
+staging after the merge, recorded on #560.
+
+**Where it is pinned.** `retrieval.test.ts` (the fill, the gate on both
+queries, routing on the latest turn) and `route.test.ts` (a two-turn request
+through the real route, anonymous and signed in). The eval block "a follow-up
+refers back to an earlier turn" runs two live turns and scores the second; with
+the context lookup forced empty, the same case declined without a citation in
+three of three keyed trials, and with the fill it stated the figures and cited
+the role in three of three.
+
 ### Public GitHub repos as a collection (#147)
 
 `collection: 'github-repos'` is the first non-CMS collection in the index: one
@@ -1220,9 +1268,10 @@ won the game?" `[measured, 2026-09-04]` — the very examples this paragraph
 gives as exclusions — so verbs now earn their place only inside a phrase that
 can mean nothing else (`what can you do`, `run on`, `under the hood`). Both
 counter-examples are pinned as negative tests. The known miss is a follow-up turn
-("and what about you?"), which carries no topic word; retrieval embeds only the
-latest user message, so that limitation belongs to the module rather than to
-the rule.
+("and what about you?"), which carries no topic word; routing reads only the
+latest user message (a follow-up's second lookup, #560, can fill passages but
+never routes), so that limitation belongs to the module rather than to the
+rule.
 
 ##### What Corvus keeps: the retention passage (#401)
 
@@ -1542,6 +1591,9 @@ Two known gaps in that snapshot:
   disambiguation with one candidate in the window measures nothing. #236 adds
   one more: a broad career question must cite `/work` or a role Page
   (`cites-the-work-history`), over its own corpus (§ The career-intent nudge).
+  #560 adds the first two-turn block: a follow-up that names no employer must
+  state the fact and cite the role, over the same corpus (§ Follow-ups: the
+  previous turn fills empty slots).
 - `evals/matrix.eval.ts` — opt-in, see below.
 
 Scorers are mostly deterministic and unit-tested at zero provider cost in
