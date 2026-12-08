@@ -80,17 +80,20 @@ describe.skipIf(!connectionString)(
   () => {
     let payload: Awaited<ReturnType<typeof import('payload').getPayload>>
     let id: number | undefined
+    let setup: Promise<unknown> | undefined
 
-    // Only the row this run created, by id: a slug pattern could reach a
-    // project this test does not own.
+    // Deletes by this run's exact slug, never a pattern: the slug is unique to
+    // the run, so it can match only a row this run created. It does not rely
+    // on `id`, which is unknown when the insert commits but its
+    // acknowledgement is lost, or when a timeout starts teardown while the
+    // create is still in flight; teardown waits for setup to settle first.
     const cleanup = async () => {
-      if (id === undefined) return
+      await setup?.catch(() => undefined)
       await payload?.delete({
         collection: 'projects',
-        id,
+        where: { slug: { equals: MARKER } },
         overrideAccess: true,
       })
-      id = undefined
     }
 
     const anonymousRead = () =>
@@ -105,7 +108,7 @@ describe.skipIf(!connectionString)(
       const { getPayload } = await import('payload')
       const { default: config } = await import('../src/payload.config')
       payload = await getPayload({ config })
-      const created = await payload.create({
+      const create = payload.create({
         collection: 'projects',
         data: {
           title: MARKER,
@@ -115,7 +118,8 @@ describe.skipIf(!connectionString)(
         } as never,
         overrideAccess: true,
       })
-      id = created.id
+      setup = create
+      id = (await create).id
     }, 120_000)
 
     afterAll(async () => {
