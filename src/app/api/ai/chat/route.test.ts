@@ -157,12 +157,17 @@ const boundAuthFlag = (fragment: unknown): unknown => {
 }
 
 const executeMock = vi.fn(async (fragment: unknown) => {
-  const { text } = compileFragment(fragment)
+  const { text, params } = compileFragment(fragment)
   const isAuthenticated = boundAuthFlag(fragment)
   const filtersVisibility = text.includes(`"visibility" = 'public'`)
   const filtersSchedule = text.includes(`"published_at" <= now()`)
 
+  const vector = params[0]
   const rows = tableRows.filter((row) => {
+    // A row with `matches_vector` answers only the query embedded as that
+    // vector, so a test can tell a follow-up's two lookups apart (#560).
+    if (row.matches_vector !== undefined && row.matches_vector !== vector)
+      return false
     if (filtersVisibility && isAuthenticated !== true) {
       if (row.visibility !== 'public') return false
     }
@@ -705,10 +710,106 @@ describe('POST /api/ai/chat — retrieval runs only after every gate passes', ()
       }),
     )
 
-    expect(embedQueryMock).toHaveBeenCalledWith(
+    expect(embedQueryMock).toHaveBeenNthCalledWith(
+      1,
       'latest question',
       expect.objectContaining({ abortSignal: expect.any(AbortSignal) }),
     )
+  })
+})
+
+/**
+ * A follow-up that refers back to an earlier turn (#560).
+ *
+ * @remarks Through the real route, retrieval module and prompt builder: the
+ * latest turn names no subject and its own lookup comes back thin, so the
+ * passage that answers it can only arrive through the second lookup, on the
+ * previous user turn plus the latest one. The fake Postgres enforces the
+ * visibility predicate on that lookup too.
+ */
+describe('POST /api/ai/chat — a follow-up is grounded on the turn it refers back to (#560)', () => {
+  const FIRST = "What is Brandon's current role at Acme?"
+  const FOLLOW_UP = 'What did he do before that?'
+  const CONTEXT = `${FIRST}\n${FOLLOW_UP}`
+  const conversation = {
+    messages: [
+      { role: 'user', parts: [{ type: 'text', text: FIRST }] },
+      {
+        role: 'assistant',
+        parts: [{ type: 'text', text: 'ASSISTANT_REPLY_TEXT' }],
+      },
+      { role: 'user', parts: [{ type: 'text', text: FOLLOW_UP }] },
+    ],
+  }
+
+  beforeEach(() => {
+    embedQueryMock.mockImplementation(async (text: string) =>
+      text === CONTEXT ? [0.2] : [0.1],
+    )
+  })
+
+  const roleRow = (over: Record<string, unknown>) => ({
+    ...publicRow,
+    matches_vector: '[0.2]',
+    score: 0.8,
+    ...over,
+  })
+
+  it('fills the window from the previous turn when the follow-up alone comes back thin', async () => {
+    tableRows = [
+      roleRow({
+        content: 'ROLE_PAGE_TEXT: joined as a developer, then led.',
+        source_url: '/work/acme',
+      }),
+    ]
+    getViewerMock.mockResolvedValue({ isAuthenticated: false, userId: null })
+
+    await POST(makeRequest(conversation))
+
+    expect(embedQueryMock).toHaveBeenCalledWith(CONTEXT, expect.anything())
+    expect(embedQueryMock).not.toHaveBeenCalledWith(
+      expect.stringContaining('ASSISTANT_REPLY_TEXT'),
+      expect.anything(),
+    )
+    const system = systemPassedToStreamText()!
+    expect(system).toContain('ROLE_PAGE_TEXT')
+    expect(system).toContain('/work/acme')
+  })
+
+  it('keeps a gated passage out of an anonymous follow-up', async () => {
+    tableRows = [
+      roleRow({
+        content: 'GATED_FOLLOW_UP_TEXT',
+        source_url: '/articles/gated-article',
+        visibility: 'gated',
+      }),
+    ]
+    getViewerMock.mockResolvedValue({ isAuthenticated: false, userId: null })
+
+    await POST(makeRequest(conversation))
+
+    expect(executeMock).toHaveBeenCalledTimes(2)
+    for (const [fragment] of executeMock.mock.calls)
+      expect(boundAuthFlag(fragment)).toBe(false)
+    expect(systemPassedToStreamText()).toBe('You are Corvus.')
+  })
+
+  it('a signed-in follow-up may be filled with a gated passage', async () => {
+    tableRows = [
+      roleRow({
+        content: 'GATED_FOLLOW_UP_TEXT',
+        source_url: '/articles/gated-article',
+        visibility: 'gated',
+      }),
+    ]
+    getViewerMock.mockResolvedValue({
+      isAuthenticated: true,
+      userId: 'user_abc123',
+    })
+
+    await POST(makeRequest(conversation))
+
+    expect(systemPassedToStreamText()).toContain('GATED_FOLLOW_UP_TEXT')
   })
 })
 

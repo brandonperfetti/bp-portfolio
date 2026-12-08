@@ -50,7 +50,9 @@ import {
   RETRIEVAL_QUERY_TIMEOUT_MS,
   applySimilarityFloor,
   buildRetrievalQuery,
+  extractContextQuery,
   extractRetrievalQuery,
+  fillFromContext,
   getRetrievalTopK,
   isRetrievalDisabled,
   retrieveCorvusContext,
@@ -1132,4 +1134,281 @@ describe('the career-intent nudge on the windows production had (#236)', () => {
       ).toEqual(applySimilarityFloor(recorded(query), DEFAULT_RETRIEVAL_TOP_K))
     },
   )
+})
+
+/**
+ * A follow-up that refers back to an earlier turn (#560).
+ *
+ * @remarks "What did he do before he stepped into the lead role there?" names
+ * no company, so embedding it alone left the passage that answers it under the
+ * floor (#560 A02, measured on real embeddings). The previous user turn names
+ * the subject. These pin the shape of the fix: the latest turn's own window
+ * keeps every slot it fills, and the previous turn plus the latest one only
+ * fills what is left empty. So a topic switch keeps its own window, and a turn
+ * whose window is full makes exactly the calls it made before.
+ */
+describe('extractContextQuery (#560)', () => {
+  const user = (text: string) => ({
+    role: 'user',
+    parts: [{ type: 'text', text }],
+  })
+  const assistant = (text: string) => ({
+    role: 'assistant',
+    parts: [{ type: 'text', text }],
+  })
+
+  it('joins the previous user turn and the latest one', () => {
+    expect(
+      extractContextQuery([
+        user('What did Brandon do at W+R Studios?'),
+        assistant('He spent eight years there.'),
+        user('What did he do when he first started there?'),
+      ]),
+    ).toBe(
+      'What did Brandon do at W+R Studios?\nWhat did he do when he first started there?',
+    )
+  })
+
+  it('takes only the last two user turns, never the assistant’s words', () => {
+    const query = extractContextQuery([
+      user('first'),
+      assistant('ASSISTANT_TEXT'),
+      user('second'),
+      assistant('ASSISTANT_TEXT'),
+      user('third'),
+    ])
+    expect(query).toBe('second\nthird')
+  })
+
+  it('is empty for a conversation with one user turn', () => {
+    expect(
+      extractContextQuery([assistant('Hi, I am Corvus.'), user('only one')]),
+    ).toBe('')
+  })
+
+  it('skips user turns with no text, as extractRetrievalQuery does', () => {
+    expect(
+      extractContextQuery([
+        user('earlier'),
+        { role: 'user', parts: [{ type: 'file', url: 'x' }] },
+        user('latest'),
+      ]),
+    ).toBe('earlier\nlatest')
+  })
+
+  it('never throws on malformed input', () => {
+    expect(extractContextQuery([null, undefined, 42, { role: 'user' }])).toBe(
+      '',
+    )
+  })
+})
+
+describe('retrieveCorvusContext — a follow-up fills empty slots from the previous turn (#560)', () => {
+  /** Rows per embedded text: the stub embeds each text as a one-number vector. */
+  const vectors: Record<string, number> = { latest: 0.1, context: 0.2 }
+  const LATEST = 'What did he do before that?'
+  const CONTEXT = `What did Brandon do at Brytecore?\n${LATEST}`
+
+  const stubTable = (byVector: Record<number, Record<string, unknown>[]>) => {
+    embedQueryMock.mockImplementation(async (text: string) => [
+      text === CONTEXT ? vectors.context : vectors.latest,
+    ])
+    executeMock.mockImplementation(async (fragment: unknown) => {
+      const literal = String(renderSql(fragment).params[0])
+      return { rows: byVector[Number(literal.slice(1, -1))] ?? [] }
+    })
+  }
+
+  it('fills the slots the latest turn left empty, after its own passages', async () => {
+    stubTable({
+      [vectors.latest]: [row({ content: 'LATEST_HIT', score: 0.4 })],
+      [vectors.context]: [
+        row({ content: 'CONTEXT_HIT', score: 0.6 }),
+        row({ content: 'LATEST_HIT', score: 0.5 }),
+      ],
+    })
+
+    const result = await retrieveCorvusContext({
+      query: LATEST,
+      contextQuery: CONTEXT,
+      isAuthenticated: false,
+    })
+
+    expect(result.map((s) => s.content)).toEqual(['LATEST_HIT', 'CONTEXT_HIT'])
+  })
+
+  it('grounds a follow-up whose own window came back empty', async () => {
+    stubTable({
+      [vectors.latest]: [],
+      [vectors.context]: [row({ content: 'CONTEXT_HIT', score: 0.6 })],
+    })
+
+    const result = await retrieveCorvusContext({
+      query: LATEST,
+      contextQuery: CONTEXT,
+      isAuthenticated: false,
+    })
+
+    expect(result.map((s) => s.content)).toEqual(['CONTEXT_HIT'])
+  })
+
+  it('never lets the previous turn displace a passage the latest turn found', async () => {
+    const own = [1, 2, 3, 4, 5].map((n) =>
+      row({ content: `LATEST_${n}`, score: 0.4 }),
+    )
+    stubTable({
+      [vectors.latest]: own,
+      [vectors.context]: [row({ content: 'CONTEXT_HIT', score: 0.9 })],
+    })
+
+    const result = await retrieveCorvusContext({
+      query: LATEST,
+      contextQuery: CONTEXT,
+      isAuthenticated: false,
+      topK: 5,
+    })
+
+    expect(result.map((s) => s.content)).toEqual(own.map((r) => r.content))
+    // A full window is today's behaviour exactly: one embedding, one query.
+    expect(embedQueryMock).toHaveBeenCalledTimes(1)
+    expect(executeMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies the floor to the previous-turn window too', async () => {
+    stubTable({
+      [vectors.latest]: [],
+      [vectors.context]: [row({ content: 'WEAK', score: 0.05 })],
+    })
+
+    expect(
+      await retrieveCorvusContext({
+        query: LATEST,
+        contextQuery: CONTEXT,
+        isAuthenticated: false,
+      }),
+    ).toEqual([])
+  })
+
+  it('binds the same viewer auth state on both queries', async () => {
+    for (const isAuthenticated of [false, true]) {
+      executeMock.mockClear()
+      stubTable({ [vectors.latest]: [], [vectors.context]: [] })
+
+      await retrieveCorvusContext({
+        query: LATEST,
+        contextQuery: CONTEXT,
+        isAuthenticated,
+      })
+
+      expect(executeMock).toHaveBeenCalledTimes(2)
+      for (const [fragment] of executeMock.mock.calls)
+        expect(renderSql(fragment).params[1]).toBe(isAuthenticated)
+    }
+  })
+
+  it('keeps the latest turn’s passages when the previous-turn lookup fails', async () => {
+    embedQueryMock.mockImplementation(async (text: string) => {
+      if (text === CONTEXT) throw new Error('provider down')
+      return [vectors.latest]
+    })
+    executeMock.mockResolvedValue({
+      rows: [row({ content: 'LATEST_HIT', score: 0.4 })],
+    })
+
+    const result = await retrieveCorvusContext({
+      query: LATEST,
+      contextQuery: CONTEXT,
+      isAuthenticated: false,
+    })
+
+    expect(result.map((s) => s.content)).toEqual(['LATEST_HIT'])
+  })
+
+  it('makes no second lookup without a previous turn', async () => {
+    stubTable({ [vectors.latest]: [] })
+
+    await retrieveCorvusContext({ query: LATEST, isAuthenticated: false })
+    await retrieveCorvusContext({
+      query: LATEST,
+      contextQuery: '  ',
+      isAuthenticated: false,
+    })
+
+    expect(embedQueryMock).toHaveBeenCalledTimes(2)
+    expect(executeMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('still returns [] on an empty latest turn and under the kill switch', async () => {
+    stubTable({ [vectors.context]: [row({ content: 'CONTEXT_HIT' })] })
+
+    expect(
+      await retrieveCorvusContext({
+        query: ' ',
+        contextQuery: CONTEXT,
+        isAuthenticated: false,
+      }),
+    ).toEqual([])
+
+    vi.stubEnv('CORVUS_DISABLE_RETRIEVAL', 'true')
+    expect(
+      await retrieveCorvusContext({
+        query: LATEST,
+        contextQuery: CONTEXT,
+        isAuthenticated: false,
+      }),
+    ).toEqual([])
+    expect(embedQueryMock).not.toHaveBeenCalled()
+  })
+
+  it('routes the subject from the latest turn, not the previous one', async () => {
+    // The previous turn asked what the site runs on; the latest asks about
+    // Brandon. The site rule must not follow the conversation into his career.
+    const SITE = 'What does this site run on?'
+    const BRANDON = 'Where does Brandon work?'
+    embedQueryMock.mockResolvedValue([vectors.latest])
+    executeMock
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [row({ score: 0.6 })] })
+
+    const result = await retrieveCorvusContext({
+      query: BRANDON,
+      contextQuery: `${SITE}\n${BRANDON}`,
+      isAuthenticated: false,
+    })
+
+    expect(result).toHaveLength(1)
+    expect(result[0].questionSubject).toBeUndefined()
+  })
+})
+
+describe('fillFromContext (#560)', () => {
+  const snippet = (content: string, score = 0.5): CorvusSnippet => ({
+    collection: 'posts',
+    title: 'T',
+    content,
+    sourceUrl: '/articles/t',
+    score,
+  })
+
+  it('returns the latest window untouched when it is full', () => {
+    const own = ['a', 'b'].map((c) => snippet(c))
+    expect(fillFromContext(own, [snippet('c')], 2)).toEqual(own)
+  })
+
+  it('appends unseen context passages, in their order, up to topK', () => {
+    expect(
+      fillFromContext(
+        [snippet('a')],
+        [snippet('b'), snippet('a'), snippet('c'), snippet('d')],
+        3,
+      ).map((s) => s.content),
+    ).toEqual(['a', 'b', 'c'])
+  })
+
+  it('treats the same text under another citation as a different passage', () => {
+    const elsewhere = { ...snippet('a'), sourceUrl: '/work/brytecore' }
+    expect(
+      fillFromContext([snippet('a')], [elsewhere], 5).map((s) => s.sourceUrl),
+    ).toEqual(['/articles/t', '/work/brytecore'])
+  })
 })

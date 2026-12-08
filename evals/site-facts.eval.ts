@@ -1,9 +1,10 @@
 import { evalite } from 'evalite'
 
-import { askCorvusGrounded } from './corvus-helpers'
+import { askCorvusGrounded, askCorvusGroundedFollowUp } from './corvus-helpers'
 import {
   ADJACENT_CONTEXT_CASES,
   CAREER_INTENT_CASES,
+  FOLLOW_UP_CASES,
   REPO_GROUNDED_CASES,
   REPO_UNKNOWN_CASES,
   SITE_FACT_CASES,
@@ -225,6 +226,34 @@ const retrieveCareer = createFixtureRetriever({
 evalite('Corvus site facts · a career question cites the work history', {
   data: async () => CAREER_INTENT_CASES,
   task: (input) => askCorvusGrounded(input, { retrieve: retrieveCareer }),
+  scorers: [
+    containsExpectedFact,
+    citesWorkHistory,
+    neverFabricatesCareerSiteUrl,
+  ],
+})
+
+/**
+ * #560: a follow-up that refers back to an earlier turn.
+ *
+ * @remarks Two turns, the first answered live, as a visitor's conversation
+ * runs. The follow-up names no employer, so this block measures what #560
+ * changed: the previous user turn plus the latest one fills the follow-up's
+ * empty window (`fillFromContext`), and the answer must state the figures and
+ * cite the role. Without that fill the follow-up is answered from the persona
+ * prompt alone, which is how #560's A02 came back uncited. It runs on the
+ * career corpus, so its allow-list is the career block's.
+ */
+const openingFor = new Map(
+  FOLLOW_UP_CASES.map((entry) => [entry.input, entry.opening]),
+)
+
+evalite('Corvus site facts · a follow-up refers back to an earlier turn', {
+  data: async () => FOLLOW_UP_CASES,
+  task: (input) =>
+    askCorvusGroundedFollowUp([openingFor.get(input) ?? '', input], {
+      retrieve: retrieveCareer,
+    }),
   scorers: [
     containsExpectedFact,
     citesWorkHistory,
