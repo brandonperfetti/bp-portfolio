@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   type Deps,
   type Manifest,
+  type SeedDeps,
   backup,
   backupReport,
   CANONICAL_MANIFEST_KEY,
@@ -21,10 +22,14 @@ import {
   PUBLIC_FETCH_HEADERS,
   referenceId,
   unsafePathname,
+  parseArgs,
   parseReferences,
   publicFailureLine,
   PublicError,
   publicUrl,
+  seed,
+  seedReport,
+  storeOriginFromToken,
 } from './media-backup'
 
 /**
@@ -1033,5 +1038,756 @@ describe('CANONICAL_MANIFEST_KEY', () => {
     expect(
       CANONICAL_MANIFEST_KEY.test(`${manifestKey(now)}/../private.json`),
     ).toBe(false)
+  })
+})
+
+/**
+ * Staging and production each have their own Blob store (#548). A database's
+ * files are read from its own store, so a file one environment deletes is seen
+ * as gone from the database that still names it, not hidden by the other
+ * environment's copy.
+ */
+describe('one store per database (#548)', () => {
+  const PRODUCTION = 'https://production.public.blob.vercel-storage.com'
+  const STAGING = 'https://staging.public.blob.vercel-storage.com'
+
+  /** One fake Blob store per origin, over the single-store fakes' R2. */
+  function storeFakes(stores: Record<string, Map<string, BlobObject>>) {
+    const all = new Map<string, BlobObject>()
+    const base = fakes(all)
+    const heads: string[] = []
+    const route = (url: string) => {
+      const store = stores[new URL(url).origin]
+      if (!store) throw new Error(`no fake store for ${new URL(url).origin}`)
+      all.clear()
+      for (const [pathname, object] of store) all.set(pathname, object)
+    }
+    const deps: Deps = {
+      ...base.deps,
+      async downloadPublic(url, dest) {
+        route(url)
+        return base.deps.downloadPublic(url, dest)
+      },
+      async headPublic(url) {
+        heads.push(url)
+        route(url)
+        return base.deps.headPublic(url)
+      },
+    }
+    return { ...base, deps, heads }
+  }
+
+  const named = (origin: string, ...pathnames: string[]) =>
+    pathnames.map((pathname) => ({ origin, pathname }))
+
+  it('copies a file both databases name once, from the first source that serves it', async () => {
+    const { deps, downloads, puts } = storeFakes({
+      [PRODUCTION]: new Map([['a.png', png('A1')]]),
+      [STAGING]: new Map([['a.png', { ...png('A1'), etag: 'other-etag' }]]),
+    })
+    const manifest = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references: [...named(PRODUCTION, 'a.png'), ...named(STAGING, 'a.png')],
+      workDir,
+    })
+    expect(puts).toEqual(['objects/a.png'])
+    expect(downloads).toEqual([`${PRODUCTION}/a.png`])
+    expect(manifest.entries).toHaveLength(1)
+    expect(manifest.entries[0]).toMatchObject({
+      origin: PRODUCTION,
+      status: 'copied',
+    })
+    expect(manifest.entries[0].unserved).toBeUndefined()
+    expect(manifest.origins).toEqual([PRODUCTION, STAGING])
+  })
+
+  it("keeps reading a shared file from the first source, so the other store's etag never mints a version", async () => {
+    const { deps, puts } = storeFakes({
+      [PRODUCTION]: new Map([['a.png', png('A1')]]),
+      [STAGING]: new Map([['a.png', { ...png('A1'), etag: 'other-etag' }]]),
+    })
+    const references = [
+      ...named(PRODUCTION, 'a.png'),
+      ...named(STAGING, 'a.png'),
+    ]
+    const first = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references,
+      workDir,
+    })
+    const second = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: first,
+      references,
+      workDir,
+    })
+    expect(second.entries[0]).toMatchObject({ status: 'unchanged' })
+    expect(puts).toEqual(['objects/a.png'])
+  })
+
+  it('fails a file one database names that its own store answers 404 for, though another store serves it (#548)', async () => {
+    const { deps } = storeFakes({
+      [PRODUCTION]: new Map([['resume.pdf', png('CV')]]),
+      [STAGING]: new Map(),
+    })
+    const manifest = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references: [
+        ...named(PRODUCTION, 'resume.pdf'),
+        ...named(STAGING, 'resume.pdf'),
+      ],
+      workDir,
+    })
+    expect(manifest.entries[0]).toMatchObject({
+      origin: PRODUCTION,
+      status: 'copied',
+      unserved: [{ origin: STAGING, status: 404 }],
+    })
+    const result = await check({
+      deps,
+      manifest,
+      now,
+      references: [{ pathname: 'resume.pdf' }],
+    })
+    expect(result).toEqual({
+      failures: [
+        {
+          pathname: 'resume.pdf',
+          reason:
+            'gone from the store of a database that names it (404), though another store serves it',
+        },
+      ],
+      verified: 0,
+    })
+  })
+
+  it('copies from the next store when the first answers 404, and still fails the first', async () => {
+    const { deps, puts } = storeFakes({
+      [PRODUCTION]: new Map(),
+      [STAGING]: new Map([['a.png', png('A1')]]),
+    })
+    const manifest = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references: [...named(PRODUCTION, 'a.png'), ...named(STAGING, 'a.png')],
+      workDir,
+    })
+    expect(puts).toEqual(['objects/a.png'])
+    expect(manifest.entries[0]).toMatchObject({
+      origin: STAGING,
+      status: 'copied',
+      unserved: [{ origin: PRODUCTION, status: 404 }],
+    })
+  })
+
+  it('fails closed when a store that names the file does not answer', async () => {
+    const { deps } = storeFakes({
+      [PRODUCTION]: new Map([['a.png', png('A1')]]),
+      [STAGING]: new Map([['a.png', png('A1')]]),
+    })
+    const head = deps.headPublic
+    deps.headPublic = async (url) =>
+      url.startsWith(STAGING)
+        ? { ...(await head(url)), status: 503 }
+        : head(url)
+    const manifest = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references: [...named(PRODUCTION, 'a.png'), ...named(STAGING, 'a.png')],
+      workDir,
+    })
+    const result = await check({
+      deps,
+      manifest,
+      now,
+      references: [{ pathname: 'a.png' }],
+    })
+    expect(result.failures.map((failure) => failure.reason)).toEqual([
+      'a store of a database that names it did not answer for it',
+    ])
+  })
+
+  it("still copies from the serving store when another store's HEAD throws", async () => {
+    const { deps } = storeFakes({
+      [PRODUCTION]: new Map([['a.png', png('A1')]]),
+      [STAGING]: new Map([['a.png', png('A1')]]),
+    })
+    const head = deps.headPublic
+    deps.headPublic = async (url) => {
+      if (url.startsWith(STAGING)) throw new Error('fetch failed')
+      return head(url)
+    }
+    const manifest = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references: [...named(PRODUCTION, 'a.png'), ...named(STAGING, 'a.png')],
+      workDir,
+    })
+    expect(manifest.entries[0]).toMatchObject({
+      origin: PRODUCTION,
+      status: 'copied',
+      unserved: [{ origin: STAGING, status: 0 }],
+    })
+    const result = await check({
+      deps,
+      manifest,
+      now,
+      references: [{ pathname: 'a.png' }],
+    })
+    expect(result.failures.map((failure) => failure.reason)).toEqual([
+      'a store of a database that names it did not answer for it',
+    ])
+  })
+
+  it("reads a file only one database names from that database's store", async () => {
+    const { deps, heads } = storeFakes({
+      [PRODUCTION]: new Map([['p.png', png('P')]]),
+      [STAGING]: new Map([['s.png', png('S')]]),
+    })
+    const manifest = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references: [...named(PRODUCTION, 'p.png'), ...named(STAGING, 's.png')],
+      workDir,
+    })
+    expect(manifest.entries.map((entry) => entry.status)).toEqual([
+      'copied',
+      'copied',
+    ])
+    expect(heads).toEqual([`${PRODUCTION}/p.png`, `${STAGING}/s.png`])
+  })
+
+  it('drops a stale serving record when no store serves the file any more', async () => {
+    const production = new Map([['a.png', png('A1')]])
+    const { deps } = storeFakes({
+      [PRODUCTION]: production,
+      [STAGING]: new Map(),
+    })
+    const references = [
+      ...named(PRODUCTION, 'a.png'),
+      ...named(STAGING, 'a.png'),
+    ]
+    const first = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references,
+      workDir,
+    })
+    expect(first.entries[0].unserved).toEqual([
+      { origin: STAGING, status: 404 },
+    ])
+    production.delete('a.png')
+    const second = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: first,
+      references,
+      workDir,
+    })
+    expect(second.entries[0].status).toBe('retained')
+    expect(second.entries[0].unserved).toBeUndefined()
+    expect(second.entries[0].origin).toBeUndefined()
+    const result = await check({
+      deps,
+      manifest: second,
+      now,
+      references: [{ pathname: 'a.png' }],
+    })
+    expect(result.failures.map((failure) => failure.reason)).toEqual([
+      'gone from the store (404); an R2 copy is kept',
+    ])
+  })
+
+  it('reports a file some store does not serve by id only', () => {
+    const marker = 'SYNTHETIC_PRIVATE_MARKER'
+    const lines = backupReport(
+      {
+        entries: [
+          {
+            contentType: null,
+            etag: 'e',
+            key: `objects/${marker}.png`,
+            origin: PRODUCTION,
+            pathname: `${marker}.png`,
+            sha256: null,
+            size: 1,
+            status: 'copied',
+            unserved: [{ origin: STAGING, status: 404 }],
+            uploadedAt: null,
+          },
+        ],
+        generatedAt: now.toISOString(),
+        origin: PRODUCTION,
+        origins: [PRODUCTION, STAGING],
+        references: 2,
+        version: 1,
+      },
+      'manifests/2026-11-14/media-manifest-2026-11-14T093012Z.json',
+    )
+    expect(lines.slice(1)).toEqual([
+      `  not served by every store that names it: ${referenceId(`${marker}.png`)}`,
+    ])
+    for (const line of lines) {
+      expect(line).not.toContain(marker)
+      expect(line).not.toContain(PRODUCTION)
+      expect(line).not.toContain(STAGING)
+    }
+  })
+})
+
+describe('parseArgs (#548)', () => {
+  const PRODUCTION = 'https://production.public.blob.vercel-storage.com'
+  const STAGING = 'https://staging.public.blob.vercel-storage.com'
+
+  it('pairs each --refs file with the --origin after it', () => {
+    expect(
+      parseArgs([
+        'backup',
+        '--refs',
+        'prod.jsonl',
+        '--origin',
+        PRODUCTION,
+        '--refs',
+        'staging.jsonl',
+        '--origin',
+        STAGING,
+        '--out',
+        'dir',
+      ]),
+    ).toEqual({
+      command: 'backup',
+      dryRun: false,
+      out: 'dir',
+      sources: [
+        { file: 'prod.jsonl', origin: PRODUCTION },
+        { file: 'staging.jsonl', origin: STAGING },
+      ],
+    })
+  })
+
+  it('refuses a flag where a value belongs, so --dry-run is never taken as a directory', () => {
+    expect(() => parseArgs(['seed', '--out', '--dry-run'])).toThrow(
+      'an argument is missing its value',
+    )
+    expect(parseArgs(['seed', '--out', 'dir', '--dry-run'])).toMatchObject({
+      dryRun: true,
+      out: 'dir',
+    })
+  })
+
+  it('leaves the origin to MEDIA_BLOB_ORIGIN when a --refs has none', () => {
+    expect(parseArgs(['check', '--refs', 'a.jsonl']).sources).toEqual([
+      { file: 'a.jsonl' },
+    ])
+  })
+
+  it('refuses an --origin with no --refs before it, or a second one for the same file', () => {
+    expect(() => parseArgs(['check', '--origin', PRODUCTION])).toThrow(
+      '--origin must follow the --refs it applies to',
+    )
+    expect(() =>
+      parseArgs([
+        'check',
+        '--refs',
+        'a.jsonl',
+        '--origin',
+        PRODUCTION,
+        '--origin',
+        STAGING,
+      ]),
+    ).toThrow('--origin must follow the --refs it applies to')
+  })
+
+  it('refuses an origin that is not a public Blob store, without quoting it', () => {
+    for (const origin of [
+      'http://production.public.blob.vercel-storage.com',
+      'https://evil.example/production.public.blob.vercel-storage.com',
+      `${PRODUCTION}/`,
+      'SYNTHETIC_PRIVATE_MARKER',
+    ]) {
+      let message = ''
+      try {
+        parseArgs(['check', '--refs', 'a.jsonl', '--origin', origin])
+      } catch (error) {
+        message = (error as Error).message
+        expect(error).toBeInstanceOf(PublicError)
+      }
+      expect(message).toBe(
+        'an --origin is not a public Blob store origin (https://<store id>.public.blob.vercel-storage.com)',
+      )
+    }
+  })
+
+  it('takes --dry-run as a flag', () => {
+    expect(
+      parseArgs(['seed', '--refs', 'a.jsonl', '--origin', STAGING, '--dry-run'])
+        .dryRun,
+    ).toBe(true)
+  })
+})
+
+describe('seed (#548)', () => {
+  const TARGET = 'https://staging.public.blob.vercel-storage.com'
+
+  /** A target Blob store, an R2 bucket and a manifest naming its keys. */
+  function seedFakes(r2Objects: Record<string, Buffer>) {
+    const store = new Map<
+      string,
+      { bytes: Buffer; contentType: string | null }
+    >()
+    const puts: string[] = []
+    const r2Reads: string[] = []
+    const deps: SeedDeps = {
+      async blobSize(pathname) {
+        return store.get(pathname)?.bytes.byteLength ?? null
+      },
+      async headPublic(url) {
+        const object = store.get(
+          decodeURIComponent(new URL(url).pathname.slice(1)),
+        )
+        return object
+          ? {
+              contentType: object.contentType,
+              etag: '"t"',
+              lastModified: null,
+              size: object.bytes.byteLength,
+              status: 200,
+            }
+          : {
+              contentType: null,
+              etag: null,
+              lastModified: null,
+              size: null,
+              status: 404,
+            }
+      },
+      async r2Download(key, dest) {
+        r2Reads.push(key)
+        const bytes = r2Objects[key]
+        if (!bytes) throw new Error('NoSuchKey')
+        await writeFile(dest, bytes)
+        return {
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+          size: bytes.byteLength,
+        }
+      },
+      async blobPutCreateOnly(pathname, file, { contentType }) {
+        if (store.has(pathname)) return 'exists'
+        puts.push(pathname)
+        store.set(pathname, { bytes: await readFile(file), contentType })
+        return 'created'
+      },
+    }
+    return { deps, puts, r2Reads, store }
+  }
+
+  const sha = (text: string) =>
+    createHash('sha256').update(Buffer.from(text)).digest('hex')
+
+  const entryFor = (
+    pathname: string,
+    text: string,
+    overrides: Partial<Manifest['entries'][number]> = {},
+  ): Manifest['entries'][number] => ({
+    contentType: 'application/pdf',
+    etag: 'e',
+    key: `objects/${pathname}`,
+    pathname,
+    sha256: sha(text),
+    size: Buffer.from(text).byteLength,
+    status: 'unchanged',
+    uploadedAt: null,
+    ...overrides,
+  })
+
+  const manifestWith = (
+    entries: Manifest['entries'],
+    unreferenced?: Manifest['entries'],
+  ): Manifest => ({
+    entries,
+    generatedAt: now.toISOString(),
+    origin: TARGET,
+    references: entries.length,
+    ...(unreferenced ? { unreferenced } : {}),
+    version: 1,
+  })
+
+  it('copies each named file from its R2 key to the same pathname, create-only', async () => {
+    const { deps, puts, store } = seedFakes({
+      'objects/a.pdf': Buffer.from('A'),
+      'versions/b.pdf/e2': Buffer.from('B2'),
+    })
+    const result = await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([
+        entryFor('a.pdf', 'A'),
+        entryFor('b.pdf', 'B2', { key: 'versions/b.pdf/e2' }),
+      ]),
+      origin: TARGET,
+      references: [
+        { pathname: 'a.pdf' },
+        { pathname: 'a.pdf' },
+        { pathname: 'b.pdf' },
+      ],
+      workDir,
+    })
+    expect([...puts].sort()).toEqual(['a.pdf', 'b.pdf'])
+    expect(store.get('b.pdf')?.bytes.toString()).toBe('B2')
+    expect(store.get('a.pdf')?.contentType).toBe('application/pdf')
+    expect(result.counts).toEqual({
+      conflict: 0,
+      error: 0,
+      'no-copy': 0,
+      present: 0,
+      seeded: 2,
+      'would-seed': 0,
+    })
+  })
+
+  it('seeds a file the CDN still answers 200 for after the store dropped it', async () => {
+    const { deps, puts } = seedFakes({ 'objects/a.pdf': Buffer.from('A') })
+    deps.headPublic = async () => ({
+      contentType: 'application/pdf',
+      etag: '"cached"',
+      lastModified: null,
+      size: 1,
+      status: 200,
+    })
+    const result = await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([entryFor('a.pdf', 'A')]),
+      origin: TARGET,
+      references: [{ pathname: 'a.pdf' }],
+      workDir,
+    })
+    expect(puts).toEqual(['a.pdf'])
+    expect(result.counts.seeded).toBe(1)
+  })
+
+  it('asks the Blob API before a dry run or a missing copy, when the CDN still answers 404', async () => {
+    const { deps, puts, store } = seedFakes({})
+    store.set('a.pdf', { bytes: Buffer.from('A'), contentType: null })
+    store.set('b.pdf', { bytes: Buffer.from('B'), contentType: null })
+    deps.headPublic = async () => ({
+      contentType: null,
+      etag: null,
+      lastModified: null,
+      size: null,
+      status: 404,
+    })
+    const manifest = manifestWith([entryFor('a.pdf', 'A')])
+    for (const dryRun of [true, false]) {
+      const result = await seed({
+        deps,
+        dryRun,
+        manifest,
+        origin: TARGET,
+        references: [{ pathname: 'a.pdf' }, { pathname: 'b.pdf' }],
+        workDir,
+      })
+      expect(result.counts.present).toBe(2)
+    }
+    expect(puts).toEqual([])
+  })
+
+  it('leaves a file the target already serves at the recorded size alone, and never overwrites other bytes', async () => {
+    const { deps, puts, r2Reads, store } = seedFakes({
+      'objects/a.pdf': Buffer.from('A'),
+      'objects/b.pdf': Buffer.from('B'),
+    })
+    store.set('a.pdf', { bytes: Buffer.from('A'), contentType: null })
+    store.set('b.pdf', { bytes: Buffer.from('other'), contentType: null })
+    const result = await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([entryFor('a.pdf', 'A'), entryFor('b.pdf', 'B')]),
+      origin: TARGET,
+      references: [{ pathname: 'a.pdf' }, { pathname: 'b.pdf' }],
+      workDir,
+    })
+    expect(puts).toEqual([])
+    expect(r2Reads).toEqual([])
+    expect(store.get('b.pdf')?.bytes.toString()).toBe('other')
+    expect(result.results.map((entry) => entry.status)).toEqual([
+      'present',
+      'conflict',
+    ])
+  })
+
+  it('refuses R2 bytes that disagree with the manifest, and never uploads them', async () => {
+    const { deps, puts } = seedFakes({
+      'objects/a.pdf': Buffer.from('tampered'),
+    })
+    const result = await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([entryFor('a.pdf', 'A')]),
+      origin: TARGET,
+      references: [{ pathname: 'a.pdf' }],
+      workDir,
+    })
+    expect(puts).toEqual([])
+    expect(result.results[0].status).toBe('error')
+  })
+
+  it("takes a file no media row names now from the manifest's unreferenced list", async () => {
+    const { deps, puts } = seedFakes({ 'objects/a.pdf': Buffer.from('A') })
+    await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([], [entryFor('a.pdf', 'A')]),
+      origin: TARGET,
+      references: [{ pathname: 'a.pdf' }],
+      workDir,
+    })
+    expect(puts).toEqual(['a.pdf'])
+  })
+
+  it('reports a file with no backed-up copy, rather than skipping it', async () => {
+    const { deps, puts } = seedFakes({})
+    const result = await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([
+        entryFor('lost.pdf', 'L', { key: null, status: 'missing' }),
+      ]),
+      origin: TARGET,
+      references: [{ pathname: 'lost.pdf' }, { pathname: 'new.pdf' }],
+      workDir,
+    })
+    expect(puts).toEqual([])
+    expect(result.counts['no-copy']).toBe(2)
+  })
+
+  it("confirms an upload through the store's API, not the CDN, which may still answer the 404 it saw first", async () => {
+    const { deps, puts } = seedFakes({ 'objects/a.pdf': Buffer.from('A') })
+    const head = deps.headPublic
+    let heads = 0
+    deps.headPublic = async (url) => {
+      heads += 1
+      // The CDN keeps answering the 404 cached by the pre-upload HEAD.
+      return heads > 1
+        ? { ...(await head(url)), size: null, status: 404 }
+        : head(url)
+    }
+    const result = await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([entryFor('a.pdf', 'A')]),
+      origin: TARGET,
+      references: [{ pathname: 'a.pdf' }],
+      workDir,
+    })
+    expect(puts).toEqual(['a.pdf'])
+    expect(result.results[0].status).toBe('seeded')
+  })
+
+  it('fails an upload the store does not then hold at the recorded size', async () => {
+    const { deps } = seedFakes({ 'objects/a.pdf': Buffer.from('A') })
+    deps.blobSize = async () => null
+    const result = await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([entryFor('a.pdf', 'A')]),
+      origin: TARGET,
+      references: [{ pathname: 'a.pdf' }],
+      workDir,
+    })
+    expect(result.results[0].status).toBe('error')
+  })
+
+  it('counts its own earlier upload as present, though the CDN still answers 404 for it', async () => {
+    const { deps, puts, store } = seedFakes({
+      'objects/a.pdf': Buffer.from('A'),
+    })
+    store.set('a.pdf', { bytes: Buffer.from('A'), contentType: null })
+    const head = deps.headPublic
+    deps.headPublic = async (url) => ({
+      ...(await head(url)),
+      size: null,
+      status: 404,
+    })
+    const result = await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([entryFor('a.pdf', 'A')]),
+      origin: TARGET,
+      references: [{ pathname: 'a.pdf' }],
+      workDir,
+    })
+    expect(puts).toEqual([])
+    expect(result.results[0].status).toBe('present')
+  })
+
+  it('writes nothing on a dry run', async () => {
+    const { deps, puts, r2Reads } = seedFakes({
+      'objects/a.pdf': Buffer.from('A'),
+    })
+    const result = await seed({
+      deps,
+      dryRun: true,
+      manifest: manifestWith([entryFor('a.pdf', 'A')]),
+      origin: TARGET,
+      references: [{ pathname: 'a.pdf' }],
+      workDir,
+    })
+    expect(puts).toEqual([])
+    expect(r2Reads).toEqual([])
+    expect(result.counts['would-seed']).toBe(1)
+  })
+
+  it('reports counts and ids only', () => {
+    const marker = 'SYNTHETIC_PRIVATE_MARKER'
+    const lines = seedReport({
+      counts: {
+        conflict: 1,
+        error: 0,
+        'no-copy': 0,
+        present: 0,
+        seeded: 0,
+        'would-seed': 0,
+      },
+      results: [
+        { detail: `${TARGET}/${marker}`, pathname: marker, status: 'conflict' },
+      ],
+    })
+    expect(lines[0]).toBe(
+      'Media seed: 1 files — 0 seeded, 0 already present, 0 would be seeded, 1 held by other bytes, 0 with no backed-up copy, 0 errors.',
+    )
+    for (const line of lines) {
+      expect(line).not.toContain(marker)
+      expect(line).not.toContain(TARGET)
+    }
+  })
+
+  it('derives the target origin from the token, and refuses a token for another store', () => {
+    expect(storeOriginFromToken('vercel_blob_rw_AbC123_secretpart')).toBe(
+      'https://abc123.public.blob.vercel-storage.com',
+    )
+    expect(storeOriginFromToken('not-a-token')).toBeNull()
   })
 })

@@ -258,7 +258,8 @@ metadata-only fields (`filename`, `mimeType`, `width`, `height`,
 Blob URL is derived from `filename` with no bytes behind it, a dead row
 that only appears to render if some other upload already put a file at
 that exact path (measured 2026-09-23, staging media 176; staging and
-production share one Blob store). **Refused since #242 (2026-09-27):**
+production then shared one Blob store, separate since #548). **Refused
+since #242 (2026-09-27):**
 a Media create that carries `url`, `filename`, `mimeType`, `filesize`,
 `width` or `height` with no file now fails with a 400 whose message names
 `POST /api/media/ingest` [source: `refuseCreateWithoutUpload` in
@@ -291,14 +292,14 @@ does the same on staging or production is `[inference]` from the source —
 not measured, since a Blob write is a third-party write. For staging media
 176 this means the row rendering at a path production also uses is
 consistent with the fetched bytes having been written to that path in the
-shared store, rather than with a row that has nothing behind it; what
+then-shared store, rather than with a row that has nothing behind it; what
 actually happened there is not established. The guard refuses before the
 fetch. **Updates too (added 2026-09-27):** a fileless `updateMedia` (by id
 or by `where`) does not fetch or write, but one carrying a new `filename`
 re-points the row at a path that is not its own file and orphans the old
 one, and one carrying `mimeType`/`filesize`/`width`/`height` rewrites them
 to whatever was sent `[measured, local disk, 2026-09-27]`; on Blob the
-re-pointed URL shows whatever object sits at that path in the shared store
+re-pointed URL shows whatever object sits at that path in the store
 `[source; inference, unmeasured]`. Such an update is now refused with a
 400 naming `POST /api/media/ingest` when any of those five fields
 _differs_ from the stored value and no file is sent
@@ -480,9 +481,24 @@ draft-only write needs no call: nothing public changed.
   post 56); the true limit is unknown — re-measure before assuming
   anything larger.
 - Staging and production Payload id sequences coincide (post 56 and
-  media 175 exist in both) [measured 2026-09-17], and the two environments
-  share one Blob store. Always name the environment alongside any id in
-  a receipt, handoff, or ticket — a bare "media 175" is ambiguous.
+  media 175 exist in both) [measured 2026-09-17]. Always name the
+  environment alongside any id in a receipt, handoff, or ticket — a bare
+  "media 175" is ambiguous.
+- **Each environment has its own Blob store (#548, 2026-12-08).**
+  Production uploads to `bp-portfolio-media`; staging and every PR preview
+  upload to `bp-portfolio-media-staging`, which was seeded from the media
+  backup with every file staging's media rows named. A delete, file
+  replacement, crop or focal-point edit removes the row's old object from
+  that environment's store only. Why it changed: on 2026-12-05 production
+  replaced the file on its media 114 (the CV), which deleted the old object,
+  and staging's media 114 still named it, so staging's Download CV link
+  404ed until the file was uploaded again on staging [measured, #548].
+  **After restoring a production dump into staging**, staging's rows name
+  production's pathnames, which its store lacks: seed it
+  (`docs/MAINTENANCE.md` § Media backups) before relying on its images. The
+  daily media backup fails on any file a database names that its own store
+  does not serve, so a missed seed shows up there.
+  _History, before #548:_ the two environments shared one store.
   _Since #452 (2026-12-02):_ every Blob upload and ingest gets a random
   pathname suffix (a Duplicate too, through the same upload path
   `[inference]`, untested), so a new upload on one environment can no longer
@@ -497,7 +513,9 @@ draft-only write needs no call: nothing public changed.
   row whose filename the other environment also uses (staging media 176 and
   production media 175 both name `cover-ds-A.png`, or any row in a database
   restored from the other environment) takes the other environment's bytes
-  with it. Separating the stores is deferred (#328).
+  with it. Separating the stores was deferred (#328), then done after
+  exactly that happened (#548, above); the deletes the paragraph describes
+  now stay inside one environment's store.
   _Corrected 2026-11-22 (#415):_ the media sequences no longer coincide
   past 176. On 2026-09-26 staging media 177 became a cover rehearsal and
   production media 177 an unrelated image [measured, first-9 rollout

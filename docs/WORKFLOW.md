@@ -156,16 +156,21 @@ there first; staging is for verifying the deploy, not for discovering the bug.
 
 A restored database references blob-hosted media, so without help every
 image 404s locally. **Do not put `BLOB_READ_WRITE_TOKEN` in `.env.local`:**
-staging and production share one Blob store, so that token lets any local
-upload write to production media (#328). Since #452 a new upload cannot
-overwrite an existing object (each gets a random pathname suffix), but a
-delete, file replacement or crop still removes the row's old object, and a
-restored database's rows name production's objects. Set only the store's public origin
-instead — `STORAGE_VERCEL_BLOB_BASE_URL=https://<storeId>.public.blob.vercel-storage.com`,
-the host of any image on the live site. Blob objects are public to read, so
-images resolve with no token, and uploads, crops and duplicates are refused
-while it is set (`src/lib/storage/readOnlyMedia.ts`). Clear it to upload or
-edit files on local disk.
+it is a deployed environment's write credential (#328). Since #452 a new
+upload cannot overwrite an existing object (each gets a random pathname
+suffix), but a delete, file replacement or crop still removes the row's old
+object, and a restored database's rows name that environment's live objects.
+**Each environment has its own Blob store (#548, 2026-12-08):** production
+uses `bp-portfolio-media`
+(`https://t8wdoiziaix3go2s.public.blob.vercel-storage.com`), and staging and
+every PR preview use `bp-portfolio-media-staging`
+(`https://6h0szc1qzcsstrxa.public.blob.vercel-storage.com`). Set only the
+public origin of the store whose dump you restored —
+`STORAGE_VERCEL_BLOB_BASE_URL=<that origin>`, the host of any image on that
+site. Blob objects are public to read, so images resolve with no token, and
+uploads, crops and duplicates are refused while it is set
+(`src/lib/storage/readOnlyMedia.ts`). Clear it to upload or edit files on
+local disk.
 
 ## Review
 
