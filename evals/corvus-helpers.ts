@@ -23,7 +23,7 @@ import {
   DEFAULT_RETRIEVAL_TOP_K,
   extractContextQuery,
   extractRetrievalQuery,
-  fillFromContext,
+  searchWithFollowUp,
 } from '../src/lib/ai/retrieval'
 
 // Side-effect import, and the one place it can live: every eval file pulls in
@@ -545,9 +545,8 @@ const uiTurn = (role: 'user' | 'assistant', text: string) => ({
  * visitor's conversation would be. The follow-up's window is composed the way
  * `retrieveCorvusContext` composes it: the production extractors pick the
  * latest user turn and the previous-plus-latest text, and the production
- * {@link fillFromContext} fills only the slots the latest turn left empty. The
- * one step written here rather than shared is the "only when the window is
- * short" check, which `fillFromContext` repeats anyway.
+ * `searchWithFollowUp` fills only the slots the latest turn left empty, with
+ * the fixture retriever as its search.
  *
  * @param turns - The opening question and the follow-up that is scored.
  * @param options - The retriever to ground with, and optionally the model.
@@ -571,16 +570,13 @@ export async function askCorvusGroundedFollowUp(
     uiTurn('assistant', firstAnswer),
     uiTurn('user', followUp),
   ]
-  const primary = await options.retrieve(extractRetrievalQuery(conversation))
-  const contextQuery = extractContextQuery(conversation)
-  const snippets =
-    contextQuery && primary.length < DEFAULT_RETRIEVAL_TOP_K
-      ? fillFromContext(
-          primary,
-          await options.retrieve(contextQuery),
-          DEFAULT_RETRIEVAL_TOP_K,
-        )
-      : primary
+  // The fixture retriever's own default top-k, which is production's.
+  const snippets = await searchWithFollowUp(
+    extractRetrievalQuery(conversation),
+    extractContextQuery(conversation),
+    DEFAULT_RETRIEVAL_TOP_K,
+    options.retrieve,
+  )
 
   return runCorvusTurn({
     model,

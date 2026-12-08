@@ -56,6 +56,7 @@ import {
   getRetrievalTopK,
   isRetrievalDisabled,
   retrieveCorvusContext,
+  searchWithFollowUp,
   toRows,
   withTimeout,
 } from '@/lib/ai/retrieval'
@@ -1410,5 +1411,43 @@ describe('fillFromContext (#560)', () => {
     expect(
       fillFromContext([snippet('a')], [elsewhere], 5).map((s) => s.sourceUrl),
     ).toEqual(['/articles/t', '/work/brytecore'])
+  })
+})
+
+describe('searchWithFollowUp (#560)', () => {
+  const hit = (content: string): CorvusSnippet => ({
+    collection: 'posts',
+    title: 'T',
+    content,
+    sourceUrl: '/articles/t',
+    score: 0.5,
+  })
+
+  it('makes no second search when the context text is the latest turn', async () => {
+    const search = vi.fn(async () => [] as CorvusSnippet[])
+    await searchWithFollowUp('same', ' same ', 5, search)
+    expect(search).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the latest window when the second search fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const search = vi.fn(async (text: string) => {
+      if (text.includes('\n')) throw new Error('down')
+      return [hit('LATEST')]
+    })
+
+    const result = await searchWithFollowUp('b', 'a\nb', 5, search)
+
+    expect(result.map((s) => s.content)).toEqual(['LATEST'])
+    error.mockRestore()
+  })
+
+  it('lets a failure of the first search reach the caller', async () => {
+    const search = vi.fn(async () => {
+      throw new Error('down')
+    })
+    await expect(searchWithFollowUp('b', 'a\nb', 5, search)).rejects.toThrow(
+      'down',
+    )
   })
 })
