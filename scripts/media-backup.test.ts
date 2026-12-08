@@ -1242,6 +1242,50 @@ describe('one store per database (#548)', () => {
     expect(heads).toEqual([`${PRODUCTION}/p.png`, `${STAGING}/s.png`])
   })
 
+  it('drops a stale serving record when no store serves the file any more', async () => {
+    const production = new Map([['a.png', png('A1')]])
+    const { deps } = storeFakes({
+      [PRODUCTION]: production,
+      [STAGING]: new Map(),
+    })
+    const references = [
+      ...named(PRODUCTION, 'a.png'),
+      ...named(STAGING, 'a.png'),
+    ]
+    const first = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references,
+      workDir,
+    })
+    expect(first.entries[0].unserved).toEqual([
+      { origin: STAGING, status: 404 },
+    ])
+    production.delete('a.png')
+    const second = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: first,
+      references,
+      workDir,
+    })
+    expect(second.entries[0].status).toBe('retained')
+    expect(second.entries[0].unserved).toBeUndefined()
+    expect(second.entries[0].origin).toBeUndefined()
+    const result = await check({
+      deps,
+      manifest: second,
+      now,
+      references: [{ pathname: 'a.png' }],
+    })
+    expect(result.failures.map((failure) => failure.reason)).toEqual([
+      'gone from the store (404); an R2 copy is kept',
+    ])
+  })
+
   it('reports a file some store does not serve by id only', () => {
     const marker = 'SYNTHETIC_PRIVATE_MARKER'
     const lines = backupReport(
@@ -1583,6 +1627,29 @@ describe('seed (#548)', () => {
       workDir,
     })
     expect(result.results[0].status).toBe('error')
+  })
+
+  it('counts its own earlier upload as present, though the CDN still answers 404 for it', async () => {
+    const { deps, puts, store } = seedFakes({
+      'objects/a.pdf': Buffer.from('A'),
+    })
+    store.set('a.pdf', { bytes: Buffer.from('A'), contentType: null })
+    const head = deps.headPublic
+    deps.headPublic = async (url) => ({
+      ...(await head(url)),
+      size: null,
+      status: 404,
+    })
+    const result = await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([entryFor('a.pdf', 'A')]),
+      origin: TARGET,
+      references: [{ pathname: 'a.pdf' }],
+      workDir,
+    })
+    expect(puts).toEqual([])
+    expect(result.results[0].status).toBe('present')
   })
 
   it('writes nothing on a dry run', async () => {

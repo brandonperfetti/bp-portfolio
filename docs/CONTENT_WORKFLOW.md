@@ -258,7 +258,8 @@ metadata-only fields (`filename`, `mimeType`, `width`, `height`,
 Blob URL is derived from `filename` with no bytes behind it, a dead row
 that only appears to render if some other upload already put a file at
 that exact path (measured 2026-09-23, staging media 176; staging and
-production then shared one Blob store, separate since #548). **Refused since #242 (2026-09-27):**
+production then shared one Blob store, separate since #548). **Refused
+since #242 (2026-09-27):**
 a Media create that carries `url`, `filename`, `mimeType`, `filesize`,
 `width` or `height` with no file now fails with a 400 whose message names
 `POST /api/media/ingest` [source: `refuseCreateWithoutUpload` in
