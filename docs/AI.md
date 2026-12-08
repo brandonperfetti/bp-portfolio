@@ -41,10 +41,9 @@ visitor is on, so "this page" and "this article" have a referent.
   (`Promise.all`), so it adds no serial round-trip.
 - **Gated on presence.** `buildGroundedSystem(snippets, host)` adds
   `hostPageContextLine` after the positioning paragraph (or after the bare
-  persona prompt on an ungrounded turn) only when a host resolved. `/corvus`
-  sends no `pageContext`, so its prompt is byte-identical to the one every
-  keyed eval baseline measured; `groundedSystem.test.ts` pins that the line is
-  the only difference a host makes.
+  persona prompt on an ungrounded turn) only when a host resolves. `/corvus`
+  sends no `pageContext` and omits this line. `groundedSystem.test.ts` pins
+  the current no-host prompt bytes and the line that a resolved host adds.
 - **It names the page and nothing more.** The line says the page's text is not
   in it, so Corvus answers about the page's content from retrieved passages or
   says it does not have them; it may link the page itself. Biasing retrieval
@@ -502,37 +501,22 @@ and it did not recur.
 
 ## What Corvus is (#166)
 
-**A grounded assistant for everything Brandon: work history, technologies,
-projects, articles, and this site's own code — sourced from the pages here and
-his public repos.** Brandon settled that wording on 2026-09-04 during the
-wave-5 release smoke, and it is the `/corvus` subtitle verbatim (CMS content,
-his own write — a content edit, no deploy).
+Corvus helps visitors learn about Brandon's engineering work, career and
+published writing. The `/corvus` subtitle invites them to ask about Brandon
+Perfetti and his work (#560). Payload supplies the heading, subtitle and
+metadata. The route and chat component provide matching fallback copy.
 
-Three things have to say the same thing, and before #166 they did not: the
-page copy still described "a practical AI workspace for Q&A, prompt iteration,
-and image generation experiments", the prompt described a persona, and the
-citations pointed at site pages and repositories. `CORVUS_POSITIONING` in
-`groundedSystem.ts` is the model-facing half, appended to every **grounded**
-turn.
+`CORVUS_SYSTEM_PROMPT` establishes Brandon as the main subject and defines
+the scope and rules for all turns. `CORVUS_POSITIONING` in `groundedSystem.ts`
+is appended to each grounded turn. It points Corvus to the passages that came
+from the site and public GitHub repositories and asks it to cite the evidence
+it used. General questions remain within the scope defined by the base
+prompt and #77. The same grounding and citation limits apply across topics.
 
-Two deliberate limits on it:
-
-- It is **not** in `CORVUS_SYSTEM_PROMPT`. That constant is frozen by contract
-  — `buildGroundedSystem([])` returns it by identity, the safety eval's
-  injection-leak assertion is built on its value, and `corvus.test.ts` pins the
-  routes it names. And the positioning is only meaningful when there are
-  passages: an ungrounded turn has no pages and no repositories for "sourced
-  from the pages here" to describe.
-- It does **not** narrow the persona to Brandon-only questions, which would
-  quietly repeal #77's broad scope, and it does not widen what may be claimed
-  or cited — it says so in its own closing sentence, because a confident
-  statement of purpose sitting above a list of citation restrictions is exactly
-  the text a model reads as new permission.
-
-Unlike the repo and proficiency rules it is **unconditional** within the
-grounded block, so every grounded eval block's prompt moves with it. That is
-the intended cost: what Corvus is is not a per-subject rule that can be gated
-on a collection. The ungrounded blocks are untouched, byte for byte.
+`buildGroundedSystem([])` returns the base prompt by identity. Changes to the
+base prompt therefore affect ungrounded evals as well as grounded ones.
+Changes to `CORVUS_POSITIONING` affect every grounded eval. Review the page
+copy, both prompt paths and their evals together when positioning changes.
 
 **Citation contract, post-sync.** `[measured, prod 2026-09-04, ops block C
 live check]` after the first GitHub sync, "what does this site run on" cites
