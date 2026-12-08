@@ -12,6 +12,51 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.08.2
+
+Staging and production keep their media in separate stores, and the daily
+media backup reads each one's files from its own store.
+Release PR [#575](https://github.com/brandonperfetti/bp-portfolio/pull/575) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.08.2).
+
+**CMS admin**
+
+- Replacing, cropping or deleting a file on staging no longer deletes
+  production's copy, and the same edit on production no longer breaks
+  staging. On 2026-12-05 a CV replaced in production's admin removed the file
+  staging's Download CV linked to (#548). Staging and PR previews have used
+  their own store, `bp-portfolio-media-staging`, since 2026-12-08, so a
+  preview deployment no longer holds a token that can delete production's
+  media. Production's store and settings did not change (#572).
+
+**Developers**
+
+- From its first scheduled run after this release, the media backup reads
+  production's files from `bp-portfolio-media` and staging's from
+  `bp-portfolio-media-staging`, one `--origin` after each `--refs`. A file
+  both databases name is copied once, from the first store that serves it
+  (production's). The check fails a file that is missing from, or unanswered
+  by, any store whose database names it, even when the other store serves it.
+  Logs still print counts and opaque ids only (#572).
+- A new manual `seed` command copies a database's files from the R2 backup
+  into a store, create-only. It checks size and sha256 against the manifest
+  before uploading, and asks the Blob API rather than the CDN whether a file
+  is there. It needs its own `MEDIA_SEED_BLOB_READ_WRITE_TOKEN`, and the
+  backup and check still hold no Blob credential. `@vercel/blob` 2.3.1 is now
+  a direct dependency, for the seed only (#572).
+- A staging database restored from a production dump names files the staging
+  store lacks: seed them before staging serves it. A local restore reads from
+  the origin of the environment whose dump it is. `docs/MAINTENANCE.md`
+  records the seed runbook, the order of steps when re-pointing an
+  environment, and the undo; `docs/WORKFLOW.md` and
+  `docs/CONTENT_WORKFLOW.md` describe the two stores (#572).
+
+**Known limits.** A `check` run on its own trusts the backup's last manifest
+rather than asking each store again; the scheduled job always runs the backup
+first. The undo in `docs/MAINTENANCE.md` is written down but has not been
+tried, since trying it would put staging back on the shared store. Moving
+primary media storage to R2 stays deferred under #328.
+
 ## v2026.12.08.1
 
 Corvus answers a follow-up question from the page its earlier question was
