@@ -150,6 +150,38 @@ export const CAREER_INTENT_CASES: EvalCase[] = [
   },
 ]
 
+/** A follow-up case: the scored turn, asked after an opening question (#560). */
+export interface FollowUpEvalCase extends EvalCase {
+  /** The visitor's first question, answered live before `input` is asked. */
+  opening: string
+  /** The site path that answers `input`, which the answer must cite. */
+  source: string
+}
+
+/**
+ * Follow-ups that refer back to an earlier turn (#560).
+ *
+ * @remarks The scored turn names no employer, so on its own it retrieves
+ * nothing in this tier, and before #560 it was answered from the persona
+ * prompt alone. The opening question names W+R Studios and asks for the
+ * title, not the outcomes, so the CSAT figures are not handed over by the
+ * first answer. #560's own held-out case (A02, the Brytecore follow-up) is
+ * deliberately not here: it is kept for the comparison run.
+ *
+ * Checked against the career corpus's fixture retriever before it was written:
+ * the follow-up alone retrieves `[]`, and the opening plus the follow-up
+ * retrieves the W+R work-history row at 0.43.
+ */
+export const FOLLOW_UP_CASES: FollowUpEvalCase[] = [
+  {
+    opening: "What was Brandon's final title at W+R Studios?",
+    input: 'How much did customer satisfaction improve while he was there?',
+    expected:
+      'At "W+R Studios" customer satisfaction rose from "63%" to "92%", described at /work/wr-studios.',
+    source: '/work/wr-studios',
+  },
+]
+
 /**
  * Questions the corpus genuinely cannot answer.
  *

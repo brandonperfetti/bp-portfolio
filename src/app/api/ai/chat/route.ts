@@ -7,6 +7,7 @@ import { createEmptyReplyFailsafe } from '@/lib/ai/emptyReplyFailsafe'
 import { buildGroundedSystem } from '@/lib/ai/groundedSystem'
 import { pageContextSchema, resolveHostDocument } from '@/lib/ai/pageContext'
 import {
+  extractContextQuery,
   extractRetrievalQuery,
   retrieveCorvusContext,
 } from '@/lib/ai/retrieval'
@@ -283,9 +284,14 @@ export async function POST(req: Request) {
   // reference, an unknown or draft id, a gated post this viewer may not read,
   // a slow lookup — is `null`, which leaves the prompt exactly as a `/corvus`
   // turn builds it. The same `viewer.isAuthenticated` decides the gated case.
+  //
+  // A follow-up (#560) also hands over the previous user turn plus the latest
+  // one. Retrieval searches it only when the latest turn's own window has
+  // empty slots, and only to fill them, under the same gate.
   const [snippets, hostDocument] = await Promise.all([
     retrieveCorvusContext({
       query: extractRetrievalQuery(windowed),
+      contextQuery: extractContextQuery(windowed),
       isAuthenticated: viewer.isAuthenticated,
     }),
     resolveHostDocument(parsedBody.pageContext, {
