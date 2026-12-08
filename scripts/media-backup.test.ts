@@ -1557,6 +1557,27 @@ describe('seed (#548)', () => {
     })
   })
 
+  it('seeds a file the CDN still answers 200 for after the store dropped it', async () => {
+    const { deps, puts } = seedFakes({ 'objects/a.pdf': Buffer.from('A') })
+    deps.headPublic = async () => ({
+      contentType: 'application/pdf',
+      etag: '"cached"',
+      lastModified: null,
+      size: 1,
+      status: 200,
+    })
+    const result = await seed({
+      deps,
+      dryRun: false,
+      manifest: manifestWith([entryFor('a.pdf', 'A')]),
+      origin: TARGET,
+      references: [{ pathname: 'a.pdf' }],
+      workDir,
+    })
+    expect(puts).toEqual(['a.pdf'])
+    expect(result.counts.seeded).toBe(1)
+  })
+
   it('leaves a file the target already serves at the recorded size alone, and never overwrites other bytes', async () => {
     const { deps, puts, r2Reads, store } = seedFakes({
       'objects/a.pdf': Buffer.from('A'),

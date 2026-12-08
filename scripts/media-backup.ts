@@ -1196,8 +1196,8 @@ export function storeOriginFromToken(token: string): string | null {
  * production names production's files, which that store lacks; this puts them
  * there. Each file's bytes come from the newest manifest's last good key and
  * must match its recorded size and sha256 before anything is written.
- * Create-only: a pathname the target already serves is left alone (`present`
- * at the recorded size, `conflict` at another), and nothing is ever deleted
+ * Create-only: a pathname the target's Blob API says it holds is left alone
+ * (`present` at the recorded size, `conflict` at another), and nothing is ever deleted
  * or overwritten. A file with no backed-up copy is `no-copy`: run the backup
  * first. Uploads keep the pathname exactly (no random suffix), because the
  * database row names it.
@@ -1232,10 +1232,11 @@ export async function seed(options: {
       )
       try {
         const head = await options.deps.headPublic(url)
-        if (head.status === 200) {
-          return good &&
-            typeof good.size === 'number' &&
-            head.size !== good.size
+        // The CDN can answer 200 for a blob just deleted; the API decides.
+        const held =
+          head.status === 200 ? await options.deps.blobSize(pathname) : null
+        if (held !== null) {
+          return good && typeof good.size === 'number' && held !== good.size
             ? {
                 detail: 'the target holds other bytes',
                 pathname,
@@ -1243,7 +1244,7 @@ export async function seed(options: {
               }
             : { pathname, status: 'present' }
         }
-        if (head.status !== 404) {
+        if (head.status !== 404 && head.status !== 200) {
           return {
             detail: `target HEAD answered ${head.status}`,
             pathname,
