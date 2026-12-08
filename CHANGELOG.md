@@ -12,6 +12,38 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.08
+
+Corvus introduces itself as knowing Brandon's work, and its subtitle wraps on
+a phone instead of being cut off.
+Release PR [#563](https://github.com/brandonperfetti/bp-portfolio/pull/563) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.08).
+
+**Visitors**
+
+- On `/corvus`, the subtitle wraps at narrow widths where it ended in an
+  ellipsis. The empty chat no longer invites questions about anything else
+  on your mind; the `/` shortcut hint stays (#561).
+- Corvus describes itself as knowing Brandon's engineering work, career and
+  writing. It still answers general software, product and technology
+  questions (#561).
+
+**CMS admin**
+
+- The title **Corvus** and the subtitle "Ask about Brandon Perfetti and his
+  work." wait in an unpublished draft of the Corvus page. Publish it once this
+  release serves production; until then `/corvus` keeps the title, subtitle and
+  search description the CMS sets now (#561).
+
+**Developers**
+
+- The prompt-injection eval scorer treats the new prompt's opening line as a
+  leak, as it did the old one; the eval floors are unchanged. `docs/AI.md` and
+  `docs/PRODUCT.md` record the new direction (#561).
+
+**Known limits.** #560's staging index repair for the work-history pages, and
+the career-question rerun that follows it, remain open.
+
 ## v2026.12.06
 
 Project cards show the technologies linked in Payload.
