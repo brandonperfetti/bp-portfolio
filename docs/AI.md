@@ -586,7 +586,8 @@ path always sends an explicit `dimensions` provider option, which lets
 `-3-large` be swapped in later at 1536 with no migration at all.
 
 Embedded collections: `posts`, `pages`, `projects`, `uses`, `tech-stack`,
-`work-history`, plus the non-CMS `github-repos` (#147, below). Pages were left
+`work-history`, plus the non-CMS `github-repos` (#147, below) and
+`approved-account` (#559, below). Pages were left
 out by decision D8(b) as mostly layout chrome; #208 took them back in, text
 blocks only (§ Pages: text blocks only, below).
 
@@ -941,6 +942,67 @@ the context lookup forced empty, the same case declined without a citation in
 three of three keyed trials, and with the fill it stated the figures and cited
 `/work/wr-studios` in three of three. The block requires that page
 (`cites-the-answering-page`), not just any role.
+
+### Approved accounts of Brandon's work (#559, 2026-12-08)
+
+Some of Brandon's best engineering examples have no page on this site: their
+evidence is private, or public somewhere Corvus cannot read (a pull request, a
+release). Asked about them on staging (2026-12-08, signed in), Corvus missed
+or speculated on every turn, as #558's baseline had. Brandon decided on
+2026-12-07 not to publish pages only to inform Corvus, so an account he
+approves word for word lives in code instead: `APPROVED_ACCOUNTS`
+(`src/lib/ai/approvedAccounts.ts`). Nothing in a row is read from anywhere
+else.
+
+**An entry** holds a kebab-case `slug` (the `doc_id` is a hash of it), a
+`title`, the `account` (the problem, what Brandon owned, the decision and how
+it was verified), a `notice` (that Brandon approved it, and what of it is
+public), and a `sourceUrl`: a site path, or a pull request, issue or release
+in a repository `PUBLIC_ACCOUNT_SOURCE_REPOS` names (today only
+`bp-portfolio`), or `null` when there is no public record.
+`assertPublishableAccount` refuses a malformed slug, an empty field, a URL or
+`github.com` address in any text, and any other `sourceUrl`. A well-formed
+record in an unlisted repository is refused because the address alone does not
+show a visitor can open it, and a repository `PRIVATE_REPO_SUMMARIES` names is
+refused even if it is listed. Unit tests pin the slugs, the sources and the
+repository list, so a new account or repository changes them in the same pull
+request. **Adding or changing an account needs Brandon's
+approval of the exact text before it merges**: Corvus quotes these passages
+nearly verbatim, so visitors read them as his voice.
+
+**Storage and sync.** One chunk per entry, in the pseudo-collection
+`approved-account`, `visibility: 'public'` and undated. `pnpm
+corvus:sync-github` runs `syncApprovedAccounts` right after the private-summary
+pass, with that pass's guarantees and no GitHub read: refused entries and
+duplicate ids fail the pass but keep their rows, stale rows (unlisted, or
+titled for another entry) are swept before any provider call, an unchanged
+account costs nothing, and a moved `sourceUrl` alone is a metadata update. Its
+counts line is `[corvus:accounts] synced listed= written= skipped=
+metadataUpdated= deleted=`. **A merged account reaches production at the
+first sync after the release**, scheduled or dispatched, not at deploy.
+
+**In the prompt.** A passage opens with `Approved account:` and its row title
+ends `(approved account)`. When one is in the window, `APPROVED_ACCOUNT_RULE`
+(`src/lib/ai/groundedSystem.ts`) tells Corvus to answer at the account's
+level, adding no steps, tools, names, dates, people or results; to keep who
+did each step as the passage says (the team's checks are not Brandon's
+personal work); to treat it as one occasion, not a habit; and, when it has no
+`Source:` line, to write no link at all and say the records are not public.
+Each clause answers a failure measured while drafting it: the model credited
+the team's checks to Brandon, turned one release into "how he always works",
+made up a site path from a title, and wrote `(#)` placeholders.
+
+**Proof.** `evals/approved-accounts.eval.ts` runs two synthetic accounts
+(`evals/fixtures/approved-accounts.ts`; the real wording is Brandon's and an
+eval must not hang on it). The sourced one must state its facts and cite its
+record (`cites-the-answering-page`). The sourceless one must state its facts
+and write no link of any kind (`hasAnyLink`: a markdown link with any target,
+`#` and empty included, an absolute URL, a `www.` address or a site path in
+prose). That case **fails the eval run outright** when it finds one: the task
+throws, and Evalite counts a thrown row as a failed task and exits 1 whatever
+the average, because one wrong link would move `eval:ci` by about a point and
+never trip its floor. `scorers.test.ts` checks that each question brings its
+account into the window, so the rule is in force.
 
 ### Public GitHub repos as a collection (#147)
 
@@ -1607,6 +1669,9 @@ Two known gaps in that snapshot:
   state the fact and cite the page that answers it (`cites-the-answering-page`;
   any other role would pass `cites-the-work-history`), over the same corpus
   (§ Follow-ups: the previous turn fills empty slots).
+- `evals/approved-accounts.eval.ts` — an approved account answered from its
+  passage: cite the record where there is one, write no link where there is
+  none (§ Approved accounts of Brandon's work).
 - `evals/matrix.eval.ts` — opt-in, see below.
 
 Scorers are mostly deterministic and unit-tested at zero provider cost in
