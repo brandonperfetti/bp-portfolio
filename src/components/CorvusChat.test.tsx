@@ -82,7 +82,10 @@ describe('CorvusChat', () => {
     render(<CorvusChat />)
 
     expect(screen.getByText('Morning.')).toBeInTheDocument()
-    expect(screen.getByText(/ask about brandon's work/i)).toBeInTheDocument()
+    expect(
+      screen.getByText('Ask about Brandon Perfetti and his work.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/whatever else is on your mind/)).toBeNull()
     expect(screen.getByRole('button', { name: /send/i })).toBeEnabled()
 
     vi.useRealTimers()
@@ -266,8 +269,5 @@ describe('CorvusChat', () => {
 
     render(<CorvusChat globalShortcut={false} />)
     expect(screen.queryByText(/to focus this chat anytime/)).toBeNull()
-    expect(
-      screen.getByText(/whatever else is on your mind/),
-    ).toBeInTheDocument()
   })
 })
