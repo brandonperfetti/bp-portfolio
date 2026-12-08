@@ -684,9 +684,9 @@ export interface RetrieveCorvusContextArgs {
  * under the same gate, floor and bounds, and fills the empty slots
  * ({@link searchWithFollowUp}). A turn whose own window is full makes exactly
  * the one embedding and one query it always did. If the second lookup fails,
- * the latest turn's passages are kept rather than dropped. The about-Corvus passage and the
- * site-subject mark still read the latest turn alone. A thin follow-up pays
- * one more bounded round trip before its first token.
+ * the latest turn's passages are kept rather than dropped. The about-Corvus
+ * passage and the site-subject mark still read the latest turn alone. A thin
+ * follow-up pays one more bounded round trip before its first token.
  *
  * ## The one passage that is not retrieved (#167)
  *
@@ -709,7 +709,8 @@ export interface RetrieveCorvusContextArgs {
  * is not about Corvus still returns `[]`, and `buildGroundedSystem([])` is
  * still `CORVUS_SYSTEM_PROMPT` byte for byte.
  *
- * @param args - Query, optional follow-up context query, viewer auth state, optional top-k override.
+ * @param args - Query, optional follow-up context query, viewer auth state,
+ * optional top-k override.
  * @returns Snippets above the similarity floor, with the about-Corvus passage
  * first when the question is addressed to Corvus; `[]` on any failure.
  */
