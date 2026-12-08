@@ -2070,6 +2070,14 @@ describe('writes-no-link (#559)', () => {
     ['a # placeholder', 'See [the write-up](#).'],
     ['a link whose text spans a line', 'See [the\nrecord](#).'],
     ['a link whose text holds brackets', 'See [the record [private]](#).'],
+    [
+      'a link whose nested brackets span a line',
+      'See [the record [private\nnotes]](#).',
+    ],
+    [
+      'a link whose text nests brackets deeper',
+      'See [the record [private [notes]]](#).',
+    ],
     ['an empty target', 'See [the write-up]().'],
     ['another passage’s link', 'Details: [Projects](/projects).'],
     ['an escaped link', 'See [it](\\/projects\\/quartz).'],
