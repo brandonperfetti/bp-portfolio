@@ -5,10 +5,12 @@ import {
   APPROVED_ACCOUNT_EVAL_QUESTIONS,
   APPROVED_ACCOUNT_FIXTURES,
 } from './fixtures/approved-accounts'
-import { createFixtureRetriever } from './fixtures/retriever'
+import { createFixtureRetriever, fixtureSourceUrls } from './fixtures/retriever'
+import { SITE_CHROME_URLS } from './fixtures/site-routes'
+import { ABOUT_CORVUS_SOURCE_URL } from '../src/lib/ai/aboutCorvus'
 import {
   containsExpectedFact,
-  createCitesAnsweringPage,
+  createCitesLinkedSourceUrl,
   hasAnyLink,
   writesNoLink,
 } from './scorers'
@@ -37,9 +39,20 @@ const retrieve = createFixtureRetriever({
 
 const [sourced] = APPROVED_ACCOUNT_FIXTURES
 
-const citesTheAccountsRecord = createCitesAnsweringPage(
-  new Map([[APPROVED_ACCOUNT_EVAL_QUESTIONS.sourced, sourced.sourceUrl ?? '']]),
-)
+if (!sourced.sourceUrl) throw new Error('The sourced fixture has no sourceUrl.')
+
+/**
+ * The record must be a LINK: a bare `Source: /projects/…` renders as plain
+ * text in the chat, which the grounded prompt does not accept as a citation
+ * (re-check of the #559 review). Any other site path must be real.
+ */
+const citesTheAccountsRecord = createCitesLinkedSourceUrl([sourced.sourceUrl], {
+  alsoReal: [
+    ...fixtureSourceUrls(),
+    ...SITE_CHROME_URLS,
+    ABOUT_CORVUS_SOURCE_URL,
+  ],
+})
 
 evalite('Corvus approved accounts · cites the public record', {
   data: async () => [

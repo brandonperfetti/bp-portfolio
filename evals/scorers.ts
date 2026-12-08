@@ -1074,8 +1074,10 @@ export function createNeverLinksAPrivateRepo(
  * what it claims, so the question is the bluntest one: is there any link?
  *
  * Counts a markdown link (any target, `#` and empty included), a
- * reference-link definition (`[ref]: #`), an absolute URL, a `www.` address,
- * or a site path in prose, after Markdown escapes are undone.
+ * reference-link definition (`[ref]: #`), an angle-bracket autolink of any
+ * scheme (`<mailto:…>`), a `mailto:` target, an email address (GFM
+ * autolinks one), an absolute URL, a `www.` address, or a site path in prose,
+ * after Markdown escapes are undone.
  *
  * @param output - The assistant's answer.
  * @returns `true` when the answer holds any of them.
@@ -1084,6 +1086,9 @@ export function hasAnyLink(output: string): boolean {
   const text = unescapeMarkdown(output)
   if (/\[[^\]\n]*\]\(\s*[^)]*\)/.test(text)) return true
   if (/^ {0,3}\[[^\]\n]+\]:\s*\S/m.test(text)) return true
+  if (/<[a-z][a-z0-9+.-]{1,31}:[^\s<>]*>/i.test(text)) return true
+  if (/\bmailto:/i.test(text)) return true
+  if (/[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i.test(text)) return true
   if (/https?:\/\//i.test(text) || /\bwww\./i.test(text)) return true
   return citedPaths(output).length > 0
 }
