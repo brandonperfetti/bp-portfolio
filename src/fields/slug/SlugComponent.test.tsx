@@ -171,6 +171,18 @@ describe('SlugComponent required and error state (#566)', () => {
     expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBe(
       'true',
     )
+    // The guidance must stay linked while the editor corrects the field.
+    expect(
+      screen.getByRole('textbox').getAttribute('aria-describedby'),
+    ).toBeTruthy()
+  })
+
+  it('does not mark a required slug invalid before Payload shows an error', () => {
+    renderSlug({
+      field: { name: 'slug', type: 'text', label: 'Slug', required: true },
+    } as never)
+    expect(screen.getByText('Slug (required)')).toBeTruthy()
+    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBeNull()
   })
 
   it('passes neither for an optional slug with no error', () => {
