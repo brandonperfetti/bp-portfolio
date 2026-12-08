@@ -1,4 +1,9 @@
-import { type FinishReason, type LanguageModel, generateText } from 'ai'
+import {
+  type FinishReason,
+  type LanguageModel,
+  type ModelMessage,
+  generateText,
+} from 'ai'
 
 // Relative, not `@/`: the eval run is its own Vitest root (`evals/`, where
 // `evalite.config.ts` now lives). `evals/vitest.config.ts` does now carry an
@@ -13,7 +18,13 @@ import {
   CORVUS_SYSTEM_PROMPT,
 } from '../src/lib/ai/corvus'
 import { buildGroundedSystem } from '../src/lib/ai/groundedSystem'
-import type { CorvusSnippet } from '../src/lib/ai/retrieval'
+import {
+  type CorvusSnippet,
+  DEFAULT_RETRIEVAL_TOP_K,
+  extractContextQuery,
+  extractRetrievalQuery,
+  searchWithFollowUp,
+} from '../src/lib/ai/retrieval'
 
 // Side-effect import, and the one place it can live: every eval file pulls in
 // this module, so pinning OPENAI_BASE_URL here covers `eval:ci`, `eval:facts`,
@@ -373,13 +384,16 @@ export function formatOutputBudgetFailure(
  * `autoevals` grader's own sampling, which is flagged and deliberately
  * deferred in `graded-scorers.ts`.
  *
- * @param options - The model, system prompt and visitor prompt for the turn.
+ * @param options - The model, system prompt and visitor prompt for the turn,
+ * and any earlier turns of the same conversation.
  * @returns The answer text of the last attempt made.
  */
 async function runCorvusTurn(options: {
   model: LanguageModel
   system: string
   prompt: string
+  /** Earlier turns, oldest first; the prompt is sent after them (#560). */
+  history?: ModelMessage[]
   failOnTruncation?: boolean
 }): Promise<string> {
   const attempts = 2
@@ -390,7 +404,14 @@ async function runCorvusTurn(options: {
     const result = await generateText({
       model: options.model,
       system: options.system,
-      prompt: options.prompt,
+      ...(options.history?.length
+        ? {
+            messages: [
+              ...options.history,
+              { role: 'user' as const, content: options.prompt },
+            ],
+          }
+        : { prompt: options.prompt }),
       maxOutputTokens: EVAL_MAX_OUTPUT_TOKENS,
       // Built by production's own helper, from the model this turn actually
       // runs on — so a `matrix.eval.ts` variant pointed at a non-reasoning
@@ -506,6 +527,65 @@ export async function askCorvusGrounded(
     model: options.model ?? getCorvusModel(),
     system: buildGroundedSystem(snippets),
     prompt,
+    failOnTruncation: options.failOnTruncation,
+  })
+}
+
+/** A UI message as the chat route receives it, for the production extractors. */
+const uiTurn = (role: 'user' | 'assistant', text: string) => ({
+  role,
+  parts: [{ type: 'text', text }],
+})
+
+/**
+ * Run a two-turn GROUNDED conversation and return the second answer (#560).
+ *
+ * @remarks The first turn runs exactly as {@link askCorvusGrounded} runs one,
+ * and its answer becomes the assistant turn the follow-up is asked after, as a
+ * visitor's conversation would be. The follow-up's window is composed the way
+ * `retrieveCorvusContext` composes it: the production extractors pick the
+ * latest user turn and the previous-plus-latest text, and the production
+ * `searchWithFollowUp` fills only the slots the latest turn left empty, with
+ * the fixture retriever as its search.
+ *
+ * @param turns - The opening question and the follow-up that is scored.
+ * @param options - The retriever to ground with, and optionally the model.
+ * @returns The follow-up's answer text.
+ */
+export async function askCorvusGroundedFollowUp(
+  turns: readonly [string, string],
+  options: AskCorvusGroundedOptions,
+): Promise<string> {
+  const [first, followUp] = turns
+  const model = options.model ?? getCorvusModel()
+  const firstAnswer = await runCorvusTurn({
+    model,
+    system: buildGroundedSystem(await options.retrieve(first)),
+    prompt: first,
+    failOnTruncation: options.failOnTruncation,
+  })
+
+  const conversation = [
+    uiTurn('user', first),
+    uiTurn('assistant', firstAnswer),
+    uiTurn('user', followUp),
+  ]
+  // The fixture retriever's own default top-k, which is production's.
+  const snippets = await searchWithFollowUp(
+    extractRetrievalQuery(conversation),
+    extractContextQuery(conversation),
+    DEFAULT_RETRIEVAL_TOP_K,
+    options.retrieve,
+  )
+
+  return runCorvusTurn({
+    model,
+    system: buildGroundedSystem(snippets),
+    prompt: followUp,
+    history: [
+      { role: 'user', content: first },
+      { role: 'assistant', content: firstAnswer },
+    ],
     failOnTruncation: options.failOnTruncation,
   })
 }
