@@ -4,6 +4,7 @@ import type { Field, PayloadRequest } from 'payload'
 import { describe, expect, it } from 'vitest'
 
 import {
+  emptyRepositoryToNull,
   isGitHubRepositoryUrl,
   Projects,
   validateRepository,
@@ -45,6 +46,24 @@ describe('Projects case-study fields (#567)', () => {
     }
   })
 
+  it('binds the repository validator and the empty-to-null hook', () => {
+    expect(findField('repository')).toMatchObject({
+      validate: validateRepository,
+      hooks: { beforeValidate: [emptyRepositoryToNull] },
+    })
+  })
+
+  it('stores a cleared repository as null, and leaves other values alone', () => {
+    const run = (value: unknown) =>
+      emptyRepositoryToNull({ value } as Parameters<
+        typeof emptyRepositoryToNull
+      >[0])
+    expect(run('')).toBeNull()
+    expect(run(null)).toBeNull()
+    expect(run(undefined)).toBeUndefined()
+    expect(run('https://github.com/a/b')).toBe('https://github.com/a/b')
+  })
+
   it('keeps link as its own field beside repository', () => {
     expect(findField('link')).toMatchObject({ type: 'text' })
   })
@@ -64,6 +83,11 @@ describe('repository validation (#567)', () => {
     'https://github.com/a/b',
     'https://github.com/Some-Org/repo.name_v2',
     'https://github.com/a1-b2-c3/.github',
+    // Older accounts that predate GitHub's current signup rule.
+    'https://github.com/Test-/Org_repo',
+    'https://github.com/own--er/repo',
+    // A reserved route's name inside a real owner's repository is fine.
+    'https://github.com/someone/topics',
   ])('accepts %s', (value) => {
     expect(isGitHubRepositoryUrl(value)).toBe(true)
     expect(validateRepository(value, validationOptions())).toBe(true)
@@ -82,8 +106,10 @@ describe('repository validation (#567)', () => {
     ['a fragment', 'https://github.com/owner/repo#readme'],
     ['a dot repository', 'https://github.com/owner/..'],
     ['a leading-hyphen owner', 'https://github.com/-owner/repo'],
-    ['a trailing-hyphen owner', 'https://github.com/owner-/repo'],
-    ['a double-hyphen owner', 'https://github.com/own--er/repo'],
+    ['a topic page', 'https://github.com/topics/react'],
+    ['an organization page', 'https://github.com/orgs/acme'],
+    ['a sponsors page', 'https://github.com/sponsors/someone'],
+    ['a reserved route in capitals', 'https://github.com/Topics/react'],
     ['a 40-character owner', `https://github.com/${'a'.repeat(40)}/repo`],
     ['a bare owner/repo', 'owner/repo'],
     ['a slashless scheme', 'https:github.com/owner/repo'],
