@@ -189,6 +189,19 @@ describe('syncApprovedAccounts', () => {
     expect(embedChunksMock).not.toHaveBeenCalled()
   })
 
+  it('keeps the row of a refused entry whose title also changed', async () => {
+    // Renamed and broken in one edit: the stored row carries the old title,
+    // and the refusal must still protect it (Standards review, #559).
+    embedChunksMock.mockClear()
+    const renamedAndBroken = { ...account, title: 'New title', notice: '' }
+    const db = createFakeDb([indexedRowFor(account)])
+    await expect(
+      syncApprovedAccounts({ db, accounts: [renamedAndBroken] }),
+    ).rejects.toThrow(UnpublishableAccountError)
+    expect(db.deletedParams).toEqual([])
+    expect(embedChunksMock).not.toHaveBeenCalled()
+  })
+
   it('refuses two entries that share a slug', async () => {
     const db = createFakeDb()
     await expect(

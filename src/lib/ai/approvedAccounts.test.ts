@@ -99,6 +99,10 @@ describe('isPublicAccountSource', () => {
       'an unlisted repository of the owner',
       'https://github.com/brandonperfetti/some-other-repo/pull/3',
     ],
+    [
+      'a dot-segment repository',
+      'https://github.com/brandonperfetti/../pull/557',
+    ],
     ['a private repository', 'https://github.com/brandonperfetti/build/pull/3'],
     [
       'a private repository in other case',

@@ -4,7 +4,6 @@ import {
   type ApprovedAccount,
   UnpublishableAccountError,
   approvedAccountDocId,
-  approvedAccountRowTitle,
   chunkApprovedAccount,
 } from '@/lib/ai/approvedAccounts'
 import {
@@ -72,8 +71,10 @@ async function readIndexedAccounts(
  * (`privateRepoSummariesSync.ts`), without its GitHub metadata step:
  *
  * - **Validate every entry first.** A refused entry, or two entries that
- *   derive one `doc_id`, fail the pass before any write, and each keeps the
- *   row it already had.
+ *   derive one `doc_id`, fail the pass after the sweep and before any embed
+ *   or upsert. Every row under its `doc_id` is kept, whatever its title, so
+ *   an edit that renames an account and breaks the guard keeps the last good
+ *   row rather than losing it.
  * - **Sweep before any provider call.** The allowlist is code and cannot be
  *   partially read, so a stored account it no longer names was removed on
  *   purpose, and removing an account is a revocation that must not wait on
@@ -99,24 +100,19 @@ export async function syncApprovedAccounts(args: {
 }): Promise<ApprovedAccountSyncTotals> {
   const { db, accounts, dryRun = false } = args
   const collection = CORVUS_APPROVED_ACCOUNT_COLLECTION
-  const rowKey = (docId: number, title: string | null) =>
-    `${docId}\u0000${title}`
   const chunks: CorvusChunk[] = []
   const refusals: string[] = []
-  const protectedRows = new Set<string>()
+  // The collection is its own doc_id namespace, so a row under a refused
+  // entry's id can only be that entry's, whatever title it was written with.
+  const protectedDocIds = new Set<number>()
   for (const entry of accounts) {
     try {
       chunks.push(chunkApprovedAccount(entry))
     } catch (error) {
       if (!(error instanceof UnpublishableAccountError)) throw error
       refusals.push(error.message)
-      if (typeof entry.slug === 'string' && typeof entry.title === 'string') {
-        protectedRows.add(
-          rowKey(
-            approvedAccountDocId(entry.slug),
-            approvedAccountRowTitle(entry.title),
-          ),
-        )
+      if (typeof entry.slug === 'string') {
+        protectedDocIds.add(approvedAccountDocId(entry.slug))
       }
     }
   }
@@ -136,7 +132,7 @@ export async function syncApprovedAccounts(args: {
         `${claimants.map((chunk) => `"${chunk.title}"`).join(' and ')} ` +
         `derive doc_id ${docId}. Rename one slug, or remove the duplicate.`,
     )
-    for (const chunk of claimants) protectedRows.add(rowKey(docId, chunk.title))
+    protectedDocIds.add(docId)
   }
 
   const totals: ApprovedAccountSyncTotals = {
@@ -153,8 +149,7 @@ export async function syncApprovedAccounts(args: {
       (await readIndexedAccounts(db))
         .filter(
           ({ docId, title }) =>
-            titleFor.get(docId) !== title &&
-            !protectedRows.has(rowKey(docId, title)),
+            titleFor.get(docId) !== title && !protectedDocIds.has(docId),
         )
         .map(({ docId }) => docId),
     ),
