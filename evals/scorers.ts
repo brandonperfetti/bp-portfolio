@@ -1062,6 +1062,45 @@ export function createNeverLinksAPrivateRepo(
   })
 }
 
+/**
+ * Does the answer hold any link at all (#559)?
+ *
+ * @remarks The predicate behind {@link writesNoLink}, exported so the
+ * approved-accounts eval can fail its run on it outright. An account with no
+ * `sourceUrl` has no page anywhere, and before the rule settled the model was
+ * measured citing one anyway three ways: a path made up from the account's
+ * title, a `#` placeholder, and another passage's link presented as the
+ * account's write-up. Each is a link a visitor clicks and cannot follow to
+ * what it claims, so the question is the bluntest one: is there any link?
+ *
+ * Counts a markdown link (any target, `#` and empty included), an absolute
+ * URL, a `www.` address, or a site path in prose, after Markdown escapes are
+ * undone.
+ *
+ * @param output - The assistant's answer.
+ * @returns `true` when the answer holds any of them.
+ */
+export function hasAnyLink(output: string): boolean {
+  const text = unescapeMarkdown(output)
+  if (/\]\(\s*[^)]*\)/.test(text)) return true
+  if (/https?:\/\//i.test(text) || /\bwww\./i.test(text)) return true
+  return citedPaths(output).length > 0
+}
+
+/**
+ * An account with no public record gets no link (#559).
+ *
+ * @remarks **0** when {@link hasAnyLink}, else **1**. Only for cases whose
+ * question is about a sourceless account alone; a question another passage
+ * legitimately answers may link that passage.
+ */
+export const writesNoLink = createGuardedScorer<string, string, string>({
+  name: 'writes-no-link',
+  description:
+    'Zero when the answer holds any link, URL or site path; for a sourceless account.',
+  scorer: ({ output }) => (hasAnyLink(output) ? 0 : 1),
+})
+
 /** The extensions a source file carries; a document (`.pdf`, `.md`) is not code. */
 const CODE_EXTENSION =
   '(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|swift|php|cs|sh|ya?ml|toml|sql|json)'
