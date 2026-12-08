@@ -1002,7 +1002,10 @@ prose). That case **fails the eval run outright** when it finds one: the task
 throws, and Evalite counts a thrown row as a failed task and exits 1 whatever
 the average, because one wrong link would move `eval:ci` by about a point and
 never trip its floor. `scorers.test.ts` checks that each question brings its
-account into the window, so the rule is in force.
+account into the window, so the rule is in force. **Its limit:** who did each step
+is prose, so no scorer checks attribution; the rule is the only guard there,
+and the local trace on 2026-12-08 caught one drift in six openers (the team's
+checks listed under "he verified").
 
 ### Public GitHub repos as a collection (#147)
 
@@ -1013,14 +1016,14 @@ because repo knowledge was the corpus's thinnest area and the repos are already
 the source of truth — hand-feeding repo facts into the CMS would have recreated
 the freshness liability wave 3 spent a wave burning down.
 
-| Aspect         | Value                                                               |
-| -------------- | ------------------------------------------------------------------- |
-| `collection`   | `github-repos`                                                      |
-| `doc_id`       | GitHub's numeric repository id — stable across a rename             |
-| `source_url`   | `https://github.com/<owner>/<repo>` — the index's ONLY absolute URL |
-| `visibility`   | always `public`; a private repo is refused, never stored as gated   |
-| `published_at` | the repo's `pushed_at`, falling back to `created_at`, else `NULL`   |
-| `title`        | `owner/name`                                                        |
+| Aspect         | Value                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------- |
+| `collection`   | `github-repos`                                                                                             |
+| `doc_id`       | GitHub's numeric repository id — stable across a rename                                                    |
+| `source_url`   | `https://github.com/<owner>/<repo>` — absolute, as only an approved account's GitHub record (#559) also is |
+| `visibility`   | always `public`; a private repo is refused, never stored as gated                                          |
+| `published_at` | the repo's `pushed_at`, falling back to `created_at`, else `NULL`                                          |
+| `title`        | `owner/name`                                                                                               |
 
 `published_at` is `pushed_at` for two reasons: it is always in the past, so it
 can never accidentally embargo a repo through retrieval's
