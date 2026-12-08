@@ -212,9 +212,10 @@ https://6h0szc1qzcsstrxa.public.blob.vercel-storage.com --out <dir>
   **Undo the separation:** set the `staging` environment's and the Preview
   target's `BLOB_READ_WRITE_TOKEN` back to `bp-portfolio-media`'s read-write
   token (Vercel → Storage → bp-portfolio-media), redeploy staging, set the
-  workflow's `MEDIA_BLOB_ORIGIN_STAGING` back to production's origin, and
-  correct the staging origin named in `docs/WORKFLOW.md` § Local database
-  and above.
+  workflow's `MEDIA_BLOB_ORIGIN_STAGING` back to production's origin, drop
+  the distinct-stores assertion (`expect(production).not.toBe(staging)`) in
+  `scripts/media-backup-workflow.test.ts`, and correct the staging origin
+  named in `docs/WORKFLOW.md` § Local database and above.
   Nothing was deleted from `bp-portfolio-media`, so every file staging named
   on 2026-12-08 is still there; anything uploaded on staging since lives
   only in the staging store and would need copying across first.
