@@ -555,8 +555,9 @@ Ingest a 16:9 JPEG derivation, not the original:
 - **Name the environment with every id.** Staging and production media ids
   diverged at 177 on 2026-09-26: production 177 is an unrelated image,
   staging 177 a cover rehearsal.
-- **Staging and production shared one Blob store when last checked.**
-  Since #452 (2026-12-02) every upload gets a random pathname suffix, so a
+- **Staging and production have separate Blob stores since #548
+  (2026-12-08)**; before, they shared one, which is what the rest of this
+  item describes. Since #452 (2026-12-02) every upload gets a random pathname suffix, so a
   staging rehearsal and a production ingest of the same Cloudinary URL make
   two objects, and neither overwrites the other [source:
   `src/lib/storage/mediaBlobStorage.ts`; tested against an in-memory store,
