@@ -42,7 +42,7 @@ import {
   citedPaths,
   citedRepoUrls,
   containsExpectedFact,
-  createCitesCaseSource,
+  createCitesAnsweringPage,
   createCitesKnownSourceUrl,
   createCitesLinkedSourceUrl,
   linkedCitedPaths,
@@ -1874,7 +1874,7 @@ describe('cites-the-work-history (#236)', () => {
 
 describe('cites-the-answering-page (#560)', () => {
   const question = 'How much did customer satisfaction improve?'
-  const scorer = createCitesCaseSource(
+  const scorer = createCitesAnsweringPage(
     new Map([[question, '/work/wr-studios']]),
   )
 
@@ -1927,6 +1927,15 @@ describe('cites-the-answering-page (#560)', () => {
         'x',
       ),
     ).rejects.toThrow(/No answering page/)
+  })
+
+  it('throws for a page that is not a site path, rather than scoring 0', async () => {
+    const misconfigured = createCitesAnsweringPage(
+      new Map([[question, 'https://brandonperfetti.com/work/wr-studios']]),
+    )
+    await expect(
+      score(misconfigured, 'See /work/wr-studios.', undefined, question),
+    ).rejects.toThrow(/not a site path/)
   })
 
   it('names a page the career corpus has for every follow-up case', () => {

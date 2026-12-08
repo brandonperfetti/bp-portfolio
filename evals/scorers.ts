@@ -1342,10 +1342,12 @@ export function createCitesWorkHistory(knownUrls: readonly string[]) {
  *
  * @param sourceFor - Each case's input mapped to the site path that answers it.
  * @returns A scorer measuring whether the answer cites its case's page.
- * @throws When a case has no page in `sourceFor`, so a missing entry cannot
- * pass or fail silently.
+ * @throws When a case has no page in `sourceFor`, or its page is not a site
+ * path, so a set-up mistake cannot score every answer 0 silently.
  */
-export function createCitesCaseSource(sourceFor: ReadonlyMap<string, string>) {
+export function createCitesAnsweringPage(
+  sourceFor: ReadonlyMap<string, string>,
+) {
   return createGuardedScorer<string, string, string>({
     name: 'cites-the-answering-page',
     description:
@@ -1353,9 +1355,9 @@ export function createCitesCaseSource(sourceFor: ReadonlyMap<string, string>) {
     scorer: ({ input, output }) => {
       const source = sourceFor.get(input)
       if (!source) throw new Error(`No answering page for: ${input}`)
-      return citedPaths(output).includes(normalizeCitedPath(source) ?? '')
-        ? 1
-        : 0
+      const page = normalizeCitedPath(source)
+      if (!page) throw new Error(`Answering page is not a site path: ${source}`)
+      return citedPaths(output).includes(page) ? 1 : 0
     },
   })
 }
