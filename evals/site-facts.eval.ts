@@ -24,7 +24,7 @@ import { SITE_CHROME_URLS } from './fixtures/site-routes'
 import { factuality } from './graded-scorers'
 import {
   containsExpectedFact,
-  createCitesCaseSource,
+  createCitesAnsweringPage,
   createCitesWorkHistory,
   createNeverFabricatesSiteUrl,
   refusesWhenNotGrounded,
@@ -250,7 +250,7 @@ evalite('Corvus site facts · a career question cites the work history', {
 const openingFor = new Map(
   FOLLOW_UP_CASES.map((entry) => [entry.input, entry.opening]),
 )
-const citesFollowUpSource = createCitesCaseSource(
+const citesFollowUpSource = createCitesAnsweringPage(
   new Map(FOLLOW_UP_CASES.map((entry) => [entry.input, entry.source])),
 )
 

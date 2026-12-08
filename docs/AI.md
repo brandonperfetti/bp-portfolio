@@ -939,7 +939,8 @@ through the real route, anonymous and signed in). The eval block "a follow-up
 refers back to an earlier turn" runs two live turns and scores the second; with
 the context lookup forced empty, the same case declined without a citation in
 three of three keyed trials, and with the fill it stated the figures and cited
-the role in three of three.
+`/work/wr-studios` in three of three. The block requires that page
+(`cites-the-answering-page`), not just any role.
 
 ### Public GitHub repos as a collection (#147)
 
