@@ -2080,6 +2080,15 @@ describe('writes-no-link (#559)', () => {
     // The eval's hard gate throws on the same predicate.
     expect(hasAnyLink(output)).toBe(true)
   })
+
+  it('fails a reference-style link, whose target sits on its own line', async () => {
+    const output = 'See [the notes][ref].\n\n[ref]: #'
+    expect(await score(writesNoLink, output)).toBe(0)
+  })
+
+  it('passes prose holding a stray "](" with no link text', async () => {
+    expect(await score(writesNoLink, 'The marker was ](done).')).toBe(1)
+  })
 })
 
 describe('approved-account eval retrieval preconditions (#559)', () => {

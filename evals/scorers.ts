@@ -1073,16 +1073,17 @@ export function createNeverLinksAPrivateRepo(
  * account's write-up. Each is a link a visitor clicks and cannot follow to
  * what it claims, so the question is the bluntest one: is there any link?
  *
- * Counts a markdown link (any target, `#` and empty included), an absolute
- * URL, a `www.` address, or a site path in prose, after Markdown escapes are
- * undone.
+ * Counts a markdown link (any target, `#` and empty included), a
+ * reference-link definition (`[ref]: #`), an absolute URL, a `www.` address,
+ * or a site path in prose, after Markdown escapes are undone.
  *
  * @param output - The assistant's answer.
  * @returns `true` when the answer holds any of them.
  */
 export function hasAnyLink(output: string): boolean {
   const text = unescapeMarkdown(output)
-  if (/\]\(\s*[^)]*\)/.test(text)) return true
+  if (/\[[^\]\n]*\]\(\s*[^)]*\)/.test(text)) return true
+  if (/^ {0,3}\[[^\]\n]+\]:\s*\S/m.test(text)) return true
   if (/https?:\/\//i.test(text) || /\bwww\./i.test(text)) return true
   return citedPaths(output).length > 0
 }
