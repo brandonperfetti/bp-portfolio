@@ -21,6 +21,8 @@ import {
   staleRepoDocIds,
   syncGithubRepoEmbeddings,
 } from '../src/lib/ai/githubReposSync'
+import { APPROVED_ACCOUNTS } from '../src/lib/ai/approvedAccounts'
+import { syncApprovedAccounts } from '../src/lib/ai/approvedAccountsSync'
 import { PRIVATE_REPO_SUMMARIES } from '../src/lib/ai/privateRepoSummaries'
 import {
   resolvePrivateMetadataSource,
@@ -71,6 +73,14 @@ import {
  * so a summary it no longer names is one that was removed on purpose. With the
  * allowlist emptied it writes nothing and removes every row left over.
  * `--dry-run` reports what it would write and remove.
+ *
+ * ## Approved accounts ride along too (#559)
+ *
+ * Right after the summary pass, the `approved-account` collection is brought
+ * in line with `APPROVED_ACCOUNTS`: Brandon's approved accounts of his work,
+ * every word written in the code. Same terms as the summary pass: it needs no
+ * GitHub access, its sweep always runs, and `--dry-run` reports instead of
+ * writing. A failure is counted and fails the run at the end.
  *
  * Usage:
  *   pnpm corvus:sync-github
@@ -149,11 +159,34 @@ async function run(): Promise<void> {
     )
   }
 
+  // Approved accounts (#559): owner-written text only, no GitHub access, so
+  // like the summary pass it runs before anything that needs a token.
+  try {
+    const accounts = await syncApprovedAccounts({
+      db,
+      accounts: APPROVED_ACCOUNTS,
+      dryRun,
+    })
+    payload.logger.info(
+      `[corvus:accounts] ${dryRun ? 'dry run: would sync' : 'synced'} ` +
+        `listed=${accounts.listed} written=${accounts.written} ` +
+        `skipped=${accounts.skipped} metadataUpdated=${accounts.metadataUpdated} ` +
+        `${dryRun ? 'wouldDelete' : 'deleted'}=${accounts.deleted}`,
+    )
+  } catch (error) {
+    totals.failed += 1
+    payload.logger.error(
+      `[corvus:accounts] account pass failed: ${String(error)}`,
+    )
+  }
+
   const settings = resolveRepoSyncConfig()
   if (!settings.ok) {
     throw new Error(
       `[corvus:github] ${settings.reason}` +
-        (totals.failed > 0 ? ' (the private-summary pass also failed)' : ''),
+        (totals.failed > 0
+          ? ' (the private-summary or approved-account pass also failed)'
+          : ''),
     )
   }
 

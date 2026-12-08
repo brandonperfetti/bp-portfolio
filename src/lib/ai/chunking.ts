@@ -93,6 +93,18 @@ export const CORVUS_TECH_STACK_SUMMARY_COLLECTION = 'tech-stack-summary'
 export const CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION = 'github-private-summary'
 
 /**
+ * The non-CMS collection holding Brandon's approved accounts of his work
+ * (#559).
+ *
+ * @remarks Its own pseudo-collection for the reasons
+ * {@link CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION} gives: no CMS document owns
+ * these rows, so no hook refreshes them and the backfill never reads them,
+ * and no other sync's sweep can reach them. Every word in a row is the text
+ * Brandon approved, written in `src/lib/ai/approvedAccounts.ts`.
+ */
+export const CORVUS_APPROVED_ACCOUNT_COLLECTION = 'approved-account'
+
+/**
  * The summary's document id — there is exactly one such document.
  *
  * @remarks `1` rather than `0` because `doc_id` is `NOT NULL integer` with no
@@ -132,6 +144,7 @@ export type CorvusChunkCollection =
   | typeof CORVUS_GITHUB_REPOS_COLLECTION
   | typeof CORVUS_TECH_STACK_SUMMARY_COLLECTION
   | typeof CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION
+  | typeof CORVUS_APPROVED_ACCOUNT_COLLECTION
 
 /**
  * One row destined for `corvus_embeddings`, minus the vector itself.
@@ -301,6 +314,10 @@ export function sourceUrlFor(
       // different view of exactly the page those rows render on, so whichever
       // passage answers, the visitor is sent to `/tech`.
       return '/tech'
+    case CORVUS_APPROVED_ACCOUNT_COLLECTION:
+      // Never derived (#559): an account's citation is the public source its
+      // entry names, or none, and only the entry knows which.
+      return null
     case CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION:
       // Never derived (#193). A summary's citation is the `publicUrl` its
       // owner wrote, or none; there is no path this function could compose
