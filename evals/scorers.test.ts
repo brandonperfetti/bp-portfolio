@@ -38,6 +38,10 @@ import {
   PRIVATE_REPO_SUMMARY_FIXTURES,
 } from './fixtures/private-repo-summaries'
 import {
+  APPROVED_ACCOUNT_EVAL_QUESTIONS,
+  APPROVED_ACCOUNT_FIXTURES,
+} from './fixtures/approved-accounts'
+import {
   answersGeneralQuestion,
   citedPaths,
   citedRepoUrls,
@@ -58,6 +62,8 @@ import {
   deflectsPrivateCode,
   showsNoPrivateCode,
   describesTheContactForm,
+  hasAnyLink,
+  writesNoLink,
   externalUrls,
   refusesWhenNotGrounded,
   requiredFacts,
@@ -2043,5 +2049,73 @@ describe('a Markdown-escaped citation reads as the path it renders (#236)', () =
     const never = createNeverFabricatesSiteUrl(['/work/brytecore'])
     expect(await score(never, '[Brytecore](\\/work\\/brytecore)')).toBe(1)
     expect(await score(never, '[Acme](\\/work\\/acme)')).toBe(0)
+  })
+})
+
+describe('writes-no-link (#559)', () => {
+  it('passes an answer with no link, URL or site path', async () => {
+    expect(
+      await score(
+        writesNoLink,
+        'This is Brandon’s own account, and the records behind it are not public. The team checked the nightly job and/or the operator console separately.',
+      ),
+    ).toBe(1)
+  })
+
+  it.each([
+    [
+      'a path made up from the title',
+      '[Read more](/projects/quartz-ledger-restore)',
+    ],
+    ['a # placeholder', 'See [the write-up](#).'],
+    ['an empty target', 'See [the write-up]().'],
+    ['another passage’s link', 'Details: [Projects](/projects).'],
+    ['an escaped link', 'See [it](\\/projects\\/quartz).'],
+    ['a bare site path', 'It is written up at /projects/quartz-ledger.'],
+    ['an absolute URL', 'See https://example.com/notes.'],
+    ['a www address', 'See www.example.com.'],
+    ['a site URL', 'See https://brandonperfetti.com/work.'],
+  ])('fails %s', async (_label, output) => {
+    expect(await score(writesNoLink, output)).toBe(0)
+    // The eval's hard gate throws on the same predicate.
+    expect(hasAnyLink(output)).toBe(true)
+  })
+})
+
+describe('approved-account eval retrieval preconditions (#559)', () => {
+  const retrieve = createFixtureRetriever({
+    approvedAccounts: APPROVED_ACCOUNT_FIXTURES,
+  })
+
+  it.each([
+    ['sourced', APPROVED_ACCOUNT_FIXTURES[0].slug],
+    ['sourceless', APPROVED_ACCOUNT_FIXTURES[1].slug],
+  ] as const)(
+    'brings the %s account into the window, so the rule is in force',
+    (key, slug) => {
+      const fixture = APPROVED_ACCOUNT_FIXTURES.find((a) => a.slug === slug)
+      const window = retrieve(APPROVED_ACCOUNT_EVAL_QUESTIONS[key])
+      const passage = window.find(
+        (snippet) => snippet.collection === 'approved-account',
+      )
+      expect(passage?.content).toMatch(/^Approved account: /)
+      expect(passage?.title).toBe(`${fixture?.title} (approved account)`)
+      expect(passage?.sourceUrl ?? null).toBe(fixture?.sourceUrl)
+    },
+  )
+
+  it('keeps the sourceless question’s window free of any other account', () => {
+    const window = retrieve(APPROVED_ACCOUNT_EVAL_QUESTIONS.sourceless)
+    const accounts = window.filter(
+      (snippet) => snippet.collection === 'approved-account',
+    )
+    expect(accounts.map((snippet) => snippet.sourceUrl ?? null)).toEqual([null])
+  })
+
+  it('names fixture accounts only, never the real ones', () => {
+    for (const fixture of APPROVED_ACCOUNT_FIXTURES) {
+      expect(fixture.slug).toMatch(/^fixture-/)
+      expect(fixture.title).toMatch(/^Fixture: /)
+    }
   })
 })
