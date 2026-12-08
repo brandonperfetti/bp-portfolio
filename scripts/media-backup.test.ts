@@ -1387,6 +1387,16 @@ describe('parseArgs (#548)', () => {
     })
   })
 
+  it('refuses a flag where a value belongs, so --dry-run is never taken as a directory', () => {
+    expect(() => parseArgs(['seed', '--out', '--dry-run'])).toThrow(
+      'an argument is missing its value',
+    )
+    expect(parseArgs(['seed', '--out', 'dir', '--dry-run'])).toMatchObject({
+      dryRun: true,
+      out: 'dir',
+    })
+  })
+
   it('leaves the origin to MEDIA_BLOB_ORIGIN when a --refs has none', () => {
     expect(parseArgs(['check', '--refs', 'a.jsonl']).sources).toEqual([
       { file: 'a.jsonl' },
@@ -1576,6 +1586,32 @@ describe('seed (#548)', () => {
     })
     expect(puts).toEqual(['a.pdf'])
     expect(result.counts.seeded).toBe(1)
+  })
+
+  it('asks the Blob API before a dry run or a missing copy, when the CDN still answers 404', async () => {
+    const { deps, puts, store } = seedFakes({})
+    store.set('a.pdf', { bytes: Buffer.from('A'), contentType: null })
+    store.set('b.pdf', { bytes: Buffer.from('B'), contentType: null })
+    deps.headPublic = async () => ({
+      contentType: null,
+      etag: null,
+      lastModified: null,
+      size: null,
+      status: 404,
+    })
+    const manifest = manifestWith([entryFor('a.pdf', 'A')])
+    for (const dryRun of [true, false]) {
+      const result = await seed({
+        deps,
+        dryRun,
+        manifest,
+        origin: TARGET,
+        references: [{ pathname: 'a.pdf' }, { pathname: 'b.pdf' }],
+        workDir,
+      })
+      expect(result.counts.present).toBe(2)
+    }
+    expect(puts).toEqual([])
   })
 
   it('leaves a file the target already serves at the recorded size alone, and never overwrites other bytes', async () => {

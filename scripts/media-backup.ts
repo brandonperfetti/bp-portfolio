@@ -59,7 +59,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -1116,7 +1116,9 @@ export function parseArgs(argv: string[]): {
     }
     const value = rest[index + 1]
     index += 1
-    if (value === undefined) {
+    // A flag in a value's place (`--out --dry-run`) is a missing value, never
+    // a value: taken as one, it would drop the dry run and write.
+    if (value === undefined || value.startsWith('--')) {
       throw new PublicError('an argument is missing its value')
     }
     if (flag === '--refs') sources.push({ file: value })
@@ -1232,9 +1234,12 @@ export async function seed(options: {
       )
       try {
         const head = await options.deps.headPublic(url)
-        // The CDN can answer 200 for a blob just deleted; the API decides.
+        // The CDN can answer 200 for a blob just deleted, or 404 for one just
+        // uploaded; the Blob API decides whether the store holds it.
         const held =
-          head.status === 200 ? await options.deps.blobSize(pathname) : null
+          head.status === 200 || head.status === 404
+            ? await options.deps.blobSize(pathname)
+            : null
         if (held !== null) {
           return good && typeof good.size === 'number' && held !== good.size
             ? {
@@ -1450,6 +1455,7 @@ async function main(argv: string[]): Promise<number> {
       )
     }
     if (!out) throw new PublicError('seed needs --out <dir>')
+    await mkdir(out, { recursive: true })
     const prior = await latestManifest(deps)
     const result = await seed({
       deps: {
@@ -1461,7 +1467,9 @@ async function main(argv: string[]): Promise<number> {
       manifest: prior?.manifest ?? null,
       origin: target,
       references,
-      workDir: path.join(out, 'seed'),
+      // Its own scratch directory per run, so two runs sharing --out never
+      // download into the file the other is about to upload.
+      workDir: await mkdtemp(path.join(out, 'seed-')),
     })
     for (const line of seedReport(result)) console.log(line)
     const { conflict, error, 'no-copy': noCopy } = result.counts
