@@ -12,6 +12,46 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.08.1
+
+Corvus answers a follow-up question from the page its earlier question was
+about.
+Release PR [#564](https://github.com/brandonperfetti/bp-portfolio/pull/564) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.08.1).
+
+**Visitors**
+
+- Ask Corvus a follow-up that leaves its subject in your previous question,
+  such as "What did he do before that?", and it now usually answers from the
+  page about that subject and cites it, where it often cited nothing. A
+  question that finds enough on its own is answered as before (#562).
+
+**Developers**
+
+- When the latest turn alone finds fewer passages than the window holds,
+  retrieval also searches the previous user turn with it and fills only the
+  empty slots. Both lookups keep the viewer's access, so a signed-out visitor
+  still gets no gated passage. Such a turn pays one more embedding and query
+  before its first token, and a topic switch with a thin window gets the
+  earlier topic's passages after all of its own. `docs/AI.md` § Follow-ups
+  records the rule and its measurement (#562).
+- A new two-turn site-facts eval, "a follow-up refers back to an earlier
+  turn", scores the second turn. Its new `cites-the-answering-page` scorer
+  passes only on a citation of the page that answers the question, not of any
+  role. The eval floors are unchanged (#562).
+
+**Correction to v2026.12.08.** Its known limits said #560's staging index
+repair for the work-history pages and the career-question rerun remained
+open. Both had finished before that release merged.
+
+**Known limits.** Only the previous question is searched, and some
+follow-ups still miss: "At which job did that start for him?" after an AI
+question is missed by every strategy measured (#562). Asked for a career
+overview, Corvus sometimes puts Brytecore's Senior Frontend Engineer title in
+2025, the year Brandon stepped up to lead; the page dates the title from 2024.
+Two of three staging trials did. #562 does not change that one-turn answer;
+it is tracked on #560, and #552 covers the title disagreement behind it.
+
 ## v2026.12.08
 
 Corvus introduces itself as knowing Brandon's work, and its subtitle wraps on
