@@ -1,5 +1,6 @@
 export { Authors } from './Authors'
 export { Categories } from './Categories'
+export { Certifications } from './Certifications'
 export { Media } from './Media'
 export { Pages } from './Pages'
 export { Posts } from './Posts'

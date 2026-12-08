@@ -11,6 +11,7 @@ import { installGuards } from './access/guards'
 import {
   Authors,
   Categories,
+  Certifications,
   Media,
   Pages,
   Posts,
@@ -82,6 +83,7 @@ export default buildConfig({
     Users,
     Authors,
     WorkHistory,
+    Certifications,
   ],
   editor: defaultLexical,
   graphQL: {
