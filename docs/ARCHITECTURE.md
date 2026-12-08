@@ -16,8 +16,9 @@
   it: on local disk, or read-only from the store's public origin when only
   `STORAGE_VERCEL_BLOB_BASE_URL` is set (`src/lib/storage/readOnlyMedia.ts`,
   #328). Every Blob upload gets a random pathname suffix, so it can never
-  overwrite an existing object in the store staging and production share
-  (`src/lib/storage/mediaBlobStorage.ts`, #452).
+  overwrite an existing object (`src/lib/storage/mediaBlobStorage.ts`,
+  #452). Production and staging (with its PR previews) each have their own
+  store, so a delete or replacement in one never reaches the other (#548).
 - Clerk middleware runs from `src/proxy.ts` (Next 16 proxy convention), gated
   on `isClerkEnabled()` so the app boots without Clerk keys. On Vercel the
   proxy is its own function, and Next awaits `src/instrumentation.ts` inside
