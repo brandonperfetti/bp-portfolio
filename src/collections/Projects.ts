@@ -90,14 +90,21 @@ const isBlankParagraph = (node: unknown): boolean => {
 }
 
 /**
- * Stores a case study an editor emptied as `null`, not as an empty document.
+ * Stores a case study an editor emptied the usual way as `null`, not as an
+ * empty document.
  *
  * @remarks The admin editor saves its serialized state when its contents
  * change, so deleting the last paragraph stores a root holding one blank
- * paragraph. bpOS reads "no case study" as `null` or absent (#567), and would
- * otherwise treat that blank document as a case study. Only a root whose
- * children are all blank paragraphs (or none) becomes `null`; anything else
- * is returned untouched for the editor's own validation.
+ * paragraph. bpOS reads "no case study" as `null` or absent (#567). This
+ * catches that common case: a root whose children are all paragraphs holding
+ * nothing but whitespace text and line breaks (or no children at all).
+ * Anything else is returned untouched for the editor's own validation.
+ *
+ * **It does not catch every document with no visible text**, and does not
+ * try to. A pasted tab (a `tab` node), a zero-width character and similar
+ * shapes are kept as documents; the list of such shapes has a long tail.
+ * Brandon decided on 2026-12-08 that the bpOS projection (#568) enforces
+ * "no visible text means `null`" at read time instead.
  */
 export const emptyCaseStudyToNull: FieldHook = ({ value }) => {
   if (value === '') return null

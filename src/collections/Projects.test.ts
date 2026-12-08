@@ -191,6 +191,8 @@ describe('caseStudy empty-to-null (#567)', () => {
     ['an empty heading', doc({ type: 'heading', tag: 'h2', children: [] })],
     ['an upload', doc({ type: 'upload', value: 1, relationTo: 'media' })],
     ['a link in a paragraph', doc(paragraph({ type: 'link', children: [] }))],
+    // A known gap by decision (2026-12-08): #568 nulls it at read time.
+    ['a pasted tab alone', doc(paragraph({ type: 'tab', text: '\t' }))],
   ])('keeps %s', (_label, value) => {
     expect(clearCaseStudy(value)).toBe(value)
   })

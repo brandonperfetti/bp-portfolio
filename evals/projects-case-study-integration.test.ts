@@ -29,7 +29,11 @@ vi.mock('next/cache', () => ({
 }))
 
 const connectionString = process.env.DATABASE_URI
-const MARKER = 'zz-projects-case-study'
+// Per run, so the fixture can never share a slug with a project that already
+// exists on a reused development database; cleanup deletes by id only.
+const MARKER = `zz-projects-case-study-${Date.now().toString(36)}-${Math.random()
+  .toString(36)
+  .slice(2, 8)}`
 const REPOSITORY = 'https://github.com/brandonperfetti/bp-portfolio'
 
 const lexical = (...children: unknown[]) => ({
@@ -75,20 +79,24 @@ describe.skipIf(!connectionString)(
   'Projects case-study fields (real Payload, real Postgres)',
   () => {
     let payload: Awaited<ReturnType<typeof import('payload').getPayload>>
-    let id: number
+    let id: number | undefined
 
+    // Only the row this run created, by id: a slug pattern could reach a
+    // project this test does not own.
     const cleanup = async () => {
+      if (id === undefined) return
       await payload?.delete({
         collection: 'projects',
-        where: { slug: { like: `%${MARKER}%` } },
+        id,
         overrideAccess: true,
       })
+      id = undefined
     }
 
     const anonymousRead = () =>
       payload.findByID({
         collection: 'projects',
-        id,
+        id: id as number,
         depth: 0,
         overrideAccess: false,
       })
@@ -97,7 +105,6 @@ describe.skipIf(!connectionString)(
       const { getPayload } = await import('payload')
       const { default: config } = await import('../src/payload.config')
       payload = await getPayload({ config })
-      await cleanup()
       const created = await payload.create({
         collection: 'projects',
         data: {
@@ -124,7 +131,7 @@ describe.skipIf(!connectionString)(
     it('keeps both fields through a partial update that omits them', async () => {
       await payload.update({
         collection: 'projects',
-        id,
+        id: id as number,
         data: { description: `${MARKER} edited` },
         overrideAccess: true,
       })
@@ -136,7 +143,7 @@ describe.skipIf(!connectionString)(
     it('stores a cleared repository and an emptied case study as null', async () => {
       await payload.update({
         collection: 'projects',
-        id,
+        id: id as number,
         data: {
           repository: '',
           // What the admin editor saves after its last paragraph is deleted.
@@ -153,7 +160,7 @@ describe.skipIf(!connectionString)(
       await expect(
         payload.update({
           collection: 'projects',
-          id,
+          id: id as number,
           data: { repository: 'https://github.com/owner/repo.git' },
           overrideAccess: true,
         }),
