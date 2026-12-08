@@ -19,16 +19,21 @@ const dayOnly = {
 
 /**
  * Whether a credential link is safe to publish as a link: an absolute
- * `https:` URL.
+ * `https:` URL, written out with its `//` and a host.
  *
  * @remarks The value leaves this site as an `href` in bpOS's gallery, so
  * `http:`, `javascript:`, `data:` and relative values are refused at save
- * rather than trusted to every reader to filter (#566).
+ * rather than trusted to every reader to filter (#566). The text itself must
+ * begin `https://`: the WHATWG parser reads `https:issuer.example/cert` as an
+ * absolute URL, but a browser resolves that same `href` against the page it
+ * sits on (same special scheme, so it is relative), which would send a reader
+ * to bpOS's own host. Backslash and space forms fail the same prefix test.
  *
  * @param value - The stored text.
- * @returns `true` for an absolute `https:` URL with a host.
+ * @returns `true` for an absolute `https://` URL with a host.
  */
 export const isHttpsUrl = (value: string): boolean => {
+  if (!/^https:\/\/[^/\\\s]/i.test(value)) return false
   try {
     const url = new URL(value)
     return url.protocol === 'https:' && url.hostname !== ''
@@ -53,23 +58,39 @@ export const validateCredentialUrl: TextFieldValidation = (value, options) => {
 }
 
 /**
- * Whether an expiry falls on or after the issue date. Either one missing is
- * not a conflict: the expiry is optional, and a missing issue date is
- * `issuedDate`'s own `required` error.
+ * A date's UTC calendar day, `YYYY-MM-DD`, or `undefined` when unreadable.
+ *
+ * @remarks Both date fields are day-only, so they compare by day. Comparing
+ * instants would refuse a same-day expiry whenever the two arrive in different
+ * forms: an issue date stored at noon UTC (the convention for day-only fields
+ * here) against an expiry sent as a bare `2026-04-01`, which parses as midnight.
+ */
+const utcDay = (value: unknown): string | undefined => {
+  const time = new Date(value as string | Date).getTime()
+  return Number.isNaN(time)
+    ? undefined
+    : new Date(time).toISOString().slice(0, 10)
+}
+
+/**
+ * Whether an expiry falls on or after the issue date, by calendar day. Either
+ * one missing is not a conflict: the expiry is optional, and a missing issue
+ * date is `issuedDate`'s own `required` error.
  *
  * @param issued - The issue date, as Payload holds it (a `Date` or an ISO string).
  * @param expiry - The expiry date, in the same forms.
- * @returns `false` only when both are readable dates and the expiry is earlier.
+ * @returns `false` only when both are readable dates and the expiry's day is
+ *   earlier than the issue's.
  */
 export const expiryNotBeforeIssued = (
   issued: unknown,
   expiry: unknown,
 ): boolean => {
   if (!issued || !expiry) return true
-  const issuedAt = new Date(issued as string | Date).getTime()
-  const expiresAt = new Date(expiry as string | Date).getTime()
-  if (Number.isNaN(issuedAt) || Number.isNaN(expiresAt)) return true
-  return expiresAt >= issuedAt
+  const issuedDay = utcDay(issued)
+  const expiryDay = utcDay(expiry)
+  if (!issuedDay || !expiryDay) return true
+  return expiryDay >= issuedDay
 }
 
 /**
@@ -95,11 +116,16 @@ export const validateExpiryDate: DateFieldValidation = (value, options) => {
  *   it: `authenticatedOrPublished` turns it into a `_status` constraint, so an
  *   anonymous read never returns an unpublished certification and no reader
  *   needs a filter of its own. Drafts without autosave: an entry is a short
- *   form, saved deliberately.
+ *   form, saved deliberately. `drafts.validate` is on, because Payload
+ *   otherwise skips field validation on a draft save, and a draft would then
+ *   hold a link or date the published version could never carry.
  * - **The slug is an addressing key, not a route**, as on `WorkHistory`
  *   (#137): bpOS gives every document a URL, and its ingest refuses a
  *   collection that holds one slug twice, hence `unique`. No route on this
- *   site resolves a certification, so `enforceSlugFreeze` is inert here.
+ *   site resolves a certification, so `enforceSlugFreeze` is inert here. It is
+ *   `required`, because the shared formatter derives an empty slug from a name
+ *   with no Latin letters or digits, and bpOS's ingest refuses a document with
+ *   an empty slug; such a name needs a slug typed by hand.
  * - No page on this site renders the collection yet, so it carries no
  *   revalidation hook and no Corvus embedding; whichever change adds a reader
  *   adds those (#568, #569).
@@ -185,6 +211,7 @@ export const Certifications: CollectionConfig = {
     },
     ...slugField('name', {
       slugOverrides: {
+        required: true,
         unique: true,
         admin: {
           description:
@@ -194,7 +221,9 @@ export const Certifications: CollectionConfig = {
     }),
   ],
   versions: {
-    drafts: true,
+    drafts: {
+      validate: true,
+    },
   },
   defaultSort: 'sortOrder',
 }

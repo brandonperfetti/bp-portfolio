@@ -112,6 +112,18 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
   ALTER TABLE "_certifications_v_rels" ENABLE ROW LEVEL SECURITY;`)
 }
 
+/**
+ * Remove the collection: the locked-documents column first, then the four
+ * tables and the two status enums.
+ *
+ * @remarks The order is by hand. As generated, dropping the `certifications`
+ * table with `CASCADE` came first and removed the locked-documents foreign key
+ * with it, so the explicit `DROP CONSTRAINT` after it failed and the rollback
+ * aborted.
+ * Rolling back deletes every stored certification and its version history;
+ * tech-stack rows and media are untouched, since only the join rows reference
+ * them.
+ */
 export async function down({
   db,
   payload,

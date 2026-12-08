@@ -122,6 +122,23 @@ describe('slugFieldDescription', () => {
   })
 })
 
+describe('slugFieldDescription for a collection no route resolves (#566)', () => {
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    'promises no URL and no redirect (published %s, locked %s)',
+    (published, locked) => {
+      const description = slugFieldDescription(published, locked, false)
+      expect(description).toMatch(/addressing key, not a URL/)
+      expect(description).toMatch(/nothing redirects/)
+      expect(description).not.toMatch(/published URL|automatic redirect/)
+    },
+  )
+})
+
 describe('resolvedPublicPath', () => {
   it('resolves a new top-level page from its slug alone', () => {
     expect(resolvedPublicPath('pages', undefined, 'colophon')).toBe('/colophon')
