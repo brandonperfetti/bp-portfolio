@@ -2088,6 +2088,7 @@ describe('writes-no-link (#559)', () => {
 
   it.each([
     ['a mailto autolink', 'Write to <mailto:contact@example.com>.'],
+    ['an email autolink with an undotted host', 'Email <ops@localhost>.'],
     ['an autolink of another scheme', 'Call <tel:+15555550100>.'],
     ['a bare email, which GFM autolinks', 'Ask contact@example.com.'],
     ['a mailto target in prose', 'Use mailto:contact@example.com today.'],
