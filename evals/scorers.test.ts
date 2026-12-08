@@ -2086,8 +2086,43 @@ describe('writes-no-link (#559)', () => {
     expect(await score(writesNoLink, output)).toBe(0)
   })
 
+  it.each([
+    ['a mailto autolink', 'Write to <mailto:contact@example.com>.'],
+    ['an autolink of another scheme', 'Call <tel:+15555550100>.'],
+    ['a bare email, which GFM autolinks', 'Ask contact@example.com.'],
+    ['a mailto target in prose', 'Use mailto:contact@example.com today.'],
+  ])('fails %s', async (_label, output) => {
+    expect(await score(writesNoLink, output)).toBe(0)
+  })
+
   it('passes prose holding a stray "](" with no link text', async () => {
     expect(await score(writesNoLink, 'The marker was ](done).')).toBe(1)
+  })
+})
+
+describe('the approved-account record must be a link (#559)', () => {
+  const [sourced] = APPROVED_ACCOUNT_FIXTURES
+  const scorer = createCitesLinkedSourceUrl([sourced.sourceUrl ?? ''], {
+    alsoReal: [...fixtureSourceUrls(), ...SITE_CHROME_URLS],
+  })
+
+  it('passes the record as a markdown link', async () => {
+    expect(
+      await score(
+        scorer,
+        `They rehearsed it ([record](${sourced.sourceUrl})).`,
+      ),
+    ).toBe(1)
+  })
+
+  it('passes a link whose target opens with a space, as one keyed run wrote it', async () => {
+    expect(
+      await score(scorer, `[Read the account]( ${sourced.sourceUrl})`),
+    ).toBe(1)
+  })
+
+  it('fails the record as plain text, which the chat does not link', async () => {
+    expect(await score(scorer, `Source: ${sourced.sourceUrl}`)).toBe(0)
   })
 })
 

@@ -962,8 +962,8 @@ in a repository `PUBLIC_ACCOUNT_SOURCE_REPOS` names (today only
 `bp-portfolio`), or `null` when there is no public record.
 `assertPublishableAccount` refuses a malformed slug, an empty field, a URL or
 `github.com` address in any text, and any other `sourceUrl`. A well-formed
-record in an unlisted repository is refused because the address alone does not
-show a visitor can open it, and a repository `PRIVATE_REPO_SUMMARIES` names is
+record in an unlisted repository, or one with a `.` or `..` segment, is
+refused because the address alone does not show a visitor can open it, and a repository `PRIVATE_REPO_SUMMARIES` names is
 refused even if it is listed. Unit tests pin the slugs, the sources and the
 repository list, so a new account or repository changes them in the same pull
 request. **Adding or changing an account needs Brandon's
@@ -995,10 +995,11 @@ made up a site path from a title, and wrote `(#)` placeholders.
 **Proof.** `evals/approved-accounts.eval.ts` runs two synthetic accounts
 (`evals/fixtures/approved-accounts.ts`; the real wording is Brandon's and an
 eval must not hang on it). The sourced one must state its facts and cite its
-record (`cites-the-answering-page`). The sourceless one must state its facts
-and write no link of any kind (`hasAnyLink`: a markdown link with any target,
-`#` and empty included, an absolute URL, a `www.` address or a site path in
-prose). That case **fails the eval run outright** when it finds one: the task
+record as a link (`cites-a-linked-source-url`; a bare path renders as plain
+text). The sourceless one must state its facts and write no link of any kind
+(`hasAnyLink`: a markdown or reference link with any target, `#` and empty
+included, an autolink of any scheme, a `mailto:` or email address, an absolute
+URL, a `www.` address or a site path in prose). That case **fails the eval run outright** when it finds one: the task
 throws, and Evalite counts a thrown row as a failed task and exits 1 whatever
 the average, because one wrong link would move `eval:ci` by about a point and
 never trip its floor. `scorers.test.ts` checks that each question brings its
