@@ -1222,6 +1222,40 @@ describe('one store per database (#548)', () => {
     ])
   })
 
+  it("still copies from the serving store when another store's HEAD throws", async () => {
+    const { deps } = storeFakes({
+      [PRODUCTION]: new Map([['a.png', png('A1')]]),
+      [STAGING]: new Map([['a.png', png('A1')]]),
+    })
+    const head = deps.headPublic
+    deps.headPublic = async (url) => {
+      if (url.startsWith(STAGING)) throw new Error('fetch failed')
+      return head(url)
+    }
+    const manifest = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references: [...named(PRODUCTION, 'a.png'), ...named(STAGING, 'a.png')],
+      workDir,
+    })
+    expect(manifest.entries[0]).toMatchObject({
+      origin: PRODUCTION,
+      status: 'copied',
+      unserved: [{ origin: STAGING, status: 0 }],
+    })
+    const result = await check({
+      deps,
+      manifest,
+      now,
+      references: [{ pathname: 'a.png' }],
+    })
+    expect(result.failures.map((failure) => failure.reason)).toEqual([
+      'a store of a database that names it did not answer for it',
+    ])
+  })
+
   it("reads a file only one database names from that database's store", async () => {
     const { deps, heads } = storeFakes({
       [PRODUCTION]: new Map([['p.png', png('P')]]),
