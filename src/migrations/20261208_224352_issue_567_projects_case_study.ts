@@ -32,7 +32,6 @@ export async function down({
 }: MigrateDownArgs): Promise<void> {
   await db.execute(sql`
    ALTER TABLE "projects" DROP CONSTRAINT "projects_cover_image_id_media_id_fk";
-  
   DROP INDEX "projects_cover_image_idx";
   ALTER TABLE "projects" DROP COLUMN "repository";
   ALTER TABLE "projects" DROP COLUMN "cover_image_id";

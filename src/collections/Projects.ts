@@ -1,4 +1,4 @@
-import type { CollectionConfig, TextFieldValidation } from 'payload'
+import type { CollectionConfig, FieldHook, TextFieldValidation } from 'payload'
 import { validations } from 'payload'
 
 import { anyone } from '@/access/anyone'
@@ -19,12 +19,66 @@ import {
  * @remarks bpOS joins a project to its GitHub data by this owner and
  * repository pair (#567), so the stored text must name one repository and
  * nothing else: no `www.`, no `http:`, no trailing slash, `.git`, path, query
- * or fragment. The owner follows GitHub's account-name rule (letters, digits
- * and single inner hyphens, at most 39 characters); the repository name is
+ * or fragment. The owner is letters, digits and hyphens, at most 39
+ * characters, starting with a letter or digit. That is looser than GitHub's
+ * signup rule on purpose: older accounts such as `Test-` end in a hyphen or
+ * hold two in a row, and their repositories are real. The repository name is
  * letters, digits, `.`, `_` and `-`, and never `.` or `..`.
  */
 const GITHUB_REPOSITORY_URL =
-  /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}\/([A-Za-z0-9._-]{1,100})$/
+  /^https:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})$/
+
+/**
+ * GitHub's own top-level routes that take a second path segment, so that
+ * `https://github.com/<route>/<name>` has the repository shape but is a
+ * GitHub page (`/topics/react`, `/orgs/acme`, `/sponsors/someone`).
+ *
+ * @remarks No account can be named any of these, so refusing them never
+ * refuses a real repository. The list is not exhaustive: a typo or a deleted
+ * repository is just as well-formed and still fails bpOS's join, which reads
+ * a missing repository as no GitHub data.
+ */
+const GITHUB_RESERVED_ROUTES = new Set([
+  'about',
+  'account',
+  'apps',
+  'blog',
+  'codespaces',
+  'collections',
+  'contact',
+  'customer-stories',
+  'dashboard',
+  'enterprise',
+  'enterprises',
+  'events',
+  'explore',
+  'features',
+  'issues',
+  'login',
+  'logout',
+  'marketplace',
+  'new',
+  'notifications',
+  'organizations',
+  'orgs',
+  'pricing',
+  'pulls',
+  'readme',
+  'resources',
+  'search',
+  'security',
+  'settings',
+  'site',
+  'solutions',
+  'sponsors',
+  'stars',
+  'team',
+  'teams',
+  'topics',
+  'trending',
+  'users',
+  'watching',
+])
 
 /**
  * Whether a value names exactly one GitHub repository.
@@ -33,14 +87,25 @@ const GITHUB_REPOSITORY_URL =
  * @returns `true` for `https://github.com/<owner>/<repo>`.
  */
 export const isGitHubRepositoryUrl = (value: string): boolean => {
-  const repo = GITHUB_REPOSITORY_URL.exec(value)?.[1]
+  const match = GITHUB_REPOSITORY_URL.exec(value)
+  if (!match) return false
+  const [, owner, repo] = match
   return (
-    repo !== undefined &&
+    !GITHUB_RESERVED_ROUTES.has(owner.toLowerCase()) &&
     repo !== '.' &&
     repo !== '..' &&
     !repo.toLowerCase().endsWith('.git')
   )
 }
+
+/**
+ * Stores a cleared `repository` as `null`, not `""`.
+ *
+ * @remarks The admin form sends an emptied text input as `""`. bpOS reads
+ * "no repository" as `null` or absent (#567), never as an empty string.
+ */
+export const emptyRepositoryToNull: FieldHook = ({ value }) =>
+  value === '' ? null : value
 
 /**
  * `repository` validation: empty, or one GitHub repository address.
@@ -97,6 +162,9 @@ export const Projects: CollectionConfig = {
       name: 'repository',
       type: 'text',
       validate: validateRepository,
+      hooks: {
+        beforeValidate: [emptyRepositoryToNull],
+      },
       admin: {
         description:
           'The GitHub repository, as https://github.com/owner/repo. Optional.',
