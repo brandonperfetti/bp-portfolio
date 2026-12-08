@@ -98,11 +98,13 @@ const isBlankParagraph = (node: unknown): boolean => {
  * paragraph. bpOS reads "no case study" as `null` or absent (#567). This
  * catches that common case: a root whose children are all paragraphs holding
  * nothing but whitespace text and line breaks (or no children at all).
- * Anything else is returned untouched for the editor's own validation.
+ * An empty string also becomes `null`. Anything else is returned untouched
+ * for the editor's own validation.
  *
  * **It does not catch every document with no visible text**, and does not
- * try to. A pasted tab (a `tab` node), a zero-width character and similar
- * shapes are kept as documents; the list of such shapes has a long tail.
+ * try to. A pasted tab (a `tab` node), a zero-width space (U+200B, which
+ * `trim()` keeps) and similar shapes are kept as documents; the list of such
+ * shapes has a long tail.
  * Brandon decided on 2026-12-08 that the bpOS projection (#568) enforces
  * "no visible text means `null`" at read time instead.
  */
