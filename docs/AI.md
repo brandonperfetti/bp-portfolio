@@ -633,8 +633,11 @@ over a card grid.
   `published_at` column to check. The hooks guard a project by its row
   revision (`xmin`), as they do the flat collections. Projects refuse a draft
   save or unpublish with no transaction (`refuseDraftWithoutTransaction`), so
-  the unpublish delete commits with the withdrawal or not at all. Projects do
-  not autosave, so `?autosave=true` does not skip their hook.
+  the unpublish delete commits with the withdrawal or not at all, and
+  `context.disableRevalidate` does not skip a project's unpublish or delete
+  cleanup. A project deleted with no transaction is cleaned up after the
+  delete, best-effort, as any collection is. Projects do not autosave, so
+  `?autosave=true` does not skip their hook.
 - **The hooks** are the same `refreshCorvusEmbeddings`/`deleteCorvusEmbeddings`
   pair every embedded collection carries; a path cascade's descendant updates
   re-run it, and a moved Page's new citation lands through the metadata-only

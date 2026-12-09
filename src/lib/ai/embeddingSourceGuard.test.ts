@@ -9,6 +9,17 @@ const snapshot = {
   _status: 'published',
 }
 
+/** The literal text of a drizzle `sql` template, nested fragments included. */
+function sqlText(node: unknown): string {
+  if (typeof node !== 'object' || node === null) return ''
+  const { queryChunks, value } = node as {
+    queryChunks?: unknown[]
+    value?: unknown
+  }
+  if (Array.isArray(queryChunks)) return queryChunks.map(sqlText).join('')
+  return Array.isArray(value) ? value.join('') : ''
+}
+
 describe('guardEmbeddingSource', () => {
   function database(rows: unknown[]) {
     const execute = vi.fn().mockResolvedValueOnce({ rows })
@@ -44,6 +55,10 @@ describe('guardEmbeddingSource', () => {
       ),
     ).resolves.toEqual({ rows: [] })
     expect(execute).toHaveBeenCalledTimes(2)
+    // Null-safe: `=` would never match a missing status.
+    const text = sqlText(execute.mock.calls[0][0])
+    expect(text).toContain('"_status"::text IS NOT DISTINCT FROM')
+    expect(text).not.toContain('published_at')
   })
 
   it('leaves embeddings untouched when the source snapshot no longer matches', async () => {

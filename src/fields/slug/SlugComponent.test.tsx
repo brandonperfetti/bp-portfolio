@@ -415,6 +415,17 @@ describe('SlugComponent', () => {
     expect(screen.getByRole('button')).toHaveTextContent('Unlock')
   })
 
+  it('tells a published project’s editor its slug is locked (#581)', () => {
+    // Through the component, so the frozen flag it passes is what is tested.
+    mocks.collectionSlug.value = 'projects'
+    mocks.hasPublishedDoc.value = true
+
+    renderSlug()
+
+    expect(screen.getByText(/Locked since publish/)).toBeInTheDocument()
+    expect(screen.queryByText(/Served at/)).not.toBeInTheDocument()
+  })
+
   it('shows the frozen-URL explanation on a published document', () => {
     mocks.hasPublishedDoc.value = true
 

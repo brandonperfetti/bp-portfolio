@@ -122,6 +122,52 @@ describe('1. honours context.disableRevalidate', () => {
   })
 })
 
+describe('1b. a project withdrawal survives disableRevalidate (#581)', () => {
+  it('still deletes an unpublished project’s rows, with no transaction', async () => {
+    const { args } = changeArgs({
+      doc: { id: 7, _status: 'draft' },
+      context: { disableRevalidate: true },
+    })
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      { execute },
+      'projects',
+      7,
+    )
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+  })
+
+  it('leaves a published project alone, as the flag asks', async () => {
+    const { args } = changeArgs({ context: { disableRevalidate: true } })
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+  })
+
+  it('still deletes a deleted project’s rows', async () => {
+    const { args } = deleteArgs({ context: { disableRevalidate: true } })
+    await deleteCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      { execute },
+      'projects',
+      7,
+    )
+  })
+
+  it('keeps the flag’s full skip for an unpublished Page', async () => {
+    const { args } = changeArgs({
+      doc: { id: 7, _status: 'draft' },
+      context: { disableRevalidate: true },
+    })
+    await refreshCorvusEmbeddings('pages')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+  })
+})
+
 describe('2. skips drafts, unpublished saves, and autosave ticks', () => {
   it('delegates the draft skip to the store rather than duplicating the rule', async () => {
     // `syncDocumentEmbeddings` owns eligibility (and deletes an ineligible

@@ -216,6 +216,72 @@ describe('enforceSlugFreeze', () => {
     await expect(result).resolves.toBe('eslint-plugin')
   })
 
+  it('holds a project’s last published slug after a full unpublish (#581)', async () => {
+    // No published row exists, so only the versions remember the slug bpOS
+    // linked; without this the republish would follow the title.
+    const find = vi.fn(async () => ({ docs: [] }))
+    const findVersions = vi.fn(async () => ({
+      docs: [{ version: { slug: 'eslint-plugin' } }],
+    }))
+    const result = enforceSlugFreeze()({
+      collection: {
+        slug: 'projects',
+        versions: { drafts: { validate: true } },
+      } as never,
+      operation: 'update',
+      originalDoc: {
+        id: 4,
+        _status: 'draft',
+        slug: 'eslint-plugin',
+        slugLock: true,
+      },
+      req: { payload: { find, findVersions } } as never,
+      siblingData: { slugLock: true },
+      value: 'a-title-derived-slug',
+    } as never)
+
+    await expect(result).resolves.toBe('eslint-plugin')
+    expect(findVersions).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets a never-published project follow its title', async () => {
+    const result = enforceSlugFreeze()({
+      collection: {
+        slug: 'projects',
+        versions: { drafts: { validate: true } },
+      } as never,
+      operation: 'update',
+      originalDoc: { id: 5, _status: 'draft', slug: 'old', slugLock: true },
+      req: {
+        payload: {
+          find: vi.fn(async () => ({ docs: [] })),
+          findVersions: vi.fn(async () => ({ docs: [] })),
+        },
+      } as never,
+      siblingData: { slugLock: true },
+      value: 'new',
+    } as never)
+
+    await expect(result).resolves.toBe('new')
+  })
+
+  it('never reads versions for a routed collection, which redirects instead', async () => {
+    const findVersions = vi.fn()
+    const result = enforceSlugFreeze()({
+      collection: draftsCollection,
+      operation: 'update',
+      originalDoc: { id: 6, _status: 'draft', slug: 'old', slugLock: true },
+      req: {
+        payload: { find: vi.fn(async () => ({ docs: [] })), findVersions },
+      } as never,
+      siblingData: { slugLock: true },
+      value: 'new',
+    } as never)
+
+    await expect(result).resolves.toBe('new')
+    expect(findVersions).not.toHaveBeenCalled()
+  })
+
   it('leaves a drafts-enabled collection that is neither routed nor frozen alone', async () => {
     const { find, req } = makeReq('design')
     const result = enforceSlugFreeze()({
