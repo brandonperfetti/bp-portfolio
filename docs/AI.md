@@ -631,7 +631,10 @@ over a card grid.
   so a document unpublished after the read keeps no rows. The backfill
   guards a project on its `_status` and `updated_at`; it has no
   `published_at` column to check. The hooks guard a project by its row
-  revision (`xmin`), as they do the flat collections. Projects refuse a draft
+  revision (`xmin`), as they do the flat collections. With no transaction,
+  a failed read removes a project's rows through that guard, so a later save
+  that has moved the row keeps its rows (`EmbeddingSourceChangedError`).
+  Projects refuse a draft
   save or unpublish with no transaction (`refuseDraftWithoutTransaction`), so
   the unpublish delete commits with the withdrawal or not at all, and
   `context.disableRevalidate` does not skip a project's unpublish cleanup
