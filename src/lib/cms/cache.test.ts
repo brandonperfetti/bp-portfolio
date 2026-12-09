@@ -27,6 +27,7 @@ describe('CMS_TAGS vocabulary', () => {
       identity: 'global_identity', // src/lib/cms/identityRepo.ts
       consent: 'global_cookie-consent', // src/lib/cms/consentRepo.ts
       footer: 'global_footer', // src/lib/cms/footerRepo.ts
+      certifications: 'certifications', // src/lib/bpos/snapshot.ts (#568)
     })
   })
 
