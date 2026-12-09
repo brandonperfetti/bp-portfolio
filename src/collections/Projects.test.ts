@@ -112,8 +112,8 @@ describe('Projects publish state (#581)', () => {
   })
 
   it('refuses a withdrawal with no transaction to carry its Corvus delete', () => {
-    expect(Projects.hooks?.beforeChange).toContain(
-      refuseDraftWithoutTransaction,
+    expect(Projects.hooks?.beforeChange).toEqual(
+      expect.arrayContaining([refuseDraftWithoutTransaction]),
     )
   })
 })
