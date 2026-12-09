@@ -12,7 +12,11 @@ vi.mock('payload', () => ({
   getPayload: vi.fn(async () => ({ find, findGlobal })),
 }))
 
-import { getBposSnapshot, SNAPSHOT_CACHE_TAGS } from './snapshot'
+import {
+  getBposSnapshot,
+  getSnapshotWithoutBodies,
+  SNAPSHOT_CACHE_TAGS,
+} from './snapshot'
 
 const body = {
   root: { type: 'root', children: [{ type: 'text', text: 'Hi' }] },
@@ -178,6 +182,57 @@ describe('getBposSnapshot (#568)', () => {
     // Without `access` in the select, the field rule reads a missing
     // visibility as public and would return a gated body.
     expect(bodyRead.select).toEqual({ content: true, access: true })
+  })
+
+  it('withholds a warm cached body once the post is gated now', async () => {
+    // The list and body entries still say public (the purge has not landed);
+    // the uncached visibility read says gated.
+    find.mockImplementation(async ({ collection, select }) => {
+      if (collection !== 'posts') return { docs: [] }
+      if (select?.content) {
+        return { docs: [{ content: body, access: { visibility: 'public' } }] }
+      }
+      if (select && Object.keys(select).join() === 'access') {
+        return { docs: [{ id: 1, access: { visibility: 'gated' } }] }
+      }
+      return { docs: [post(1)] }
+    })
+    const { posts } = await getBposSnapshot()
+    expect(posts).toHaveLength(1)
+    expect(posts[0]).toMatchObject({ visibility: 'gated', content: null })
+    expect(JSON.stringify(posts)).not.toContain('Hi')
+  })
+
+  it('leaves out a post unpublished since the list was cached', async () => {
+    find.mockImplementation(async ({ collection, select }) => {
+      if (collection !== 'posts') return { docs: [] }
+      if (select && Object.keys(select).join() === 'access') {
+        return { docs: [] }
+      }
+      return { docs: [post(1)] }
+    })
+    const { posts } = await getBposSnapshot()
+    expect(posts).toEqual([])
+  })
+
+  it('filters scheduled posts by the clock at request time, outside the cache', async () => {
+    vi.useFakeTimers()
+    try {
+      find.mockImplementation(async ({ collection }) =>
+        collection === 'posts'
+          ? { docs: [post(1, { publishedAt: '2026-12-05T00:00:00.000Z' })] }
+          : { docs: [] },
+      )
+      vi.setSystemTime(new Date('2026-12-01T00:00:00.000Z'))
+      // The cached part keeps the scheduled post; only the request filters it.
+      const cached = await getSnapshotWithoutBodies()
+      expect(cached.posts.map(({ post: p }) => p.id)).toEqual([1])
+      expect((await getBposSnapshot()).posts).toEqual([])
+      vi.setSystemTime(new Date('2026-12-06T00:00:00.000Z'))
+      expect((await getBposSnapshot()).posts.map((p) => p.id)).toEqual([1])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('applies the certification contract at read time', async () => {

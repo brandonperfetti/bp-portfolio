@@ -300,6 +300,8 @@ describe('caseStudy at read time (#567 decision)', () => {
     ['zero-width joiners and a BOM', lexical('\u200D\uFEFF\u2060')],
     ['whitespace and a soft hyphen', lexical('  \n\u00AD')],
     ['direction marks only', lexical('\u200E\u200F\u202E\u2066')],
+    ['an Arabic letter mark', lexical('\u061C')],
+    ['an ideographic space', lexical('\u3000')],
     ['an empty paragraph', lexical('')],
   ])('projects %s as null', (_label, caseStudy) => {
     expect(
@@ -335,6 +337,18 @@ describe('certifications at read time (#566 decision)', () => {
     expect(
       projectCertification({ ...fullCert, expiryDate } as never, ctx)
         ?.expiryDate,
+    ).toBeNull()
+  })
+
+  it('keeps a year below 100, which Date.UTC would misread', () => {
+    expect(projectExpiry('0099-06-01T00:00:00.000Z', null)).toBe(
+      '0099-06-01T00:00:00.000Z',
+    )
+  })
+
+  it('nulls the epoch, which is how a numeric 0 write is stored', () => {
+    expect(
+      projectExpiry('1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z'),
     ).toBeNull()
   })
 

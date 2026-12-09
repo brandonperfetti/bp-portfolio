@@ -22,7 +22,9 @@ import { formatSlug } from '@/fields/slug/formatSlug'
  * test (`projection.test.ts`) pins every key and type, so a field renamed here
  * fails CI here rather than breaking bpOS's next build.
  *
- * Every optional value is an explicit `null`, never an absent key, and a
+ * Every optional value is an explicit `null`, never an absent key. Every
+ * list (`sameAs`, `tech`, `tags` and the collections) is always an array,
+ * empty when there is nothing, so bpOS can iterate it without a null check. A
  * relation that cannot be read (a draft, a deleted document, an unpopulated
  * id) is dropped rather than sent as a bare id.
  */
@@ -182,12 +184,12 @@ const names = (relations: unknown): { name: string }[] =>
     : []
 
 /**
- * Characters that render as nothing: whitespace, and the zero-width,
- * direction and format characters an editor paste can carry (U+00AD, U+180E,
- * U+200B–U+200F, U+202A–U+202E, U+2060–U+2064, U+2066–U+2069, U+FEFF).
+ * Characters that render as nothing: Unicode white space and every format
+ * character (`Cf`), which covers the zero-width, direction and joiner marks an
+ * editor paste can carry (U+00AD, U+061C, U+180E, U+200B–U+200F,
+ * U+202A–U+202E, U+2060–U+2064, U+2066–U+2069, U+FEFF and the rest).
  */
-const INVISIBLE =
-  /[\s\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g
+const INVISIBLE = /[\p{White_Space}\p{Cf}]/gu
 
 /**
  * Whether a Lexical document holds any visible text.
@@ -225,7 +227,9 @@ const utcDay = (value: unknown): number | null => {
   const match = ISO_DATE.exec(value)
   if (!match) return null
   const [year, month, day] = match.slice(1).map(Number)
-  const calendar = new Date(Date.UTC(year, month - 1, day))
+  // `setUTCFullYear`, not `Date.UTC`: the latter maps years 0–99 to 1900–1999.
+  const calendar = new Date(0)
+  calendar.setUTCFullYear(year, month - 1, day)
   if (
     calendar.getUTCFullYear() !== year ||
     calendar.getUTCMonth() !== month - 1 ||
@@ -234,7 +238,10 @@ const utcDay = (value: unknown): number | null => {
     return null
   }
   const time = Date.parse(value)
-  return Number.isNaN(time) ? null : Math.floor(time / 86_400_000)
+  // A numeric `0` written through the API lands as the epoch itself (#566);
+  // no real certificate expires at 1970-01-01T00:00:00.000Z.
+  if (Number.isNaN(time) || time === 0) return null
+  return Math.floor(time / 86_400_000)
 }
 
 /**
