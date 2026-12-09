@@ -115,6 +115,9 @@ describe.skipIf(!connectionString)(
           slug: MARKER,
           repository: REPOSITORY,
           caseStudy: lexical(paragraph('What shipped.')),
+          // Projects have drafts since #581; the anonymous reads below need
+          // a published project.
+          _status: 'published',
         } as never,
         overrideAccess: true,
       })
@@ -169,6 +172,22 @@ describe.skipIf(!connectionString)(
           overrideAccess: true,
         }),
       ).rejects.toThrow(/Repository/)
+    })
+
+    it('refuses a second project with the same slug, as a field error on slug (#581)', async () => {
+      // /projects/<slug> (#582) and bpOS resolve a project by its slug. If
+      // this create ever succeeds, cleanup deletes both by the shared slug.
+      const second = payload.create({
+        collection: 'projects',
+        data: { title: `${MARKER} twin`, slug: MARKER, _status: 'published' },
+        overrideAccess: true,
+      })
+      await expect(second).rejects.toMatchObject({
+        name: 'ValidationError',
+        data: {
+          errors: [expect.objectContaining({ path: 'slug' })],
+        },
+      })
     })
   },
 )

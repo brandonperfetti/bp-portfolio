@@ -1500,12 +1500,13 @@ export interface Project {
    */
   sortOrder?: number | null;
   /**
-   * slugLock true means this slug is not hand-edited. Before first publish the admin form fills it from the title; an API or MCP write that omits slug keeps the stored one. Once published it freezes. Freezing applies to Posts and Pages, whose slugs are public URLs. To rename a published one, send slugLock false with the new slug in the same write — the old path then redirects automatically.
+   * The project’s address: /projects/<slug> on this site, and bpOS’s link to it. Derived from the title. One project per slug.
    */
   slug?: string | null;
   slugLock?: boolean | null;
   updatedAt: string;
   createdAt: string;
+  _status?: ('draft' | 'published') | null;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -2749,6 +2750,7 @@ export interface ProjectsSelect<T extends boolean = true> {
   slugLock?: T;
   updatedAt?: T;
   createdAt?: T;
+  _status?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

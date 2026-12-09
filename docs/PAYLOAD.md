@@ -52,7 +52,12 @@ Payload is the single source of truth for site content. Admin at `/admin`
   any other. The old hybrid mechanism (`photoStripImagesFromLayout` in
   `pagesRepo`, `<CmsPageBlocks slug="home" exclude={['photoStrip']} />`) is
   retired: there is no hero-slot gallery extraction and no exclusion.
-- **Projects**, **TechStack** (name/category/proficiency/logo/url/githubRepo),
+- **Projects** have drafts since #581, like Certifications: no autosave,
+  `drafts.validate` on, and `authenticatedOrPublished` reads, so a visitor,
+  `/projects`, Corvus and the bpOS snapshot see published projects only. The
+  migration published every existing project and gave each a version row,
+  because the admin list reads the versions table only. **TechStack**
+  (name/category/proficiency/logo/url/githubRepo),
   **Uses** (category-grouped tools), **Categories**, **Tags**, **Media**
   (Blob-backed), **Users** (admin operators).
 - **`corvusChat`** (#217 phase 1, `[2026-09-11]`) puts the Corvus assistant on
@@ -865,7 +870,9 @@ with a measured reason.
 - Keep responses small: always `select` the fields you need and keep `depth`
   low (0–1); a naive `find` at high depth returns huge relationship trees.
 - Drafts vs live: `draft:true` reads the versions table; `_status` sets
-  published state on write.
+  published state on write. Since #581 this holds for Projects too: a
+  project created over MCP without `_status: "published"` is a draft, absent from
+  `/projects`, Corvus and the bpOS snapshot until it is published.
 - Safe backfills: `year` (Projects) and `proficiency` (TechStack) are null
   across the board today — targeted single-field updates.
 

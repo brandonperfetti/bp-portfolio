@@ -620,11 +620,15 @@ over a card grid.
 - **Chunks** pack exactly as a post's do (same packer, same overlap), under a
   `title — subtitle` prefix, cited at the Page's served path (`/work/brytecore`,
   `/` for the root).
-- **Drafts are never retrievable.** Pages are drafts-enabled, so `isEmbeddable`
-  refuses any `_status` but `published`, and an unpublish deletes the rows, both
-  pinned by test (`chunking.test.ts`, `embeddingsStore.test.ts`,
-  `corvusEmbeddings.test.ts`). The backfill reads the published view
-  (`draft: false`) for Pages as for posts.
+- **Drafts are never retrievable.** Pages are drafts-enabled, and so are
+  Projects since #581 (`CORVUS_DRAFTED_COLLECTIONS` in `chunking.ts`), so
+  `isEmbeddable` refuses any `_status` but `published`, and an unpublish
+  deletes the rows, both pinned by test (`chunking.test.ts`,
+  `embeddingsStore.test.ts`, `corvusEmbeddings.test.ts`, and on Postgres
+  `evals/project-embeddings-integration.test.ts`). The backfill reads the
+  published view (`draft: false`) for Pages and Projects as for posts. A
+  project keeps the flat collections' row guard after a commit: any write
+  moves its `xmin`, publish state included.
 - **The hooks** are the same `refreshCorvusEmbeddings`/`deleteCorvusEmbeddings`
   pair every embedded collection carries; a path cascade's descendant updates
   re-run it, and a moved Page's new citation lands through the metadata-only
@@ -653,7 +657,7 @@ and by a route test asserting that an anonymous request never receives a
 `visibility='gated'` chunk.
 
 The second is the publication embargo: `NULL` means "not a scheduled thing"
-(the four flat collections) and stays retrievable; a future `published_at`
+(the flat collections) and stays retrievable; a future `published_at`
 does not, matching how the rest of the site treats scheduled posts.
 
 Retrieval runs for **everyone**, not only signed-in visitors (decision D7(a)) —
@@ -675,13 +679,13 @@ or a Post's `content`, and chunking it deleted a published document's rows.
 Every refresh reads the stored document back in full first: after the commit,
 or straight away for a write with no transaction (a Local-API
 `disableTransaction` update of a Page or a flat collection; Posts refuse those
-writes). Pages and Posts read the published view (`draft: false`). A failed
+writes). Pages, Posts and Projects read the published view (`draft: false`). A failed
 read never fails the save. After a commit, a failed read is logged and the rows
 stay: any unpublish or tighter metadata was already applied in the content
 transaction. With no transaction, nothing applied it, so a failed read on a
-Page or Post removes the document's rows, since the save may have unpublished
-or embargoed it and only the read could show that; the next save or the
-backfill restores them. A flat collection keeps its rows. The hook still
+Page, Post or Project removes the document's rows, since the save may have
+unpublished or embargoed it and only the read could show that; the next save
+or the backfill restores them. A draft-free flat collection keeps its rows. The hook still
 returns Payload's projected `doc`, so the response keeps the caller's
 `select`.
 
