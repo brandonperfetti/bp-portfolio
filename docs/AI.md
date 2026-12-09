@@ -634,10 +634,10 @@ over a card grid.
   revision (`xmin`), as they do the flat collections. Projects refuse a draft
   save or unpublish with no transaction (`refuseDraftWithoutTransaction`), so
   the unpublish delete commits with the withdrawal or not at all, and
-  `context.disableRevalidate` does not skip a project's unpublish or delete
-  cleanup. A project deleted with no transaction is cleaned up after the
-  delete, best-effort, as any collection is. Projects do not autosave, so
-  `?autosave=true` does not skip their hook.
+  `context.disableRevalidate` does not skip a project's unpublish cleanup
+  inside a transaction, or its delete cleanup. A project deleted with no
+  transaction is cleaned up after the delete, best-effort, as any collection
+  is. Projects do not autosave, so `?autosave=true` does not skip their hook.
 - **The hooks** are the same `refreshCorvusEmbeddings`/`deleteCorvusEmbeddings`
   pair every embedded collection carries; a path cascade's descendant updates
   re-run it, and a moved Page's new citation lands through the metadata-only
@@ -679,8 +679,9 @@ and runs them after PostgreSQL confirms the content transaction committed
 (#462). It reloads the committed source before embedding. A rolled-back
 publish or subtree move cannot write new vectors or citation URLs, and
 provider calls never hold the content transaction open. The hook honours
-`context.disableRevalidate` and skips autosaves and draft saves over live
-content.
+`context.disableRevalidate`, which suppresses refresh work (a project's
+withdrawal cleanup still runs, inside its transaction), and skips autosaves
+and draft saves over live content.
 
 The hook never chunks the `doc` Payload hands it (#468). An update's `select`
 is applied before `afterChange` runs, so that `doc` can lack a Page's `layout`

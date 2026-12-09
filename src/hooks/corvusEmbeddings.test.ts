@@ -123,18 +123,16 @@ describe('1. honours context.disableRevalidate', () => {
 })
 
 describe('1b. a project withdrawal survives disableRevalidate (#581)', () => {
-  it('still deletes an unpublished project’s rows, with no transaction', async () => {
+  it('deletes nothing with no transaction, even for a projected doc', async () => {
+    // Without a transaction a withdrawal is refused before this hook, and a
+    // `select` projection can drop `_status` from a live project's doc.
     const { args } = changeArgs({
-      doc: { id: 7, _status: 'draft' },
+      doc: { id: 7, title: 'Edited' },
       context: { disableRevalidate: true },
     })
     await refreshCorvusEmbeddings('projects')(args)
 
-    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
-      { execute },
-      'projects',
-      7,
-    )
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
     expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
   })
 

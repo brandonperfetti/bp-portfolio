@@ -1,7 +1,7 @@
 import type { FieldHook } from 'payload'
 
-import { findLastPublishedSlug, findPublishedSlug } from './findPublishedSlug'
-import { isSlugFrozenCollection, isSlugRoutedCollection } from './slugPaths'
+import { findPublishedSlug } from './findPublishedSlug'
+import { isSlugFrozenCollection } from './slugPaths'
 
 /**
  * `beforeValidate` field hook that freezes a published document's slug: once a
@@ -93,10 +93,5 @@ export const enforceSlugFreeze =
     if (id === undefined || id === null) return value
 
     const publishedSlug = await findPublishedSlug(req, collection.slug, id)
-    if (publishedSlug) return publishedSlug
-    // A collection frozen ahead of its route (Projects, #581) has no redirect
-    // to cover a move, so after a full unpublish a locked slug holds at its
-    // last published value rather than following the title.
-    if (isSlugRoutedCollection(collection.slug)) return value
-    return (await findLastPublishedSlug(req, collection.slug, id)) ?? value
+    return publishedSlug ?? value
   }
