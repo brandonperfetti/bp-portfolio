@@ -8,7 +8,12 @@ import {
   corvusTransaction,
   queueCorvusAfterCommit,
 } from '@/hooks/corvusAfterCommit'
-import { type CorvusCollectionSlug, visibilityOf } from '@/lib/ai/chunking'
+import {
+  type CorvusCollectionSlug,
+  type CorvusDraftedCollectionSlug,
+  hasCorvusDrafts,
+  visibilityOf,
+} from '@/lib/ai/chunking'
 import {
   type CorvusEmbeddingsDb,
   deleteDocumentEmbeddings,
@@ -30,10 +35,14 @@ import {
 /**
  * Makes a restrictive publish-state change atomic with the source update.
  * The committed source is reloaded for the separate, potentially slow refresh.
+ *
+ * @remarks A project has no `access` or `publishedAt` (#581): its rows are
+ * always public and undated, so only its publish state is read, and there is
+ * nothing to tighten.
  */
 async function protectChangedDocument(
   req: PayloadRequest,
-  collection: 'pages' | 'posts',
+  collection: CorvusDraftedCollectionSlug,
   id: number,
   isDraftOutput: boolean,
 ): Promise<boolean> {
@@ -43,7 +52,10 @@ async function protectChangedDocument(
   const published = (await req.payload.db.findOne({
     collection,
     where: { id: { equals: id } },
-    select: { _status: true, access: true, publishedAt: true },
+    select:
+      collection === 'projects'
+        ? { _status: true }
+        : { _status: true, access: true, publishedAt: true },
     req,
   })) as HookDoc | null
   if (!published || !isPublished(published)) {
@@ -51,6 +63,7 @@ async function protectChangedDocument(
     return true
   }
   if (isDraftOutput) return false
+  if (collection === 'projects') return true
   const date = published.publishedAt
   await tightenEmbeddingAccess(
     db,
@@ -458,8 +471,9 @@ export const refreshCorvusEmbeddings = (
    * runs, so `doc` holds only the fields the caller asked for. Chunked as it
    * is, a Page without `layout` or a Post without `content` yields no chunks,
    * and the store deletes the rows of a document that is still published. So
-   * every path reads the document back in full first; Pages and Posts read the
-   * published view (`draft: false`), the collection row a reader is served.
+   * every path reads the document back in full first; Pages, Posts and
+   * Projects read the published view (`draft: false`), the collection row a
+   * reader is served.
    * A document that is gone is deleted from the index, as an afterDelete would.
    *
    * @param args - The hook's arguments, `req` already the one to refresh under.
@@ -480,9 +494,7 @@ export const refreshCorvusEmbeddings = (
       depth: 1,
       overrideAccess: true,
       disableErrors: true,
-      ...(collection === 'pages' || collection === 'posts'
-        ? { draft: false }
-        : {}),
+      ...(hasCorvusDrafts(collection) ? { draft: false } : {}),
     })
     if (!current) {
       await deleteCorvusEmbeddings(collection)({
@@ -500,9 +512,9 @@ export const refreshCorvusEmbeddings = (
   /**
    * The refresh of a write with no transaction to wait for.
    *
-   * @remarks A failed read never fails the save. For Pages and Posts it fails
-   * closed: the save may have unpublished the document or dated it into the
-   * future, and only the read could show it, so the document's rows are
+   * @remarks A failed read never fails the save. For Pages, Posts and Projects
+   * it fails closed: the save may have unpublished the document or dated it
+   * into the future, and only the read could show it, so the document's rows are
    * removed rather than left publicly eligible (the transactional path makes
    * those changes inside the transaction for the same reason). The next save
    * or the backfill restores them. A draft-free collection has no such state
@@ -517,10 +529,7 @@ export const refreshCorvusEmbeddings = (
     try {
       await refreshStored(args, id, false)
     } catch (error) {
-      if (
-        !(error instanceof DraftLookupError) &&
-        (collection === 'pages' || collection === 'posts')
-      ) {
+      if (!(error instanceof DraftLookupError) && hasCorvusDrafts(collection)) {
         const db = drizzleOf(req.payload)
         if (!db) return doc
         try {
@@ -551,7 +560,7 @@ export const refreshCorvusEmbeddings = (
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc
     if (
-      (collection === 'pages' || collection === 'posts') &&
+      hasCorvusDrafts(collection) &&
       !(await protectChangedDocument(
         req,
         collection,
@@ -569,6 +578,9 @@ export const refreshCorvusEmbeddings = (
       req,
       `${collection}:${id}`,
       async () => {
+        // Projects keep the flat row guard though they have drafts (#581): any
+        // write moves `xmin`, publish state included, and the Pages/Posts
+        // guard checks a `published_at` column projects do not have.
         const guardedDb =
           collection === 'pages' || collection === 'posts'
             ? undefined

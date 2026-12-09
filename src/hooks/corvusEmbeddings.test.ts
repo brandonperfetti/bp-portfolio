@@ -458,6 +458,23 @@ describe('6. afterDelete AND published → draft delete the rows', () => {
     expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
   })
 
+  it('an UNPUBLISHED project deletes its rows, as a Page does (#581)', async () => {
+    deleteDocumentEmbeddingsMock.mockResolvedValue(undefined)
+    const { args } = changeArgs({
+      doc: { id: 31, _status: 'draft' },
+      previousDoc: { id: 31, _status: 'published' },
+    })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'projects',
+      31,
+    )
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+  })
+
   it('a publish (draft → published) refreshes rather than deletes', async () => {
     syncDocumentEmbeddingsMock.mockResolvedValue({
       written: 2,
@@ -492,7 +509,7 @@ describe('6. afterDelete AND published → draft delete the rows', () => {
   })
 
   it('a draft-free collection is never mistaken for an unpublish', async () => {
-    // Projects/Uses/TechStack/WorkHistory carry no `_status` at all; treating
+    // Uses/TechStack/WorkHistory carry no `_status` at all; treating
     // "no _status" as "not published" would delete every one of their rows on
     // every save.
     syncDocumentEmbeddingsMock.mockResolvedValue({
@@ -502,11 +519,11 @@ describe('6. afterDelete AND published → draft delete the rows', () => {
       skipped: false,
     })
     const { args } = changeArgs({
-      doc: { id: 3, title: 'Portfolio' },
-      previousDoc: { id: 3, title: 'Portfolio' },
+      doc: { id: 3, company: 'Acme' },
+      previousDoc: { id: 3, company: 'Acme' },
     })
 
-    await refreshCorvusEmbeddings('projects')(args)
+    await refreshCorvusEmbeddings('work-history')(args)
 
     expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
     expect(syncDocumentEmbeddingsMock).toHaveBeenCalledTimes(1)
@@ -869,10 +886,26 @@ describe('9. refreshes from the stored document, not the projected one (#468)', 
     const findByID = vi.fn(async () => ({ id: 7, name: 'Thing' }))
     const { args } = changeArgs({ doc: { id: 7 }, findByID })
 
-    await refreshCorvusEmbeddings('projects')(args)
+    await refreshCorvusEmbeddings('work-history')(args)
 
     expect(findByID).toHaveBeenCalledWith(
       expect.not.objectContaining({ draft: expect.anything() }),
+    )
+  })
+
+  it('reads a project’s published view, as it does a Page’s (#581)', async () => {
+    syncDocumentEmbeddingsMock.mockResolvedValue(synced)
+    const findByID = vi.fn(async () => ({
+      id: 7,
+      title: 'Thing',
+      _status: 'published',
+    }))
+    const { args } = changeArgs({ doc: { id: 7 }, findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(findByID).toHaveBeenCalledWith(
+      expect.objectContaining({ draft: false }),
     )
   })
 
@@ -933,13 +966,31 @@ describe('9. refreshes from the stored document, not the projected one (#468)', 
     )
   })
 
+  it('removes a project’s rows when the read fails, as it does a Page’s (#581)', async () => {
+    // A project may have just been unpublished, and only the read could tell.
+    deleteDocumentEmbeddingsMock.mockResolvedValue(undefined)
+    const findByID = vi.fn(async () => {
+      throw new Error('db down')
+    })
+    const { args } = changeArgs({ doc: { id: 7 }, findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'projects',
+      7,
+    )
+  })
+
   it('leaves a draft-free collection’s rows when the read fails', async () => {
     const findByID = vi.fn(async () => {
       throw new Error('db down')
     })
     const { args, log } = changeArgs({ doc: { id: 7 }, findByID })
 
-    await refreshCorvusEmbeddings('projects')(args)
+    await refreshCorvusEmbeddings('work-history')(args)
 
     expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
     expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()

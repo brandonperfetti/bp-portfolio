@@ -5,6 +5,7 @@ import config from '../src/payload.config'
 import {
   CORVUS_EMBEDDED_COLLECTIONS,
   type CorvusCollectionSlug,
+  hasCorvusDrafts,
 } from '../src/lib/ai/chunking'
 import {
   type CorvusEmbeddingsDb,
@@ -133,10 +134,12 @@ async function run(): Promise<void> {
       // unambiguously to the next reader.
       limit: 0,
       pagination: false,
-      // Posts and Pages are drafts-enabled: ask for the published view
-      // explicitly so a doc with an in-flight draft is embedded as READERS see
-      // it, never as its unpublished draft reads.
-      ...(collection === 'posts' || collection === 'pages'
+      // Posts, Pages and Projects are drafts-enabled: ask for the published
+      // view explicitly so a doc with an in-flight draft is embedded as
+      // READERS see it, never as its unpublished draft reads. An unpublished
+      // document comes back with a draft `_status`, and the store deletes its
+      // rows rather than embedding it.
+      ...(hasCorvusDrafts(collection as CorvusCollectionSlug)
         ? { draft: false }
         : {}),
       overrideAccess: true,
