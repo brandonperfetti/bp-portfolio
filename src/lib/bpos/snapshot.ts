@@ -113,8 +113,9 @@ async function getPublicPostContent(
  * the stored shape rather than one with populated media inside it. The
  * scheduled-date filter is not here: it reads the clock, and inside this cache
  * a post would appear up to one cache lifetime late ({@link getBposSnapshot}).
+ * Exported for the test that pins that boundary.
  */
-async function getSnapshotWithoutBodies(): Promise<
+export async function getSnapshotWithoutBodies(): Promise<
   Omit<BposSnapshotV1, 'generatedAt' | 'posts'> & {
     posts: { post: Post; path: string }[]
   }
@@ -210,27 +211,70 @@ const readAll = <
   })
 
 /**
- * The bpOS snapshot (#568), assembled from cached parts.
+ * Each published post's visibility right now, read on every request.
+ *
+ * @remarks **Uncached on purpose.** The post list and each body are cached
+ * until a purge lands, and Next lands it after the CMS save has answered
+ * (`waitUntil`). In that window a warm body entry could still hold a post
+ * that has just been gated or unpublished. This one small read, ids and
+ * `access` only, decides on every request which posts appear and which may
+ * carry a body. So gating and unpublishing take effect on the next response
+ * whatever the purge timing, as `docs/SECURITY.md` requires of every surface
+ * that emits article text.
+ */
+export async function readCurrentPostVisibility(
+  payload: Payload,
+): Promise<Map<number, Post['access']['visibility']>> {
+  const { docs } = await payload.find({
+    collection: 'posts',
+    depth: 0,
+    limit: 0,
+    overrideAccess: false,
+    pagination: false,
+    select: { access: true },
+    where: { _status: { equals: 'published' } },
+  })
+  return new Map(
+    docs.map((doc) => [
+      doc.id,
+      doc.access?.visibility === 'public' ? 'public' : 'gated',
+    ]),
+  )
+}
+
+/**
+ * The bpOS snapshot (#568), assembled from cached parts and one uncached
+ * visibility read.
  *
  * @returns The whole `v1` projection; `generatedAt` is the assembly time.
  */
 export async function getBposSnapshot(): Promise<BposSnapshotV1> {
-  const { posts, ...rest } = await getSnapshotWithoutBodies()
+  const [{ posts, ...rest }, visibility] = await Promise.all([
+    getSnapshotWithoutBodies(),
+    getPayload({ config: configPromise }).then(readCurrentPostVisibility),
+  ])
   const ctx: ProjectionContext = { siteUrl: getSiteUrl() }
   // Outside the cache, so a scheduled post appears on the first request after
   // its time, not up to one cache lifetime later. The route has called
-  // `connection()`, so reading the clock here is allowed.
+  // `connection()`, so reading the clock here is allowed. A post missing from
+  // the current visibility map was unpublished or deleted since the list was
+  // cached, and is left out.
   const live = posts.filter(
     ({ post }) =>
+      visibility.has(post.id) &&
       !isFuturePublicationDate(post.publishedAt || post.createdAt || ''),
   )
   const projected = await Promise.all(
     live.map(async ({ post, path }): Promise<BposPost | null> => {
+      const current = visibility.get(post.id) ?? 'gated'
       const content =
-        post.access?.visibility === 'public'
-          ? await getPublicPostContent(post.id)
-          : null
-      return projectPost(post, path, content, ctx)
+        current === 'public' ? await getPublicPostContent(post.id) : null
+      return projectPost(
+        { ...post, access: { ...post.access, visibility: current } },
+        path,
+        content,
+        ctx,
+      )
     }),
   )
   return {
