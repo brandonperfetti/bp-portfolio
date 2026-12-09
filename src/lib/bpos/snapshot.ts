@@ -5,12 +5,7 @@ import configPromise from '@payload-config'
 import { publicPathFor } from '@/fields/slug/slugPaths'
 import { CMS_TAGS } from '@/lib/cms/cache'
 import { isFuturePublicationDate } from '@/lib/date'
-import {
-  PERSON_IMAGE_URL,
-  SITE_OWNER_JOB_TITLE,
-  SITE_OWNER_NAME,
-  SITE_OWNER_SOCIAL_LINKS,
-} from '@/lib/identity'
+import { SITE_OWNER_NAME } from '@/lib/identity'
 import { getSiteUrl, SITE_DESCRIPTION } from '@/lib/site'
 import type { Post } from '@/payload-types'
 
@@ -61,16 +56,43 @@ const POST_LIST_SELECT = {
 } as const
 
 /**
- * One public post's Lexical body, cached on its own.
+ * One public post's Lexical body as stored, or `null`.
  *
- * @remarks A separate entry per post rather than one snapshot-wide entry,
+ * @remarks Its cached wrapper keeps a separate entry per post rather than one
+ * snapshot-wide entry,
  * because the remote cache holds at most 2 MB per item and every body
  * together can pass that (the reason `/api/search` stays in-memory, #76). A
  * single body stays well under it. `'use cache: remote'` so a purge reaches
- * every serverless instance (#118); a body is withheld from anonymous reads
- * of gated posts by its field-level access rule, and the caller only asks for
- * public posts anyway.
+ * every serverless instance (#118).
+ *
+ * **`access` is selected with `content` on purpose.** The body's field-level
+ * read rule looks at the row's `access.visibility` and treats a missing one as
+ * public, so a `content`-only select would hand a gated body to an anonymous
+ * read. With both selected, the rule sees the real visibility, and this
+ * reader checks it again: a post made gated between the list read and this
+ * one returns `null` here, whatever the list said.
+ *
+ * `depth: 0` keeps the Lexical JSON as stored, as the bpOS lead asked: no
+ * populated media records or linked documents inside the body.
  */
+export async function readPublicPostContent(
+  payload: Payload,
+  id: number,
+): Promise<Post['content'] | null> {
+  const { docs } = await payload.find({
+    collection: 'posts',
+    depth: 0,
+    limit: 1,
+    overrideAccess: false,
+    pagination: false,
+    select: { content: true, access: true },
+    where: { id: { equals: id }, _status: { equals: 'published' } },
+  })
+  const doc = docs[0]
+  return doc?.access?.visibility === 'public' ? (doc.content ?? null) : null
+}
+
+/** {@link readPublicPostContent}, cached per post under `posts` and `pages`. */
 async function getPublicPostContent(
   id: number,
 ): Promise<Post['content'] | null> {
@@ -78,16 +100,7 @@ async function getPublicPostContent(
   cacheTag(CMS_TAGS.articles, CMS_TAGS.pages)
   cacheLife('cmsContent')
   const payload = await getPayload({ config: configPromise })
-  const { docs } = await payload.find({
-    collection: 'posts',
-    depth: 1,
-    limit: 1,
-    overrideAccess: false,
-    pagination: false,
-    select: { content: true },
-    where: { id: { equals: id }, _status: { equals: 'published' } },
-  })
-  return docs[0]?.content ?? null
+  return readPublicPostContent(payload, id)
 }
 
 /**
@@ -96,8 +109,10 @@ async function getPublicPostContent(
  *
  * @remarks Every read is anonymous (`overrideAccess: false`), so drafts and
  * gated bodies are excluded by the same access rules as the site's REST API.
- * `isFuturePublicationDate` reads the clock, so it runs inside this cache
- * scope, as `isArticleScheduledFuture` does for the article list.
+ * Case studies are read a second time at `depth: 0`, so their Lexical JSON is
+ * the stored shape rather than one with populated media inside it. The
+ * scheduled-date filter is not here: it reads the clock, and inside this cache
+ * a post would appear up to one cache lifetime late ({@link getBposSnapshot}).
  */
 async function getSnapshotWithoutBodies(): Promise<
   Omit<BposSnapshotV1, 'generatedAt' | 'posts'> & {
@@ -109,47 +124,61 @@ async function getSnapshotWithoutBodies(): Promise<
   cacheLife('cmsContent')
   const payload = await getPayload({ config: configPromise })
   const ctx: ProjectionContext = { siteUrl: getSiteUrl() }
-  const [identity, projects, workHistory, techStack, uses, posts, certs] =
-    await Promise.all([
-      payload.findGlobal({ slug: 'identity', depth: 1, overrideAccess: false }),
-      readAll(payload, 'projects', 'sortOrder'),
-      readAll(payload, 'work-history', 'sortOrder'),
-      readAll(payload, 'tech-stack', 'sortOrder'),
-      readAll(payload, 'uses', 'sortOrder'),
-      payload.find({
-        collection: 'posts',
-        depth: 1,
-        limit: 0,
-        overrideAccess: false,
-        pagination: false,
-        select: POST_LIST_SELECT,
-        sort: '-publishedAt',
-        where: { _status: { equals: 'published' } },
-      }),
-      readAll(payload, 'certifications', 'sortOrder'),
-    ])
+  const [
+    identity,
+    projects,
+    caseStudies,
+    workHistory,
+    techStack,
+    uses,
+    posts,
+    certs,
+  ] = await Promise.all([
+    payload.findGlobal({ slug: 'identity', depth: 1, overrideAccess: false }),
+    readAll(payload, 'projects', 'sortOrder'),
+    payload.find({
+      collection: 'projects',
+      depth: 0,
+      limit: 0,
+      overrideAccess: false,
+      pagination: false,
+      select: { caseStudy: true },
+    }),
+    readAll(payload, 'work-history', 'sortOrder'),
+    readAll(payload, 'tech-stack', 'sortOrder'),
+    readAll(payload, 'uses', 'sortOrder'),
+    payload.find({
+      collection: 'posts',
+      depth: 1,
+      limit: 0,
+      overrideAccess: false,
+      pagination: false,
+      select: POST_LIST_SELECT,
+      sort: '-publishedAt',
+      where: { _status: { equals: 'published' } },
+    }),
+    readAll(payload, 'certifications', 'sortOrder'),
+  ])
+  const storedCaseStudy = new Map(
+    caseStudies.docs.map((doc) => [doc.id, doc.caseStudy]),
+  )
   return {
     version: 1,
     identity: projectIdentity(
       identity,
-      {
-        name: SITE_OWNER_NAME,
-        jobTitle: SITE_OWNER_JOB_TITLE,
-        imageUrl: PERSON_IMAGE_URL,
-        sameAs: SITE_OWNER_SOCIAL_LINKS,
-        summary: SITE_DESCRIPTION,
-      },
+      { name: SITE_OWNER_NAME, summary: SITE_DESCRIPTION },
       ctx,
     ),
-    projects: projects.docs.map((doc) => projectProject(doc, ctx)),
+    projects: projects.docs.map((doc) =>
+      projectProject(
+        { ...doc, caseStudy: storedCaseStudy.get(doc.id) ?? null },
+        ctx,
+      ),
+    ),
     workHistory: workHistory.docs.map((doc) => projectWorkHistory(doc, ctx)),
     techStack: techStack.docs.map((doc) => projectTech(doc, ctx)),
     uses: uses.docs.map(projectUse),
     posts: (posts.docs as Post[])
-      .filter(
-        (post) =>
-          !isFuturePublicationDate(post.publishedAt || post.createdAt || ''),
-      )
       // A post with no public path (no slug) has no URL for bpOS to link to.
       .flatMap((post) => {
         const path = publicPathFor('posts', post)
@@ -188,12 +217,19 @@ const readAll = <
 export async function getBposSnapshot(): Promise<BposSnapshotV1> {
   const { posts, ...rest } = await getSnapshotWithoutBodies()
   const ctx: ProjectionContext = { siteUrl: getSiteUrl() }
+  // Outside the cache, so a scheduled post appears on the first request after
+  // its time, not up to one cache lifetime later. The route has called
+  // `connection()`, so reading the clock here is allowed.
+  const live = posts.filter(
+    ({ post }) =>
+      !isFuturePublicationDate(post.publishedAt || post.createdAt || ''),
+  )
   const projected = await Promise.all(
-    posts.map(async ({ post, path }): Promise<BposPost | null> => {
+    live.map(async ({ post, path }): Promise<BposPost | null> => {
       const content =
-        post.access?.visibility === 'gated'
-          ? null
-          : await getPublicPostContent(post.id)
+        post.access?.visibility === 'public'
+          ? await getPublicPostContent(post.id)
+          : null
       return projectPost(post, path, content, ctx)
     }),
   )

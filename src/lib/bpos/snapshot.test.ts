@@ -18,6 +18,26 @@ const body = {
   root: { type: 'root', children: [{ type: 'text', text: 'Hi' }] },
 }
 
+// The depth-0 read keeps an upload's id; the depth-1 list read populates it.
+const storedCaseStudy = {
+  root: {
+    type: 'root',
+    children: [
+      { type: 'text', text: 'Story' },
+      { type: 'upload', value: 9 },
+    ],
+  },
+}
+const populatedCaseStudy = {
+  root: {
+    type: 'root',
+    children: [
+      { type: 'text', text: 'Story' },
+      { type: 'upload', value: { id: 9, filename: 'internal.png' } },
+    ],
+  },
+}
+
 const post = (id: number, overrides: Record<string, unknown> = {}) => ({
   id,
   slug: `post-${id}`,
@@ -32,7 +52,13 @@ beforeEach(() => {
   findGlobal.mockResolvedValue({ name: 'Brandon Perfetti' })
   find.mockImplementation(async ({ collection, select }) => {
     if (collection === 'posts' && select?.content) {
-      return { docs: [{ content: body }] }
+      return { docs: [{ content: body, access: { visibility: 'public' } }] }
+    }
+    if (collection === 'projects' && select?.caseStudy) {
+      return { docs: [{ id: 21, caseStudy: storedCaseStudy }] }
+    }
+    if (collection === 'projects') {
+      return { docs: [{ id: 21, title: 'P', caseStudy: populatedCaseStudy }] }
     }
     if (collection === 'posts') {
       return {
@@ -55,7 +81,7 @@ beforeEach(() => {
             issuedDate: '2025-01-10T00:00:00.000Z',
             expiryDate: 0,
           },
-          { id: 8, slug: ['bad'], name: 'X', issuer: 'X', issuedDate: '' },
+          { id: 8, slug: '["bad"]', name: 'X', issuer: 'X', issuedDate: '' },
         ],
       }
     }
@@ -123,6 +149,35 @@ describe('getBposSnapshot (#568)', () => {
     )
     // Only the public post's body is read; the gated one is never asked for.
     expect(bodyReads.map(([args]) => args.where.id)).toEqual([{ equals: 1 }])
+  })
+
+  it('reads rich text at depth 0, so it reaches bpOS as stored', async () => {
+    const { projects } = await getBposSnapshot()
+    expect(projects[0]?.caseStudy).toEqual(storedCaseStudy)
+    const richTextReads = find.mock.calls
+      .map(([args]) => args)
+      .filter((r) => r.select?.content || r.select?.caseStudy)
+    expect(richTextReads.length).toBeGreaterThan(0)
+    for (const args of richTextReads) expect(args.depth).toBe(0)
+  })
+
+  it('reads a body with its visibility, and drops it if the post turned gated', async () => {
+    find.mockImplementation(async ({ collection, select }) => {
+      if (collection === 'posts' && select?.content) {
+        // The list said public; by the body read, the post is gated.
+        return { docs: [{ content: body, access: { visibility: 'gated' } }] }
+      }
+      if (collection === 'posts') return { docs: [post(1)] }
+      return { docs: [] }
+    })
+    const { posts } = await getBposSnapshot()
+    expect(posts[0]?.content).toBeNull()
+    const bodyRead = find.mock.calls
+      .map(([args]) => args)
+      .find((r) => r.select?.content)
+    // Without `access` in the select, the field rule reads a missing
+    // visibility as public and would return a gated body.
+    expect(bodyRead.select).toEqual({ content: true, access: true })
   })
 
   it('applies the certification contract at read time', async () => {

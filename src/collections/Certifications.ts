@@ -136,9 +136,9 @@ export const validateExpiryDate: DateFieldValidation = (value, options) => {
  *   `required`, because the shared formatter derives an empty slug from a name
  *   with no Latin letters or digits, and bpOS's ingest refuses a document with
  *   an empty slug; such a name needs a slug typed by hand.
- * - No page on this site renders the collection yet, so it carries no
- *   revalidation hook and no Corvus embedding; whichever change adds a reader
- *   adds those (#568, #569).
+ * - No page on this site renders the collection, so its purge hooks name a
+ *   tag and no paths: the `certifications` tag the bpOS snapshot caches under
+ *   (#568). It has no Corvus embedding; #569's deploy hook is separate.
  */
 export const Certifications: CollectionConfig = {
   slug: 'certifications',

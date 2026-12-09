@@ -116,13 +116,7 @@ describe('the v1 contract: keys and types (#568)', () => {
         resume: media,
         sameAs: [{ url: 'https://github.com/brandonperfetti' }],
       } as never,
-      {
-        name: 'Fallback',
-        jobTitle: 'Fallback',
-        imageUrl: 'https://example.com/me.png',
-        sameAs: [],
-        summary: 'Summary.',
-      },
+      { name: 'Fallback', summary: 'Summary.' },
       ctx,
     )
     expect(shape(identity)).toEqual({
@@ -302,9 +296,10 @@ describe('relations', () => {
 describe('caseStudy at read time (#567 decision)', () => {
   it.each([
     ['a tab-only body', lexical('\t')],
-    ['a zero-width space', lexical('​')],
-    ['zero-width joiners and a BOM', lexical('‍﻿⁠')],
-    ['whitespace and a soft hyphen', lexical('  \n­')],
+    ['a zero-width space', lexical('\u200B')],
+    ['zero-width joiners and a BOM', lexical('\u200D\uFEFF\u2060')],
+    ['whitespace and a soft hyphen', lexical('  \n\u00AD')],
+    ['direction marks only', lexical('\u200E\u200F\u202E\u2066')],
     ['an empty paragraph', lexical('')],
   ])('projects %s as null', (_label, caseStudy) => {
     expect(
@@ -319,12 +314,12 @@ describe('caseStudy at read time (#567 decision)', () => {
     ).toBe(caseStudy)
   })
 
-  it('keeps an image-only body: an upload is visible without text', () => {
+  it('nulls an image-only body: the rule is about visible text', () => {
     expect(
       hasVisibleContent({
-        root: { children: [{ type: 'upload', value: media }] },
+        root: { children: [{ type: 'upload', value: null }] },
       }),
-    ).toBe(true)
+    ).toBe(false)
   })
 })
 
@@ -334,11 +329,19 @@ describe('certifications at read time (#566 decision)', () => {
     ['the number 0', 0],
     ['an empty string', ''],
     ['an earlier UTC day than issuedDate', '2025-01-09T23:59:59.000Z'],
+    ['an impossible calendar day', '2027-02-29T00:00:00.000Z'],
+    ['a bare number string', '1735689600000'],
   ])('projects an expiryDate that is %s as null', (_label, expiryDate) => {
     expect(
       projectCertification({ ...fullCert, expiryDate } as never, ctx)
         ?.expiryDate,
     ).toBeNull()
+  })
+
+  it('keeps a real leap day', () => {
+    expect(projectExpiry('2028-02-29T00:00:00.000Z', fullCert.issuedDate)).toBe(
+      '2028-02-29T00:00:00.000Z',
+    )
   })
 
   it('keeps an expiry on the same UTC day as the issue date', () => {
@@ -353,6 +356,7 @@ describe('certifications at read time (#566 decision)', () => {
     ['an array', ['https://aws.example/verify']],
     ['javascript', 'javascript:alert(1)'],
     ['a relative path', '/verify'],
+    ['a third slash before the host', 'https:///issuer.example/cert'],
   ])('projects a credentialUrl with %s as null', (_label, credentialUrl) => {
     expect(projectCredentialUrl(credentialUrl)).toBeNull()
     expect(
@@ -365,6 +369,8 @@ describe('certifications at read time (#566 decision)', () => {
     ['empty', ''],
     ['an array', ['aws-saa']],
     ['missing', undefined],
+    ['stored JSON text from an array write', '["aws-saa"]'],
+    ['a value the formatter would change', 'AWS SAA'],
   ])('leaves out a certification whose slug is %s', (_label, slug) => {
     expect(projectCertification({ ...fullCert, slug } as never, ctx)).toBeNull()
   })
@@ -389,33 +395,27 @@ describe('posts', () => {
     expect(projectPost(fullPost, null, null, ctx)).toBeNull()
   })
 
-  it('uses a placed post’s own path for its canonical URL', () => {
+  it('uses a placed post\u2019s own path for its canonical URL', () => {
     expect(projectPost(fullPost, '/work/hello', null, ctx)?.url).toBe(
       'https://brandonperfetti.com/work/hello',
     )
   })
 })
 
-describe('identity fallbacks', () => {
-  it('uses the site’s constants when the global was never saved', () => {
+describe('identity', () => {
+  it('falls back only for the required name; cleared optionals are null', () => {
     const identity = projectIdentity(
       null,
-      {
-        name: 'Brandon Perfetti',
-        jobTitle: 'Senior Frontend Software Engineer',
-        imageUrl: 'https://example.com/me.png',
-        sameAs: ['https://github.com/brandonperfetti'],
-        summary: 'Summary.',
-      },
+      { name: 'Brandon Perfetti', summary: 'Summary.' },
       ctx,
     )
     expect(identity).toEqual({
       name: 'Brandon Perfetti',
-      jobTitle: 'Senior Frontend Software Engineer',
+      jobTitle: null,
       email: null,
-      image: { url: 'https://example.com/me.png', alt: 'Brandon Perfetti' },
+      image: null,
       resume: null,
-      sameAs: [{ url: 'https://github.com/brandonperfetti' }],
+      sameAs: [],
       summary: 'Summary.',
     })
   })
