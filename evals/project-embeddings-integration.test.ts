@@ -140,34 +140,46 @@ describe.skipIf(!connectionString)(
     })
 
     it('deletes the rows inside the unpublish’s own transaction', async () => {
-      const { commitTransaction, createLocalReq, initTransaction } =
-        await import('payload')
+      const {
+        commitTransaction,
+        createLocalReq,
+        initTransaction,
+        killTransaction,
+      } = await import('payload')
       const { sql } = await import('@payloadcms/db-postgres')
+      const id = await publishedProject('intx', 'intxtext')
       const req = await createLocalReq({}, payload)
       await initTransaction(req)
-      const key = await req.transactionID
-      if (key == null) throw new Error('no transaction was started')
+      let open = true
+      try {
+        const key = await req.transactionID
+        if (key == null) throw new Error('no transaction was started')
 
-      await payload.update({
-        collection: 'projects',
-        id: projectId,
-        overrideAccess: true,
-        req,
-        data: { _status: 'draft' },
-      })
+        await payload.update({
+          collection: 'projects',
+          id,
+          overrideAccess: true,
+          req,
+          data: { _status: 'draft' },
+        })
 
-      // Before the commit, the transaction has already removed the rows while
-      // other connections still see them: the delete belongs to the content
-      // write, not to a refresh after it.
-      const inside = await payload.db.sessions[key].db.execute(
-        sql`SELECT 1 FROM corvus_embeddings
-          WHERE collection = 'projects' AND doc_id = ${projectId}`,
-      )
-      expect(inside.rows).toEqual([])
-      expect((await rows(projectId)).length).toBeGreaterThan(0)
+        // Before the commit, the transaction has already removed the rows
+        // while other connections still see them: the delete belongs to the
+        // content write, not to a refresh after it.
+        const inside = await payload.db.sessions[key].db.execute(
+          sql`SELECT 1 FROM corvus_embeddings
+            WHERE collection = 'projects' AND doc_id = ${id}`,
+        )
+        expect(inside.rows).toEqual([])
+        expect((await rows(id)).length).toBeGreaterThan(0)
 
-      await commitTransaction(req)
-      expect(await rows(projectId)).toEqual([])
+        await commitTransaction(req)
+        open = false
+        expect(await rows(id)).toEqual([])
+      } finally {
+        // A failed assertion must not leave the row locked for teardown.
+        if (open) await killTransaction(req)
+      }
     })
 
     it('restores the rows when a project is published again', async () => {

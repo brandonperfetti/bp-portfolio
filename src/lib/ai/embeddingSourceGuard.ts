@@ -14,10 +14,16 @@ import type { CorvusEmbeddingsDb } from '@/lib/ai/embeddingsStore'
  * Unpublishing either wins before the check or follows a completed embedding
  * statement and removes its rows through the normal hook.
  *
- * @remarks Every drafted collection uses it, Projects included (#581): the
- * snapshot is the published collection row, and `_status` with `updated_at`
- * is what an unpublish moves. Projects have no `published_at` column, so the
- * publication-date clause applies to Pages and Posts only.
+ * @remarks Pages and Posts use it after a commit; the backfill uses it for
+ * every drafted collection, Projects included (#581), because its documents
+ * come from one read with no row revision to compare. The snapshot is the
+ * published collection row, and `_status` with `updated_at` is what an
+ * unpublish moves. A missing status is compared as one, so a withdrawn row
+ * with no status still reaches the store's delete. Projects have no
+ * `published_at` column, so the publication-date clause applies to Pages and
+ * Posts only. The hooks guard a project by `xmin` instead
+ * (`guardFlatEmbeddingSource`), which also separates two writes that share
+ * a millisecond.
  */
 export function guardEmbeddingSource(
   db: PostgresAdapter['drizzle'],
@@ -28,7 +34,7 @@ export function guardEmbeddingSource(
   if (
     !Number.isSafeInteger(id) ||
     typeof updatedAt !== 'string' ||
-    (status !== 'published' && status !== 'draft')
+    (status !== 'published' && status !== 'draft' && status != null)
   ) {
     throw new Error(
       `Cannot verify the embedding snapshot for ${collection}#${id}`,
@@ -54,7 +60,7 @@ export function guardEmbeddingSource(
         const result = await tx.execute(sql`
           SELECT "id" FROM ${sql.identifier(collection)}
           WHERE "id" = ${id}
-            AND "_status"::text = ${status}
+            AND "_status"::text IS NOT DISTINCT FROM ${status ?? null}
             AND "updated_at" = ${updatedAt}::timestamptz
             ${publishedAtCheck}
             ${visibilityCheck}
@@ -73,6 +79,7 @@ export function guardEmbeddingSource(
 type Drizzle = PostgresAdapter['drizzle']
 
 const flatSourceTables = {
+  projects: 'projects',
   uses: 'uses',
   'tech-stack': 'tech_stack',
   'work-history': 'work_history',

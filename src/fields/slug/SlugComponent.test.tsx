@@ -166,6 +166,36 @@ describe('slugFieldDescription for a collection no route resolves (#566)', () =>
   )
 })
 
+describe('slugFieldDescription for a frozen, unrouted collection (#581)', () => {
+  it('says a published, locked project slug is held, not derived', () => {
+    const description = slugFieldDescription(true, true, false, true)
+    expect(description).toMatch(/Locked since publish/)
+    expect(description).not.toMatch(/Generated from the title/)
+    expect(description).toMatch(/nothing redirects/)
+  })
+
+  it('says a draft project derives its slug until first publish', () => {
+    expect(slugFieldDescription(false, true, false, true)).toMatch(
+      /until first publish, then locked/,
+    )
+  })
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    'promises no URL and no redirect (published %s, locked %s)',
+    (published, locked) => {
+      const description = slugFieldDescription(published, locked, false, true)
+      expect(description).toMatch(/not yet a URL|nothing redirects/)
+      expect(description).toMatch(/nothing redirects/)
+      expect(description).not.toMatch(/published URL|automatic redirect/)
+    },
+  )
+})
+
 describe('SlugComponent required and error state (#566)', () => {
   beforeEach(() => {
     mocks.showError.value = false

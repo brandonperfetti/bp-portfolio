@@ -32,6 +32,20 @@ describe('guardEmbeddingSource', () => {
     expect(execute).toHaveBeenNthCalledWith(2, statement)
   })
 
+  it('accepts a row with no status, so the store can delete its rows (#581)', async () => {
+    const { db, execute } = database([{ id: 12 }])
+    execute.mockResolvedValueOnce({ rows: [] })
+    const { _status: _ignored, ...withoutStatus } = snapshot
+    void _ignored
+
+    await expect(
+      guardEmbeddingSource(db, 'projects', withoutStatus).execute(
+        sql`select 1`,
+      ),
+    ).resolves.toEqual({ rows: [] })
+    expect(execute).toHaveBeenCalledTimes(2)
+  })
+
   it('leaves embeddings untouched when the source snapshot no longer matches', async () => {
     const { db, execute } = database([])
     await expect(

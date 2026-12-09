@@ -26,6 +26,12 @@ describe('refuseDraftWithoutTransaction', () => {
     ).rejects.toThrow('needs a transaction')
   })
 
+  it('refuses an explicit null status, which withdraws the row as surely', async () => {
+    await expect(run({ _status: null }, 'update')).rejects.toThrow(
+      'needs a transaction',
+    )
+  })
+
   it('lets the same write through inside a transaction', async () => {
     const data = { _status: 'draft' }
     await expect(run(data, 'update', 3)).resolves.toBe(data)
