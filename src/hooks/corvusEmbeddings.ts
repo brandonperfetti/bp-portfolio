@@ -615,9 +615,10 @@ export const refreshCorvusEmbeddings = (
    * project's Corvus rows must follow its stored publish state whatever the
    * caller suppresses. Inside a transaction the stored row decides, as on the
    * ordinary path (`protectChangedDocument`, which also keeps a draft saved
-   * over a live project). With none, Projects already refuse any status but
-   * `published` (`refuseDraftWithoutTransaction`), so a non-published `doc`
-   * here is a new draft, and deleting its rows is a no-op made safe.
+   * over a live project). With none there is nothing to withdraw: Projects
+   * refuse any status but `published` without a transaction
+   * (`refuseDraftWithoutTransaction`), and the hook's `doc` cannot say
+   * otherwise, since a `select` projection may have dropped its `_status`.
    *
    * @param args - The hook's arguments.
    */
@@ -629,11 +630,7 @@ export const refreshCorvusEmbeddings = (
     if (!Number.isFinite(id)) return
     if (await corvusTransaction(req)) {
       await protectChangedDocument(req, 'projects', id, true)
-      return
     }
-    if (isPublished(doc as HookDoc)) return
-    const db = drizzleOf(req.payload)
-    if (db) await deleteDocumentEmbeddings(db, 'projects', id)
   }
 
   return async (args) => {

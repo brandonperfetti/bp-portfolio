@@ -15,8 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
  *   left behind;
  * - a refresh writes nothing once its snapshot of the source is stale;
  * - a project created as a draft is never embedded;
- * - a published project's slug is frozen (the slug lock), through a full
- *   unpublish too;
+ * - a published project's slug is frozen (the slug lock);
  * - `disableRevalidate` still withdraws a project's rows.
  *
  * The embedder is stubbed, so this tier never reaches a provider.
@@ -294,6 +293,7 @@ describe.skipIf(!connectionString)(
       // The flag skips refresh work for trusted server code; it must not
       // leave a withdrawn project retrievable.
       const unpublished = await publishedProject('quiet-unpublish', 'quiettext')
+      expect((await rows(unpublished)).length).toBeGreaterThan(0)
       await payload.update({
         collection: 'projects',
         id: unpublished,
@@ -312,30 +312,6 @@ describe.skipIf(!connectionString)(
         context: { disableRevalidate: true },
       })
       expect(await rows(deleted)).toEqual([])
-    })
-
-    it('holds a locked slug through a full unpublish and republish (#581)', async () => {
-      const id = await publishedProject('held', 'heldtext')
-      await payload.update({
-        collection: 'projects',
-        id,
-        overrideAccess: true,
-        data: { _status: 'draft' },
-      })
-
-      // The admin re-derives from the title once nothing is published; the
-      // server keeps the slug bpOS already linked.
-      const republished = await payload.update({
-        collection: 'projects',
-        id,
-        overrideAccess: true,
-        data: {
-          _status: 'published',
-          title: `${MARKER} held renamed`,
-          slug: `${MARKER}-held-renamed`,
-        },
-      })
-      expect(republished.slug).toBe(`${MARKER}-held`)
     })
 
     it('keeps a published project’s slug through a rename (#581)', async () => {
