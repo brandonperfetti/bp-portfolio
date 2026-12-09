@@ -1,5 +1,5 @@
 import { cacheLife, cacheTag } from 'next/cache'
-import { getPayload, type Payload } from 'payload'
+import { getPayload, type Payload, type Where } from 'payload'
 
 import configPromise from '@payload-config'
 import { publicPathFor } from '@/fields/slug/slugPaths'
@@ -136,7 +136,7 @@ export async function getSnapshotWithoutBodies(): Promise<
     certs,
   ] = await Promise.all([
     payload.findGlobal({ slug: 'identity', depth: 1, overrideAccess: false }),
-    readAll(payload, 'projects', 'sortOrder'),
+    readAll(payload, 'projects', 'sortOrder', PUBLISHED),
     payload.find({
       collection: 'projects',
       depth: 0,
@@ -144,6 +144,7 @@ export async function getSnapshotWithoutBodies(): Promise<
       overrideAccess: false,
       pagination: false,
       select: { caseStudy: true },
+      where: PUBLISHED,
     }),
     readAll(payload, 'work-history', 'sortOrder'),
     readAll(payload, 'tech-stack', 'sortOrder'),
@@ -192,6 +193,12 @@ export async function getSnapshotWithoutBodies(): Promise<
   }
 }
 
+/**
+ * Published documents only, said again at the read of a drafted collection.
+ * The access rule already limits an anonymous read to them.
+ */
+const PUBLISHED: Where = { _status: { equals: 'published' } }
+
 /** An anonymous, unpaged read of a whole collection in display order. */
 const readAll = <
   T extends
@@ -200,6 +207,7 @@ const readAll = <
   payload: Payload,
   collection: T,
   sort: string,
+  where?: Where,
 ) =>
   payload.find({
     collection,
@@ -208,6 +216,7 @@ const readAll = <
     overrideAccess: false,
     pagination: false,
     sort,
+    ...(where ? { where } : {}),
   })
 
 /** A published post's state right now, as the per-request read sees it. */

@@ -136,9 +136,14 @@ describe('getBposSnapshot (#568)', () => {
     expect(sortOf('uses')).toBe('sortOrder')
     expect(sortOf('certifications')).toBe('sortOrder')
     expect(sortOf('posts')).toBe('-publishedAt')
-    for (const args of reads.filter((r) => r.collection === 'posts')) {
+    // Posts and, since #581, projects have drafts: each of their reads says
+    // published, though access already limits an anonymous read to it.
+    for (const args of reads.filter(
+      (r) => r.collection === 'posts' || r.collection === 'projects',
+    )) {
       expect(args.where._status).toEqual({ equals: 'published' })
     }
+    expect(reads.filter((r) => r.collection === 'projects')).toHaveLength(2)
     expect(findGlobal).toHaveBeenCalledWith(
       expect.objectContaining({ slug: 'identity', overrideAccess: false }),
     )
