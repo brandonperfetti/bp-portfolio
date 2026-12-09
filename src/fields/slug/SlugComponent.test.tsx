@@ -166,6 +166,20 @@ describe('slugFieldDescription for a collection no route resolves (#566)', () =>
   )
 })
 
+describe('slugFieldDescription for a published, unfrozen, unrouted document (#581 review)', () => {
+  it('says the slug is kept, because the title no longer derives it', () => {
+    const description = slugFieldDescription(true, true, false, false)
+    expect(description).toMatch(/Kept since publish/)
+    expect(description).not.toMatch(/Generated from the title/)
+  })
+
+  it('still says a draft derives its slug from the title', () => {
+    expect(slugFieldDescription(false, true, false, false)).toMatch(
+      /Generated from the title/,
+    )
+  })
+})
+
 describe('slugFieldDescription for a frozen, unrouted collection (#581)', () => {
   it('says a published, locked project slug is held, not derived', () => {
     const description = slugFieldDescription(true, true, false, true)
