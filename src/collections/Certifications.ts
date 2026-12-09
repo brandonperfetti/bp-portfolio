@@ -8,6 +8,10 @@ import { validations } from 'payload'
 import { authenticated } from '@/access/authenticated'
 import { authenticatedOrPublished } from '@/access/authenticatedOrPublished'
 import { slugField } from '@/fields/slug'
+import {
+  revalidateCollectionTag,
+  revalidateCollectionTagDelete,
+} from '@/hooks/revalidateCollection'
 
 const dayOnly = {
   date: {
@@ -226,6 +230,13 @@ export const Certifications: CollectionConfig = {
       },
     }),
   ],
+  // The bpOS snapshot (#568) caches certifications under this tag, so a
+  // publish, unpublish or delete reaches its next response. No site page
+  // renders certifications yet, hence no paths.
+  hooks: {
+    afterChange: [revalidateCollectionTag('certifications')],
+    afterDelete: [revalidateCollectionTagDelete('certifications')],
+  },
   versions: {
     drafts: {
       validate: true,
