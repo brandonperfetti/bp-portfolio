@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect } from 'react'
+import React, { useCallback, useEffect, useId } from 'react'
 import { TextFieldClientProps } from 'payload'
 
 import {
@@ -115,15 +115,15 @@ export const slugFieldDescription = (
  *
  * @remarks Exists because `@payloadcms/ui`'s `TextInput` does NOT associate a
  * description with its input. Measured against the pinned
- * `@payloadcms/ui@3.86.0` dist: `dist/fields/Text/Input.js` renders the
+ * `@payloadcms/ui@3.94.2` dist: `dist/fields/Text/Input.js` renders the
  * `<input>` with `data-rtl`, `disabled`, `id`, `name`, `onChange`, `onKeyDown`,
  * `placeholder`, `ref`, `type` and `value`, then spreads
  * `...(htmlAttributes ?? {})` — and emits no `aria-describedby` anywhere. Its
  * `description` prop is forwarded only to `FieldDescription`, whose
  * `dist/fields/FieldDescription/index.js` renders a bare `<div>` with a class
  * and no `id`, so there is nothing to point at even when that prop is used.
- * (The only `aria-describedby` in the package's client bundle belongs to
- * `react-select`'s live region.) This component sidesteps `description`
+ * (`TextInput` itself never sets `aria-describedby`; it reaches the input
+ * only through `htmlAttributes`.) This component sidesteps `description`
  * entirely and renders its own `<p>`, so without this the four-state sentence
  * that `slugFieldDescription` computes — the whole point of #120 — is visible
  * to sighted editors and silent to a screen reader on the input.
@@ -242,10 +242,15 @@ export const SlugComponent: React.FC<SlugComponentProps> = ({
 
   const locked = Boolean(checkboxValue)
   const readOnly = readOnlyFromProps || locked
-  // Derived from the field path, not `useId`, so it matches the id scheme
-  // `TextInput` already uses for the input itself (`field-${path}` with dots
-  // flattened) and stays unique when two slug fields share a form.
-  const fieldId = `field-${(path || field.name).replace(/\./g, '__')}`
+  // The field path keeps the ids readable and unique within one form; `useId`
+  // keeps them unique across forms mounted at once. A Post and a Page opened
+  // in its Parent drawer both have a top-level `slug`, and with path-only ids
+  // the drawer's input pointed at the background form's description and
+  // error.
+  // Reduced to letters and digits so the id never depends on React's
+  // delimiter format and is safe unescaped in `querySelector('#…')`.
+  const instanceId = useId().replace(/[^A-Za-z0-9]/g, '')
+  const fieldId = `field-${(path || field.name).replace(/\./g, '__')}-${instanceId}`
   const descriptionId = `${fieldId}-description`
   const errorId = `${fieldId}-error`
   const publicPath = resolvedPublicPath(collectionSlug, storedPath, value)
