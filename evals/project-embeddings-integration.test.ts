@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -167,7 +168,8 @@ describe.skipIf(!connectionString)(
         // Before the commit, the transaction has already removed the rows
         // while other connections still see them: the delete belongs to the
         // content write, not to a refresh after it.
-        const inside = await payload.db.sessions[key].db.execute(
+        const adapter = payload.db as unknown as PostgresAdapter
+        const inside = await adapter.sessions[key].db.execute(
           sql`SELECT 1 FROM corvus_embeddings
             WHERE collection = 'projects' AND doc_id = ${id}`,
         )
