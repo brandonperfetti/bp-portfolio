@@ -7,6 +7,7 @@ import {
   useField,
   Button,
   TextInput,
+  FieldError,
   FieldLabel,
   useDocumentInfo,
   useFormFields,
@@ -105,9 +106,11 @@ export const slugFieldDescription = (
 }
 
 /**
- * The `htmlAttributes` bag that points the slug input at its description.
+ * The `htmlAttributes` bag that points the slug input at its description,
+ * and at its error while one shows.
  *
- * @param descriptionId - The `id` of the paragraph describing the field.
+ * @param ids - The description's and the error's element ids, and the field's
+ * required and error state.
  * @returns Props to spread onto `TextInput`'s underlying `<input>`.
  *
  * @remarks Exists because `@payloadcms/ui`'s `TextInput` does NOT associate a
@@ -131,18 +134,30 @@ export const slugFieldDescription = (
  * narrower than the implementation. Casting here confines that one mismatch
  * to a documented helper instead of scattering it at the call site.
  *
- * While Payload shows the field's error, the input is also marked
- * `aria-invalid`, so a screen reader announces the field as invalid. The error
- * text itself cannot be referenced: Payload's `FieldError` renders it in a
- * `Tooltip` with no `id` (`dist/fields/FieldError/index.js`), the same gap
- * every stock Payload text field has.
+ * The same bag carries the field's state, which `TextInput` does not put on
+ * the `<input>` either (`@payloadcms/ui@3.94.2`): its `required` prop draws
+ * only the label's asterisk, so a required slug gets `aria-required`; and
+ * while Payload shows the field's error, the input is marked `aria-invalid`
+ * and also described by the error text. Payload's `FieldError` renders that
+ * text with no `id` (`dist/fields/FieldError/index.js`), so the component
+ * wraps it in an element that has one (`errorId`).
  */
-const describedByDescription = (
-  descriptionId: string,
+const slugInputAttributes = ({
+  descriptionId,
+  errorId,
+  required = false,
   showError = false,
-): React.ComponentProps<typeof TextInput>['htmlAttributes'] =>
+}: {
+  descriptionId: string
+  errorId: string
+  required?: boolean
+  showError?: boolean
+}): React.ComponentProps<typeof TextInput>['htmlAttributes'] =>
   ({
-    'aria-describedby': descriptionId,
+    'aria-describedby': showError
+      ? `${descriptionId} ${errorId}`
+      : descriptionId,
+    ...(required ? { 'aria-required': true } : {}),
     ...(showError ? { 'aria-invalid': true } : {}),
   }) as React.ComponentProps<typeof TextInput>['htmlAttributes']
 
@@ -230,7 +245,9 @@ export const SlugComponent: React.FC<SlugComponentProps> = ({
   // Derived from the field path, not `useId`, so it matches the id scheme
   // `TextInput` already uses for the input itself (`field-${path}` with dots
   // flattened) and stays unique when two slug fields share a form.
-  const descriptionId = `field-${(path || field.name).replace(/\./g, '__')}-description`
+  const fieldId = `field-${(path || field.name).replace(/\./g, '__')}`
+  const descriptionId = `${fieldId}-description`
+  const errorId = `${fieldId}-error`
   const publicPath = resolvedPublicPath(collectionSlug, storedPath, value)
 
   return (
@@ -254,7 +271,18 @@ export const SlugComponent: React.FC<SlugComponentProps> = ({
         readOnly={Boolean(readOnly)}
         required={Boolean(field.required)}
         showError={showError}
-        htmlAttributes={describedByDescription(descriptionId, showError)}
+        // Payload's own error, inside an element `aria-describedby` can name.
+        Error={
+          <div id={errorId}>
+            <FieldError path={path || field.name} showError={showError} />
+          </div>
+        }
+        htmlAttributes={slugInputAttributes({
+          descriptionId,
+          errorId,
+          required: Boolean(field.required),
+          showError,
+        })}
       />
 
       <p className="slug-field-description" id={descriptionId}>
