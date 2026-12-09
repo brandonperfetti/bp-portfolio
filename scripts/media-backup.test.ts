@@ -1193,6 +1193,43 @@ describe('one store per database (#548)', () => {
     })
   })
 
+  it('keeps the origin of the copy it retains when the next run fails', async () => {
+    const { deps } = storeFakes({
+      [PRODUCTION]: new Map(),
+      [STAGING]: new Map([['a.png', png('A1')]]),
+    })
+    const references = [
+      ...named(PRODUCTION, 'a.png'),
+      ...named(STAGING, 'a.png'),
+    ]
+    const first = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references,
+      workDir,
+    })
+    const head = deps.headPublic
+    deps.headPublic = async (url) =>
+      new URL(url).origin === PRODUCTION
+        ? { ...(await head(url)), status: 503 }
+        : head(url)
+    const second = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: first,
+      references,
+      workDir,
+    })
+    expect(second.entries[0]).toMatchObject({
+      key: 'objects/a.png',
+      origin: STAGING,
+      status: 'error',
+    })
+  })
+
   it('fails closed when a store that names the file does not answer', async () => {
     const { deps } = storeFakes({
       [PRODUCTION]: new Map([['a.png', png('A1')]]),
@@ -1463,26 +1500,6 @@ describe('seed (#548)', () => {
       async blobSize(pathname) {
         return store.get(pathname)?.bytes.byteLength ?? null
       },
-      async headPublic(url) {
-        const object = store.get(
-          decodeURIComponent(new URL(url).pathname.slice(1)),
-        )
-        return object
-          ? {
-              contentType: object.contentType,
-              etag: '"t"',
-              lastModified: null,
-              size: object.bytes.byteLength,
-              status: 200,
-            }
-          : {
-              contentType: null,
-              etag: null,
-              lastModified: null,
-              size: null,
-              status: 404,
-            }
-      },
       async r2Download(key, dest) {
         r2Reads.push(key)
         const bytes = r2Objects[key]
@@ -1546,7 +1563,6 @@ describe('seed (#548)', () => {
         entryFor('a.pdf', 'A'),
         entryFor('b.pdf', 'B2', { key: 'versions/b.pdf/e2' }),
       ]),
-      origin: TARGET,
       references: [
         { pathname: 'a.pdf' },
         { pathname: 'a.pdf' },
@@ -1567,45 +1583,16 @@ describe('seed (#548)', () => {
     })
   })
 
-  it('seeds a file the CDN still answers 200 for after the store dropped it', async () => {
-    const { deps, puts } = seedFakes({ 'objects/a.pdf': Buffer.from('A') })
-    deps.headPublic = async () => ({
-      contentType: 'application/pdf',
-      etag: '"cached"',
-      lastModified: null,
-      size: 1,
-      status: 200,
-    })
-    const result = await seed({
-      deps,
-      dryRun: false,
-      manifest: manifestWith([entryFor('a.pdf', 'A')]),
-      origin: TARGET,
-      references: [{ pathname: 'a.pdf' }],
-      workDir,
-    })
-    expect(puts).toEqual(['a.pdf'])
-    expect(result.counts.seeded).toBe(1)
-  })
-
-  it('asks the Blob API before a dry run or a missing copy, when the CDN still answers 404', async () => {
+  it('counts a file the store holds as present, before a dry run or a missing copy', async () => {
     const { deps, puts, store } = seedFakes({})
     store.set('a.pdf', { bytes: Buffer.from('A'), contentType: null })
     store.set('b.pdf', { bytes: Buffer.from('B'), contentType: null })
-    deps.headPublic = async () => ({
-      contentType: null,
-      etag: null,
-      lastModified: null,
-      size: null,
-      status: 404,
-    })
     const manifest = manifestWith([entryFor('a.pdf', 'A')])
     for (const dryRun of [true, false]) {
       const result = await seed({
         deps,
         dryRun,
         manifest,
-        origin: TARGET,
         references: [{ pathname: 'a.pdf' }, { pathname: 'b.pdf' }],
         workDir,
       })
@@ -1625,7 +1612,6 @@ describe('seed (#548)', () => {
       deps,
       dryRun: false,
       manifest: manifestWith([entryFor('a.pdf', 'A'), entryFor('b.pdf', 'B')]),
-      origin: TARGET,
       references: [{ pathname: 'a.pdf' }, { pathname: 'b.pdf' }],
       workDir,
     })
@@ -1646,7 +1632,6 @@ describe('seed (#548)', () => {
       deps,
       dryRun: false,
       manifest: manifestWith([entryFor('a.pdf', 'A')]),
-      origin: TARGET,
       references: [{ pathname: 'a.pdf' }],
       workDir,
     })
@@ -1660,7 +1645,6 @@ describe('seed (#548)', () => {
       deps,
       dryRun: false,
       manifest: manifestWith([], [entryFor('a.pdf', 'A')]),
-      origin: TARGET,
       references: [{ pathname: 'a.pdf' }],
       workDir,
     })
@@ -1675,35 +1659,11 @@ describe('seed (#548)', () => {
       manifest: manifestWith([
         entryFor('lost.pdf', 'L', { key: null, status: 'missing' }),
       ]),
-      origin: TARGET,
       references: [{ pathname: 'lost.pdf' }, { pathname: 'new.pdf' }],
       workDir,
     })
     expect(puts).toEqual([])
     expect(result.counts['no-copy']).toBe(2)
-  })
-
-  it("confirms an upload through the store's API, not the CDN, which may still answer the 404 it saw first", async () => {
-    const { deps, puts } = seedFakes({ 'objects/a.pdf': Buffer.from('A') })
-    const head = deps.headPublic
-    let heads = 0
-    deps.headPublic = async (url) => {
-      heads += 1
-      // The CDN keeps answering the 404 cached by the pre-upload HEAD.
-      return heads > 1
-        ? { ...(await head(url)), size: null, status: 404 }
-        : head(url)
-    }
-    const result = await seed({
-      deps,
-      dryRun: false,
-      manifest: manifestWith([entryFor('a.pdf', 'A')]),
-      origin: TARGET,
-      references: [{ pathname: 'a.pdf' }],
-      workDir,
-    })
-    expect(puts).toEqual(['a.pdf'])
-    expect(result.results[0].status).toBe('seeded')
   })
 
   it('fails an upload the store does not then hold at the recorded size', async () => {
@@ -1713,34 +1673,10 @@ describe('seed (#548)', () => {
       deps,
       dryRun: false,
       manifest: manifestWith([entryFor('a.pdf', 'A')]),
-      origin: TARGET,
       references: [{ pathname: 'a.pdf' }],
       workDir,
     })
     expect(result.results[0].status).toBe('error')
-  })
-
-  it('counts its own earlier upload as present, though the CDN still answers 404 for it', async () => {
-    const { deps, puts, store } = seedFakes({
-      'objects/a.pdf': Buffer.from('A'),
-    })
-    store.set('a.pdf', { bytes: Buffer.from('A'), contentType: null })
-    const head = deps.headPublic
-    deps.headPublic = async (url) => ({
-      ...(await head(url)),
-      size: null,
-      status: 404,
-    })
-    const result = await seed({
-      deps,
-      dryRun: false,
-      manifest: manifestWith([entryFor('a.pdf', 'A')]),
-      origin: TARGET,
-      references: [{ pathname: 'a.pdf' }],
-      workDir,
-    })
-    expect(puts).toEqual([])
-    expect(result.results[0].status).toBe('present')
   })
 
   it('writes nothing on a dry run', async () => {
@@ -1751,7 +1687,6 @@ describe('seed (#548)', () => {
       deps,
       dryRun: true,
       manifest: manifestWith([entryFor('a.pdf', 'A')]),
-      origin: TARGET,
       references: [{ pathname: 'a.pdf' }],
       workDir,
     })

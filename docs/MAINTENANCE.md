@@ -142,8 +142,10 @@
   transaction the SQL asserts itself, since the Supabase pooler drops
   `PGOPTIONS`), copies the new and changed ones from their
   **public** Blob URLs, each database's from its own store (#548:
-  production first, so a file both name is always copied from production's
-  store, and the other store must also serve it or the check fails), into
+  production first, so a file both name is copied from production's store,
+  or from staging's when production answers 404; any other answer from
+  production fails that file without trying staging. Every store that names
+  a file must serve it, or the check fails), into
   the **private R2 bucket `bp-portfolio-media-backups`**, writes a dated
   manifest, then checks that
   every media file is in that manifest with its bytes in R2 (each database

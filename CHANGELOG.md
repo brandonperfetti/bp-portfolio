@@ -34,10 +34,11 @@ Release PR [#577](https://github.com/brandonperfetti/bp-portfolio/pull/577) ·
 - From its first scheduled run after this release, the media backup reads
   production's files from `bp-portfolio-media` and staging's from
   `bp-portfolio-media-staging`, one `--origin` after each `--refs`. A file
-  both databases name is copied once, from the first store that serves it
-  (production's). The check fails a file that is missing from, or unanswered
-  by, any store whose database names it, even when the other store serves it.
-  Logs still print counts and opaque ids only (#572).
+  both databases name is copied once, from production's store, or from
+  staging's when production answers 404. The check fails a file that is
+  missing from, or unanswered by, any store whose database names it, even
+  when the other store serves it. Logs still print counts and opaque ids only
+  (#572).
 - A new manual `seed` command copies a database's files from the R2 backup
   into a store, create-only. It checks size and sha256 against the manifest
   before uploading, and asks the Blob API rather than the CDN whether a file

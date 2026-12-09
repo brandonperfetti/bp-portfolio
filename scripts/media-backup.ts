@@ -7,9 +7,10 @@
  * @remarks **One store per database (#548).** Staging and production upload to
  * separate Blob stores, so each `--refs` file carries the `--origin` of its
  * database's store. A file both databases name is copied once, from the first
- * source that serves it (the workflow lists production first, so while
- * production's store serves a file it is always the source and staging's etag
- * never mints a new version), and
+ * store that does not answer 404 for it (the workflow lists production first,
+ * so while production's store serves a file it is always the source and
+ * staging's etag never mints a new version; any other failure there fails
+ * the file rather than switching stores), and
  * every other store that names it must answer 200 too: production deleting or
  * replacing its copy must not hide that staging still links it.
  *
@@ -724,6 +725,8 @@ async function keepLastGood(
     contentType: good.contentType,
     etag: good.etag,
     key: good.key,
+    // The store those bytes came from, not the one that just failed.
+    origin: good.origin,
     sha256: good.sha256,
     size: good.size,
     uploadedAt: good.uploadedAt,
@@ -1154,12 +1157,12 @@ export type SeedDeps = {
   ) => Promise<'created' | 'exists'>
   /**
    * The size the target store's API reports for a pathname, or `null` when it
-   * holds none. Confirms an upload: the public URL can keep answering, from
-   * the CDN, the 404 the pre-upload HEAD saw [measured 2026-12-08: 74 of 177
-   * fresh uploads answered 404 at once, all 200 minutes later].
+   * holds none. It alone decides whether the store holds a file, before and
+   * after an upload: the public URL can keep answering, from the CDN, a stale
+   * 404 or 200 [measured 2026-12-08: 74 of 177 fresh uploads answered 404 at
+   * once, all 200 minutes later].
    */
   blobSize: (pathname: string) => Promise<number | null>
-  headPublic: Deps['headPublic']
   r2Download: (
     key: string,
     dest: string,
@@ -1209,7 +1212,6 @@ export async function seed(options: {
   deps: SeedDeps
   dryRun: boolean
   manifest: Manifest | null
-  origin: string
   references: Reference[]
   workDir: string
 }): Promise<SeedResult> {
@@ -1226,20 +1228,16 @@ export async function seed(options: {
     async (pathname): Promise<SeedResult['results'][number]> => {
       const unsafe = unsafePathname(pathname)
       if (unsafe) return { detail: unsafe, pathname, status: 'error' }
-      const url = publicUrl(options.origin, pathname)
       const good = lastGood(known.get(pathname))
       const file = path.join(
         options.workDir,
         createHash('sha256').update(pathname).digest('hex'),
       )
       try {
-        const head = await options.deps.headPublic(url)
-        // The CDN can answer 200 for a blob just deleted, or 404 for one just
-        // uploaded; the Blob API decides whether the store holds it.
-        const held =
-          head.status === 200 || head.status === 404
-            ? await options.deps.blobSize(pathname)
-            : null
+        // The Blob API alone decides whether the store holds it: the CDN can
+        // answer 200 for a blob just deleted, 404 for one just uploaded, or
+        // an error while the store is fine.
+        const held = await options.deps.blobSize(pathname)
         if (held !== null) {
           return good && typeof good.size === 'number' && held !== good.size
             ? {
@@ -1248,13 +1246,6 @@ export async function seed(options: {
                 status: 'conflict',
               }
             : { pathname, status: 'present' }
-        }
-        if (head.status !== 404 && head.status !== 200) {
-          return {
-            detail: `target HEAD answered ${head.status}`,
-            pathname,
-            status: 'error',
-          }
         }
         if (!good?.key) return { pathname, status: 'no-copy' }
         if (options.dryRun) return { pathname, status: 'would-seed' }
@@ -1457,20 +1448,25 @@ async function main(argv: string[]): Promise<number> {
     if (!out) throw new PublicError('seed needs --out <dir>')
     await mkdir(out, { recursive: true })
     const prior = await latestManifest(deps)
-    const result = await seed({
-      deps: {
-        ...(await blobDeps(token)),
-        headPublic: deps.headPublic,
-        r2Download: deps.r2Download,
-      },
-      dryRun,
-      manifest: prior?.manifest ?? null,
-      origin: target,
-      references,
-      // Its own scratch directory per run, so two runs sharing --out never
-      // download into the file the other is about to upload.
-      workDir: await mkdtemp(path.join(out, 'seed-')),
-    })
+    // Its own scratch directory per run, so two runs sharing --out never
+    // download into the file the other is about to upload; removed after.
+    const workDir = await mkdtemp(path.join(out, 'seed-'))
+    let result: SeedResult
+    try {
+      result = await seed({
+        deps: {
+          ...(await blobDeps(token)),
+          r2Download: deps.r2Download,
+        },
+        dryRun,
+        manifest: prior?.manifest ?? null,
+        references,
+        workDir,
+      })
+    } finally {
+      // A cleanup failure never changes what the uploads did.
+      await rm(workDir, { force: true, recursive: true }).catch(() => undefined)
+    }
     for (const line of seedReport(result)) console.log(line)
     const { conflict, error, 'no-copy': noCopy } = result.counts
     return conflict + error + noCopy === 0 ? 0 : 1
