@@ -225,8 +225,9 @@ export interface CurrentPostState {
  * until a purge lands, and Next lands it after the CMS save has answered
  * (`waitUntil`). In that window a warm entry could still hold a post that has
  * just been gated, unpublished or re-dated into the future. This one small
- * read (ids, `access` and the two dates) decides on every request which posts
- * appear and which may carry a body. So gating and unpublishing take effect on
+ * read (ids, `access` and the two dates) decides on every request which of
+ * the cached posts appear and which may carry a body. It can only remove a
+ * cached post: a newly published one appears when the purge lands. So gating and unpublishing take effect on
  * the next response whatever the purge timing, as `docs/SECURITY.md` requires
  * of every surface that emits article text. A post re-dated into the future
  * also drops out at once. A post moved between two past dates keeps its
