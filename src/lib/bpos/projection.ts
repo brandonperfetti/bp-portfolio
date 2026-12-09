@@ -184,12 +184,16 @@ const names = (relations: unknown): { name: string }[] =>
     : []
 
 /**
- * Characters that render as nothing: Unicode white space and every format
- * character (`Cf`), which covers the zero-width, direction and joiner marks an
- * editor paste can carry (U+00AD, U+061C, U+180E, U+200B–U+200F,
- * U+202A–U+202E, U+2060–U+2064, U+2066–U+2069, U+FEFF and the rest).
+ * Characters that render as nothing: Unicode white space and the default
+ * ignorable code points. That covers the zero-width, direction, joiner and
+ * filler marks an editor paste can carry (U+00AD, U+061C, U+180E,
+ * U+200B–U+200F, U+202A–U+202E, U+2060–U+206F, U+FEFF and the rest).
+ *
+ * @remarks Not `\p{Cf}`: some format characters render visibly on their own,
+ * such as U+0600 ARABIC NUMBER SIGN, and a case study of one is not blank
+ * (Unicode core spec §9.2).
  */
-const INVISIBLE = /[\p{White_Space}\p{Cf}]/gu
+const INVISIBLE = /[\p{White_Space}\p{Default_Ignorable_Code_Point}]/gu
 
 /**
  * Whether a Lexical document holds any visible text.
@@ -238,10 +242,7 @@ const utcDay = (value: unknown): number | null => {
     return null
   }
   const time = Date.parse(value)
-  // A numeric `0` written through the API lands as the epoch itself (#566);
-  // no real certificate expires at 1970-01-01T00:00:00.000Z.
-  if (Number.isNaN(time) || time === 0) return null
-  return Math.floor(time / 86_400_000)
+  return Number.isNaN(time) ? null : Math.floor(time / 86_400_000)
 }
 
 /**
@@ -256,6 +257,11 @@ export const projectExpiry = (
   expiryDate: unknown,
   issuedDate: unknown,
 ): string | null => {
+  // A numeric `0` written through the API lands as the epoch itself (#566).
+  // It applies to the expiry only: an issue date may be any real day.
+  if (typeof expiryDate === 'string' && Date.parse(expiryDate) === 0) {
+    return null
+  }
   const expiry = utcDay(expiryDate)
   if (expiry === null) return null
   const issued = utcDay(issuedDate)

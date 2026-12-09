@@ -134,6 +134,28 @@ describe('getBposSnapshot (#568)', () => {
     )
   })
 
+  it('reads current visibility for every published post, unbounded', async () => {
+    await getBposSnapshot()
+    const visibilityRead = find.mock.calls
+      .map(([args]) => args)
+      .find(
+        (r) =>
+          r.collection === 'posts' &&
+          r.select &&
+          Object.keys(r.select).join() === 'access',
+      )
+    // A positive limit would silently drop posts past the cap.
+    expect(visibilityRead).toEqual({
+      collection: 'posts',
+      depth: 0,
+      limit: 0,
+      overrideAccess: false,
+      pagination: false,
+      select: { access: true },
+      where: { _status: { equals: 'published' } },
+    })
+  })
+
   it('never lists a post body in the list read', async () => {
     await getBposSnapshot()
     const list = find.mock.calls
