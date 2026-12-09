@@ -1200,7 +1200,7 @@ describe('one store per database (#548)', () => {
     })
     const head = deps.headPublic
     deps.headPublic = async (url) =>
-      url.startsWith(STAGING)
+      new URL(url).origin === STAGING
         ? { ...(await head(url)), status: 503 }
         : head(url)
     const manifest = await backup({
@@ -1229,7 +1229,7 @@ describe('one store per database (#548)', () => {
     })
     const head = deps.headPublic
     deps.headPublic = async (url) => {
-      if (url.startsWith(STAGING)) throw new Error('fetch failed')
+      if (new URL(url).origin === STAGING) throw new Error('fetch failed')
       return head(url)
     }
     const manifest = await backup({
