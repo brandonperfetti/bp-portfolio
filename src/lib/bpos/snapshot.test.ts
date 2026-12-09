@@ -42,6 +42,16 @@ const populatedCaseStudy = {
   },
 }
 
+/**
+ * The uncached per-request read: `access` and the two dates, nothing else.
+ * The cached list read selects `access` too, but with the display fields.
+ */
+const isStateRead = (select?: Record<string, unknown>) =>
+  Boolean(select) &&
+  Object.keys(select ?? {})
+    .sort()
+    .join() === 'access,createdAt,publishedAt'
+
 const post = (id: number, overrides: Record<string, unknown> = {}) => ({
   id,
   slug: `post-${id}`,
@@ -134,16 +144,11 @@ describe('getBposSnapshot (#568)', () => {
     )
   })
 
-  it('reads current visibility for every published post, unbounded', async () => {
+  it('reads current visibility and dates for every published post, unbounded', async () => {
     await getBposSnapshot()
     const visibilityRead = find.mock.calls
       .map(([args]) => args)
-      .find(
-        (r) =>
-          r.collection === 'posts' &&
-          r.select &&
-          Object.keys(r.select).join() === 'access',
-      )
+      .find((r) => r.collection === 'posts' && isStateRead(r.select))
     // A positive limit would silently drop posts past the cap.
     expect(visibilityRead).toEqual({
       collection: 'posts',
@@ -151,7 +156,7 @@ describe('getBposSnapshot (#568)', () => {
       limit: 0,
       overrideAccess: false,
       pagination: false,
-      select: { access: true },
+      select: { access: true, publishedAt: true, createdAt: true },
       where: { _status: { equals: 'published' } },
     })
   })
@@ -214,7 +219,7 @@ describe('getBposSnapshot (#568)', () => {
       if (select?.content) {
         return { docs: [{ content: body, access: { visibility: 'public' } }] }
       }
-      if (select && Object.keys(select).join() === 'access') {
+      if (isStateRead(select)) {
         return { docs: [{ id: 1, access: { visibility: 'gated' } }] }
       }
       return { docs: [post(1)] }
@@ -228,7 +233,7 @@ describe('getBposSnapshot (#568)', () => {
   it('leaves out a post unpublished since the list was cached', async () => {
     find.mockImplementation(async ({ collection, select }) => {
       if (collection !== 'posts') return { docs: [] }
-      if (select && Object.keys(select).join() === 'access') {
+      if (isStateRead(select)) {
         return { docs: [] }
       }
       return { docs: [post(1)] }
@@ -252,6 +257,75 @@ describe('getBposSnapshot (#568)', () => {
       expect((await getBposSnapshot()).posts).toEqual([])
       vi.setSystemTime(new Date('2026-12-06T00:00:00.000Z'))
       expect((await getBposSnapshot()).posts.map((p) => p.id)).toEqual([1])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('drops a post re-dated into the future, though the cached date says it is out', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-09T00:00:00.000Z'))
+      find.mockImplementation(async ({ collection, select }) => {
+        if (collection !== 'posts') return { docs: [] }
+        if (isStateRead(select)) {
+          // Moved from December 8 to December 10; the purge has not landed.
+          return {
+            docs: [
+              {
+                id: 1,
+                access: { visibility: 'public' },
+                publishedAt: '2026-12-10T00:00:00.000Z',
+              },
+            ],
+          }
+        }
+        if (select?.content) {
+          return { docs: [{ content: body, access: { visibility: 'public' } }] }
+        }
+        return { docs: [post(1, { publishedAt: '2026-12-08T00:00:00.000Z' })] }
+      })
+      const { posts } = await getBposSnapshot()
+      expect(posts).toEqual([])
+      expect(find.mock.calls.some(([args]) => args.select?.content)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('falls back to the current createdAt when a post has no publishedAt', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-09T00:00:00.000Z'))
+      find.mockImplementation(async ({ collection, select }) => {
+        if (collection !== 'posts') return { docs: [] }
+        if (isStateRead(select)) {
+          return {
+            docs: [
+              {
+                id: 1,
+                access: { visibility: 'gated' },
+                publishedAt: null,
+                createdAt: '2026-12-11T00:00:00.000Z',
+              },
+              {
+                id: 2,
+                access: { visibility: 'gated' },
+                publishedAt: null,
+                createdAt: '2026-12-01T00:00:00.000Z',
+              },
+            ],
+          }
+        }
+        return {
+          docs: [
+            post(1, { publishedAt: null, access: { visibility: 'gated' } }),
+            post(2, { publishedAt: null, access: { visibility: 'gated' } }),
+          ],
+        }
+      })
+      const { posts } = await getBposSnapshot()
+      expect(posts.map((p) => p.id)).toEqual([2])
     } finally {
       vi.useRealTimers()
     }
