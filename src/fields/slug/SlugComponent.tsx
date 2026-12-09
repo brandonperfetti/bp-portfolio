@@ -84,7 +84,10 @@ export const resolvedPublicPath = (
  * two sentences: its slug is an addressing key, so there is no URL to lock and
  * nothing redirects, and the routed sentences would promise both (#566).
  * Projects are unrouted but frozen at publish (#581), so a published,
- * locked project says the slug is held, not generated from the title.
+ * locked project says the slug is held, not generated from the title. Any
+ * published document keeps its slug when the title changes, because the
+ * component stops deriving it once `hasPublishedDoc` is true, so a published,
+ * locked Certification says so too.
  *
  * @param hasPublishedDoc - Whether a published version of this document exists.
  * @param locked - Current `slugLock` value.
@@ -110,6 +113,9 @@ export const slugFieldDescription = (
       : 'Set by hand. An addressing key, not yet a URL on this site: changing it changes how other systems name this entry, and nothing redirects.'
   }
   if (!routed) {
+    if (hasPublishedDoc && locked) {
+      return 'Kept since publish. Editing the title will not change it. An addressing key, not a URL on this site: unlock to change it, and nothing redirects.'
+    }
     return locked
       ? 'Generated from the title. An addressing key, not a URL on this site: changing it changes how other systems name this entry, and nothing redirects.'
       : 'Set by hand. An addressing key, not a URL on this site: changing it changes how other systems name this entry, and nothing redirects.'
