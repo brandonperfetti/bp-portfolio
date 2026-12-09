@@ -10,6 +10,7 @@ import {
   Projects,
   validateRepository,
 } from '@/collections/Projects'
+import { refuseDraftWithoutTransaction } from '@/hooks/refuseDraftWithoutTransaction'
 
 /**
  * Field and rule pins for the Projects case-study fields (#567).
@@ -74,12 +75,46 @@ describe('Projects case-study fields (#567)', () => {
   it('keeps link as its own field beside repository', () => {
     expect(findField('link')).toMatchObject({ type: 'text' })
   })
+})
 
-  it('keeps anonymous read access', () => {
-    const read = Projects.access?.read as unknown as (args: {
-      req: { user: null }
-    }) => unknown
-    expect(read({ req: { user: null } })).toBe(true)
+describe('Projects publish state (#581)', () => {
+  const read = Projects.access?.read as unknown as (args: {
+    req: { user: unknown }
+  }) => unknown
+
+  it('shows anonymous readers published projects only', () => {
+    expect(read({ req: { user: null } })).toEqual({
+      _status: { equals: 'published' },
+    })
+  })
+
+  it('shows CMS staff every project, drafts included', () => {
+    expect(read({ req: { user: { collection: 'users', id: 1 } } })).toBe(true)
+  })
+
+  it('keeps publish state in Payload drafts, which the read rule keys on', () => {
+    expect(Projects.versions).toMatchObject({ drafts: expect.anything() })
+  })
+
+  it('validates draft saves too, so no draft holds a value publish would refuse', () => {
+    expect(Projects.versions).toMatchObject({ drafts: { validate: true } })
+  })
+
+  it('carries a unique slug, so /projects/<slug> and bpOS resolve one project', () => {
+    expect(findField('slug')).toMatchObject({ type: 'text', unique: true })
+  })
+
+  it('saves deliberately, with no autosave', () => {
+    // Autosave would make `previousDoc` the latest draft, not the served row,
+    // which the unpublish detection in the Corvus and purge hooks reads.
+    const versions = Projects.versions as { drafts?: { autosave?: unknown } }
+    expect(versions.drafts?.autosave).toBeUndefined()
+  })
+
+  it('refuses a withdrawal with no transaction to carry its Corvus delete', () => {
+    expect(Projects.hooks?.beforeChange).toEqual(
+      expect.arrayContaining([refuseDraftWithoutTransaction]),
+    )
   })
 })
 

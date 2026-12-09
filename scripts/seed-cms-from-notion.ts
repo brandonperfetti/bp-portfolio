@@ -1130,6 +1130,8 @@ const run = async () => {
         linkLabel: p.linkLabel,
         featured: p.featured,
         sortOrder: p.sortOrder,
+        // Projects have drafts (#581); a new document is a draft by default.
+        _status: 'published',
         ...(logo ? { logo } : {}),
       },
       p.title,

@@ -197,9 +197,10 @@ stay where they are:
     account (#255), so one staff account cannot change another's email or
     password, or delete it.
   - **Reads** are `anyone` for public reference content (Authors,
-    Categories, Media, Projects, Tags, TechStack, Uses, WorkHistory, every
-    global); `authenticatedOrPublished` for the drafts-enabled Posts and
-    Pages, which gives an anonymous reader only `_status: 'published'`; and
+    Categories, Media, Tags, TechStack, Uses, WorkHistory, every
+    global); `authenticatedOrPublished` for the drafts-enabled Posts,
+    Pages and Projects (#581), which gives an anonymous reader only
+    `_status: 'published'`; and
     `authenticated` for Users, whose `unlock` is restricted to the user's
     own account.
   - **Plugin collections keep their plugins' defaults**: `redirects` and

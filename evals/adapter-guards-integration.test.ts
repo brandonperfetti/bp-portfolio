@@ -1158,7 +1158,8 @@ describe.skipIf(!connectionString)(
           'read navigation',
           `read pages ${published}`,
           `read posts ${published}`,
-          'read projects',
+          // #581: published projects only, like certifications.
+          `read projects ${published}`,
           'read redirects',
           'read search',
           'read site-settings',

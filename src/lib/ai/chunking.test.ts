@@ -878,8 +878,15 @@ describe('isEmbeddable', () => {
   })
 
   it('always embeds the draft-free flat collections', () => {
-    expect(isEmbeddable('projects', {})).toBe(true)
     expect(isEmbeddable('work-history', {})).toBe(true)
+    expect(isEmbeddable('uses', {})).toBe(true)
+    expect(isEmbeddable('tech-stack', {})).toBe(true)
+  })
+
+  it('embeds only published projects: an unpublished one is never retrievable (#581)', () => {
+    expect(isEmbeddable('projects', { _status: 'published' })).toBe(true)
+    expect(isEmbeddable('projects', { _status: 'draft' })).toBe(false)
+    expect(isEmbeddable('projects', {})).toBe(false)
   })
 
   it('embeds a future-dated published post — retrieval date-filters it in SQL', () => {

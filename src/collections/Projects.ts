@@ -1,8 +1,8 @@
 import type { CollectionConfig, FieldHook, TextFieldValidation } from 'payload'
 import { validations } from 'payload'
 
-import { anyone } from '@/access/anyone'
 import { authenticated } from '@/access/authenticated'
+import { authenticatedOrPublished } from '@/access/authenticatedOrPublished'
 import { slugField } from '@/fields/slug'
 import {
   revalidateCollectionTag,
@@ -12,6 +12,7 @@ import {
   deleteCorvusEmbeddings,
   refreshCorvusEmbeddings,
 } from '@/hooks/corvusEmbeddings'
+import { refuseDraftWithoutTransaction } from '@/hooks/refuseDraftWithoutTransaction'
 
 /**
  * A GitHub repository address: `https://github.com/<owner>/<repo>`, exactly.
@@ -138,13 +139,40 @@ export const validateRepository: TextFieldValidation = (value, options) => {
     : 'Use the repository address in the form https://github.com/owner/repo, with nothing after the name.'
 }
 
-/** Portfolio projects shown on /projects. */
+/**
+ * Portfolio projects shown on /projects, in Corvus and in the bpOS snapshot.
+ *
+ * @remarks
+ * - **Published means Payload's draft status** (#581), as on Posts, Pages and
+ *   Certifications: `authenticatedOrPublished` turns it into a `_status`
+ *   constraint, so an anonymous read never returns an unpublished project. A
+ *   case study can be drafted and reviewed before it goes public, and a
+ *   project can be taken down without being deleted. Drafts without autosave,
+ *   like Certifications: a project is saved deliberately, and autosave would
+ *   make `previousDoc` the latest draft rather than the served row.
+ *   `drafts.validate` is on, so a draft cannot hold a repository address
+ *   publish would refuse.
+ * - **Corvus follows publish state.** `refreshCorvusEmbeddings` embeds a
+ *   project when it is published and deletes its rows when it is unpublished,
+ *   the way it treats Posts and Pages.
+ * - The purge hooks run on every save, publish and unpublish included, and
+ *   purge the `projects` tag and `/projects`.
+ * - **The slug is unique** (#581): `/projects/<slug>` (#582) and bpOS's
+ *   canonical link resolve a project by it, so two projects may not share
+ *   one. The migration that added the constraint refuses to run over
+ *   duplicate slugs rather than rewrite one.
+ * - **The slug freezes at publish** (#581): `enforceSlugFreeze` keeps a
+ *   published project's slug unless the editor unlocks it, through
+ *   `SLUG_FROZEN_UNROUTED_COLLECTIONS` in `slugPaths.ts`. The rename redirect
+ *   (`createPathRedirect`) and preview paths wait for #582, which routes
+ *   `/projects/<slug>`.
+ */
 export const Projects: CollectionConfig = {
   slug: 'projects',
   access: {
     create: authenticated,
     delete: authenticated,
-    read: anyone,
+    read: authenticatedOrPublished,
     update: authenticated,
   },
   admin: {
@@ -242,9 +270,18 @@ export const Projects: CollectionConfig = {
         position: 'sidebar',
       },
     },
-    ...slugField(),
+    ...slugField('title', {
+      slugOverrides: {
+        unique: true,
+        admin: {
+          description:
+            'The project’s address: /projects/<slug> on this site, and bpOS’s link to it. Derived from the title until the project is published, then fixed unless you unlock it. One project per slug.',
+        },
+      },
+    }),
   ],
   hooks: {
+    beforeChange: [refuseDraftWithoutTransaction],
     afterChange: [
       revalidateCollectionTag('projects', ['/projects']),
       refreshCorvusEmbeddings('projects'),
@@ -253,6 +290,11 @@ export const Projects: CollectionConfig = {
       revalidateCollectionTagDelete('projects', ['/projects']),
       deleteCorvusEmbeddings('projects'),
     ],
+  },
+  versions: {
+    drafts: {
+      validate: true,
+    },
   },
   defaultSort: 'sortOrder',
 }
