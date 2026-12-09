@@ -165,10 +165,13 @@ const SITE_ORIGIN = 'https://site.invalid'
  * whitespace or control character, and still resolve to the site's own
  * origin under WHATWG URL parsing.
  *
+ * Exported for `approvedAccounts.ts` (#559), whose site-path sources must
+ * pass the same check.
+ *
  * @param value - The candidate `publicUrl`.
  * @returns `true` only for a same-origin site path.
  */
-function isSitePath(value: unknown): boolean {
+export function isSitePath(value: unknown): boolean {
   if (typeof value !== 'string') return false
   if (!/^\/(?![/\\])[^\s\\\u0000-\u001f\u007f]*$/.test(value)) return false
   try {
