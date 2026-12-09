@@ -12,12 +12,12 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
-## v2026.12.08.2
+## v2026.12.09
 
 Staging and production keep their media in separate stores, and the daily
 media backup reads each one's files from its own store.
 Release PR [#577](https://github.com/brandonperfetti/bp-portfolio/pull/577) ·
-[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.08.2).
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.09).
 
 **CMS admin**
 
@@ -50,12 +50,18 @@ Release PR [#577](https://github.com/brandonperfetti/bp-portfolio/pull/577) ·
   records the seed runbook, the order of steps when re-pointing an
   environment, and the undo; `docs/WORKFLOW.md` and
   `docs/CONTENT_WORKFLOW.md` describe the two stores (#572).
+- `docs/AI.md` § Persona scope says what Corvus does since v2026.12.08:
+  Brandon is its main subject, and it still helps with software engineering,
+  product, technology, entrepreneurship and general questions. #560 changed
+  how Corvus introduces itself, not what it answers (#580).
 
 **Known limits.** A `check` run on its own trusts the backup's last manifest
 rather than asking each store again; the scheduled job always runs the backup
-first. The undo in `docs/MAINTENANCE.md` is written down but has not been
-tried, since trying it would put staging back on the shared store. Moving
-primary media storage to R2 stays deferred under #328.
+first. When no store serves a file, the check's reason can still say another
+store does; the check fails the file either way (#584). The undo in
+`docs/MAINTENANCE.md` is written down but has not been tried, since trying it
+would put staging back on the shared store. Moving primary media storage to
+R2 stays deferred under #328.
 
 ## v2026.12.08.1
 
