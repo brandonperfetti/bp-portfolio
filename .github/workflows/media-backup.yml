@@ -18,10 +18,11 @@
 # Blob store and staging's from staging's (since 2026-12-08 staging and its
 # previews upload to their own store). Production is listed first, so a file
 # both databases name is copied from production's store, or from staging's
-# when production answers 404; any other answer from production fails that
-# file without trying staging. Every store that names the file must answer
-# 200 for it, or the check fails, because a page in that environment would
-# link a file its own store does not serve.
+# when production answers 404; an error or any status but 200 or 404 from
+# production fails that file, and staging's copy is never used in its place.
+# Every store that names the file must answer 200 for it, or the check fails,
+# because a page in that environment would link a file its own store does not
+# serve.
 #
 # Where it goes: the PRIVATE Cloudflare R2 bucket bp-portfolio-media-backups,
 # off Vercel, under its own token, so losing the Blob store, the Vercel account
