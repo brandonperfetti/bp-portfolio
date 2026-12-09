@@ -309,6 +309,24 @@ describe('caseStudy at read time (#567 decision)', () => {
     ).toBeNull()
   })
 
+  it('nulls the editor’s tab node, which #567 keeps at save time', () => {
+    const caseStudy = {
+      root: {
+        type: 'root',
+        children: [
+          {
+            type: 'paragraph',
+            children: [{ type: 'tab', text: '\t', detail: 2 }],
+          },
+        ],
+      },
+    }
+    expect(
+      projectProject({ ...fullProject, caseStudy } as unknown as Project, ctx)
+        .caseStudy,
+    ).toBeNull()
+  })
+
   it('keeps a body with visible text', () => {
     const caseStudy = lexical('\tReal text')
     expect(

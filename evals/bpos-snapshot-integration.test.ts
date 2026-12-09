@@ -49,6 +49,38 @@ const BODY = {
   draft: `${MARKER} DRAFT BODY`,
 }
 
+/** What the admin editor stores for a paragraph holding one pasted tab. */
+const tabOnly = {
+  root: {
+    type: 'root',
+    format: '',
+    indent: 0,
+    version: 1,
+    direction: null,
+    children: [
+      {
+        type: 'paragraph',
+        format: '',
+        indent: 0,
+        version: 1,
+        direction: null,
+        textFormat: 0,
+        children: [
+          {
+            type: 'tab',
+            text: '\t',
+            format: 0,
+            style: '',
+            mode: 'normal',
+            detail: 2,
+            version: 1,
+          },
+        ],
+      },
+    ],
+  },
+}
+
 const lexical = (text: string) => ({
   root: {
     type: 'root',
@@ -167,9 +199,10 @@ describe.skipIf(!connectionString)(
           data: {
             title: SLUGS.project,
             slug: SLUGS.project,
-            // A tab survives #567's save-time rule by design (Brandon's
-            // option A); the projection must null it.
-            caseStudy: lexical('\t'),
+            // A pasted tab is a Lexical `tab` node, which #567's save-time
+            // rule keeps by design (Brandon's option A; it nulls whitespace
+            // `text` nodes only). The projection must null it.
+            caseStudy: tabOnly,
           } as never,
         })
       }
