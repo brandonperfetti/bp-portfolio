@@ -216,6 +216,37 @@ describe('enforceSlugFreeze', () => {
     await expect(result).resolves.toBe('eslint-plugin')
   })
 
+  it('lets a fully unpublished project’s slug move, as a Post’s does (#581)', async () => {
+    // The lock holds while a published row exists. After a full unpublish
+    // none does, so the earlier published slug is not consulted: no versions
+    // read, no fallback (the same rule as Posts and Pages; #582 adds the
+    // redirect that covers the move).
+    const find = vi.fn(async () => ({ docs: [] }))
+    const findVersions = vi.fn(async () => ({
+      docs: [{ version: { slug: 'eslint-plugin' } }],
+    }))
+    const result = enforceSlugFreeze()({
+      collection: {
+        slug: 'projects',
+        versions: { drafts: { validate: true } },
+      } as never,
+      operation: 'update',
+      originalDoc: {
+        id: 4,
+        _status: 'draft',
+        slug: 'eslint-plugin',
+        slugLock: true,
+      },
+      req: { payload: { find, findVersions } } as never,
+      siblingData: { slugLock: true },
+      value: 'a-title-derived-slug',
+    } as never)
+
+    await expect(result).resolves.toBe('a-title-derived-slug')
+    expect(find).toHaveBeenCalledTimes(1)
+    expect(findVersions).not.toHaveBeenCalled()
+  })
+
   it('leaves a drafts-enabled collection that is neither routed nor frozen alone', async () => {
     const { find, req } = makeReq('design')
     const result = enforceSlugFreeze()({

@@ -547,8 +547,10 @@ Scope: only **Posts** and **Pages** are slug-routed (`slugPaths.ts`).
 **Projects** are frozen ahead of their route (#581,
 `SLUG_FROZEN_UNROUTED_COLLECTIONS`): bpOS links to `/projects/<slug>` and #582
 serves it, so a published project's slug holds until the editor unlocks it.
-As for Posts and Pages, the lock holds while a published row exists: after a
-full unpublish the slug follows the title again until the next publish.
+As for Posts and Pages, the lock holds while a published row exists. After a
+full unpublish, the admin form derives a locked slug from the title again
+until the next publish, while a REST or MCP write that sends no `slug` keeps
+the stored one.
 A project rename writes no redirect row yet; #582 moves Projects into the
 routed map and turns that on. Categories, Tags, Authors and WorkHistory carry
 a slug with no public URL behind it and keep the plain derive-from-title
