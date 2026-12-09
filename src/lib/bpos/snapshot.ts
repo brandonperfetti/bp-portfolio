@@ -226,9 +226,12 @@ export interface CurrentPostState {
  * (`waitUntil`). In that window a warm entry could still hold a post that has
  * just been gated, unpublished or re-dated into the future. This one small
  * read (ids, `access` and the two dates) decides on every request which posts
- * appear and which may carry a body. So gating, unpublishing and rescheduling
- * take effect on the next response whatever the purge timing, as
- * `docs/SECURITY.md` requires of every surface that emits article text.
+ * appear and which may carry a body. So gating and unpublishing take effect on
+ * the next response whatever the purge timing, as `docs/SECURITY.md` requires
+ * of every surface that emits article text. A post re-dated into the future
+ * also drops out at once. A post moved between two past dates keeps its
+ * cached `publishedAt` and list position until the purge lands, like every
+ * other cached field.
  */
 export async function readCurrentPostState(
   payload: Payload,
