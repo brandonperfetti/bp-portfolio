@@ -42,6 +42,7 @@ const SLUGS = {
   cert: `${MARKER}-cert`,
   draftCert: `${MARKER}-cert-draft`,
   project: `${MARKER}-project`,
+  draftProject: `${MARKER}-project-draft`,
 }
 const BODY = {
   public: `${MARKER} PUBLIC BODY`,
@@ -142,7 +143,7 @@ describe.skipIf(!connectionString)(
       })
       await payload.delete({
         collection: 'projects',
-        where: { slug: { equals: SLUGS.project } },
+        where: { slug: { in: [SLUGS.project, SLUGS.draftProject] } },
         overrideAccess: true,
       })
     }
@@ -199,10 +200,22 @@ describe.skipIf(!connectionString)(
           data: {
             title: SLUGS.project,
             slug: SLUGS.project,
+            // Projects have drafts since #581; a new one is a draft.
+            _status: 'published',
             // A pasted tab is a Lexical `tab` node, which #567's save-time
             // rule keeps by design (Brandon's option A; it nulls whitespace
             // `text` nodes only). The projection must null it.
             caseStudy: tabOnly,
+          } as never,
+        })
+        // #581: an unpublished project stays out of the snapshot.
+        await payload.create({
+          collection: 'projects',
+          overrideAccess: true,
+          draft: true,
+          data: {
+            title: SLUGS.draftProject,
+            slug: SLUGS.draftProject,
           } as never,
         })
       }
@@ -257,6 +270,7 @@ describe.skipIf(!connectionString)(
       expect(serialized).not.toContain(SLUGS.draft)
       expect(serialized).not.toContain(BODY.draft)
       expect(serialized).not.toContain(SLUGS.draftCert)
+      expect(serialized).not.toContain(SLUGS.draftProject)
       expect(snapshot.certifications.some((c) => c.slug === SLUGS.cert)).toBe(
         true,
       )
