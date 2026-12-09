@@ -21,6 +21,7 @@ import {
   tightenEmbeddingAccess,
 } from '@/lib/ai/embeddingsStore'
 import {
+  EmbeddingSourceChangedError,
   guardEmbeddingSource,
   guardTechStackSummary,
   guardFlatEmbeddingSource,
@@ -565,16 +566,22 @@ export const refreshCorvusEmbeddings = (
    * synthetic posts that have no source row, and moving them is its own
    * change.
    *
+   * The fail-closed cleanup after a failed read runs under the same guard
+   * when one was captured. If a later save has moved the project's row, that
+   * save owns its embeddings and may already have refreshed them, so the
+   * cleanup steps aside instead of deleting its rows.
+   *
    * @param args - The hook's arguments.
    */
   const refreshNow = async (args: Parameters<CollectionAfterChangeHook>[0]) => {
     const { doc, req } = args
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc
+    let guardedDb: CorvusEmbeddingsDb | undefined
     try {
       // A row that is already gone yields no guard; the read below then finds
       // nothing and deletes the rows.
-      const guardedDb =
+      guardedDb =
         collection === 'projects'
           ? ((await guardFlatEmbeddingSource(
               req.payload.db.drizzle,
@@ -585,7 +592,7 @@ export const refreshCorvusEmbeddings = (
       await refreshStored(args, id, false, guardedDb)
     } catch (error) {
       if (!(error instanceof DraftLookupError) && hasCorvusDrafts(collection)) {
-        const db = drizzleOf(req.payload)
+        const db = guardedDb ?? drizzleOf(req.payload)
         if (!db) return doc
         try {
           await deleteDocumentEmbeddings(db, collection, id)
@@ -594,6 +601,13 @@ export const refreshCorvusEmbeddings = (
               `embeddings were removed (payload run scripts/backfill-corvus-embeddings.ts restores them): ${String(error)}`,
           )
         } catch (deleteError) {
+          if (deleteError instanceof EmbeddingSourceChangedError) {
+            req.payload.logger.warn(
+              `[corvus] could not refresh ${collection}#${id} after its save; a ` +
+                `later save owns its embeddings, so they were left in place: ${String(error)}`,
+            )
+            return doc
+          }
           req.payload.logger.error(
             `[corvus] could not read ${collection}#${id} after its save, nor ` +
               `remove its embeddings; rows that may now be withdrawn remain ` +

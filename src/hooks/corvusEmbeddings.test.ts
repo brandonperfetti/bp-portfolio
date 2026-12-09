@@ -40,6 +40,7 @@ vi.mock('@/lib/ai/techStackSummarySync', () => ({
     refreshTechStackSummaryMock(...args),
 }))
 
+import { EmbeddingSourceChangedError } from '@/lib/ai/embeddingSourceGuard'
 import {
   HOOK_EMBEDDING_TIMEOUT_MS,
   deleteCorvusEmbeddings,
@@ -1141,6 +1142,46 @@ describe('9c. a write with no transaction is guarded at its source (#581)', () =
       'projects',
       7,
     )
+  })
+
+  it('removes a project’s rows through its guard when the read fails', async () => {
+    execute.mockResolvedValueOnce({ rows: [{ revision: '42' }] } as never)
+    deleteDocumentEmbeddingsMock.mockResolvedValue(undefined)
+    const { args, log } = changeArgs({
+      findByID: vi.fn(async () => {
+        throw new Error('db down')
+      }),
+    })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    const [db, collection, id] = deleteDocumentEmbeddingsMock.mock.calls[0]
+    expect([collection, id]).toEqual(['projects', 7])
+    // The revision guard, not the plain adapter: a later save keeps its rows.
+    expect(db).not.toEqual({ execute })
+    expect(db).toEqual({ execute: expect.any(Function) })
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('embeddings were removed'),
+    )
+  })
+
+  it('leaves a later save’s rows in place when its guard reports a newer revision', async () => {
+    execute.mockResolvedValueOnce({ rows: [{ revision: '42' }] } as never)
+    deleteDocumentEmbeddingsMock.mockRejectedValue(
+      new EmbeddingSourceChangedError('projects'),
+    )
+    const { args, log } = changeArgs({
+      findByID: vi.fn(async () => {
+        throw new Error('db down')
+      }),
+    })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('a later save owns its embeddings'),
+    )
+    expect(log.error).not.toHaveBeenCalled()
   })
 
   it.each(['work-history', 'pages', 'posts'] as const)(

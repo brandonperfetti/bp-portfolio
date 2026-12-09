@@ -1,7 +1,11 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import { describe, expect, it, vi } from 'vitest'
 
-import { guardEmbeddingSource } from './embeddingSourceGuard'
+import {
+  EmbeddingSourceChangedError,
+  guardEmbeddingSource,
+  guardFlatEmbeddingSource,
+} from './embeddingSourceGuard'
 
 const snapshot = {
   id: 12,
@@ -67,5 +71,22 @@ describe('guardEmbeddingSource', () => {
       guardEmbeddingSource(db, 'pages', snapshot).execute(sql`select 1`),
     ).rejects.toThrow('Embedding snapshot changed')
     expect(execute).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('guardFlatEmbeddingSource', () => {
+  it('throws a typed error when a later write moved the row (#581)', async () => {
+    const check = vi.fn().mockResolvedValueOnce({ rows: [] })
+    const db = {
+      execute: vi.fn().mockResolvedValueOnce({ rows: [{ revision: '42' }] }),
+      transaction: vi.fn(async (run) => run({ execute: check })),
+    } as unknown as PostgresAdapter['drizzle']
+
+    const guard = await guardFlatEmbeddingSource(db, 'projects', 7)
+
+    await expect(guard?.execute(sql`select 1`)).rejects.toBeInstanceOf(
+      EmbeddingSourceChangedError,
+    )
+    expect(check).toHaveBeenCalledTimes(1)
   })
 })

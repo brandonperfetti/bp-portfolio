@@ -78,6 +78,25 @@ export function guardEmbeddingSource(
 
 type Drizzle = PostgresAdapter['drizzle']
 
+/**
+ * Thrown by a flat guard when its row has a newer revision than the one it
+ * captured: a later write owns the document's embeddings, so the statement is
+ * not run.
+ *
+ * @remarks A distinct class lets a caller tell "a newer save took over" from a
+ * failed database call; the no-transaction cleanup in `corvusEmbeddings` steps
+ * aside on the first and reports the second (#581).
+ */
+export class EmbeddingSourceChangedError extends Error {
+  /**
+   * @param collection - The collection whose row moved.
+   */
+  constructor(collection: string) {
+    super(`${collection} changed during Corvus refresh`)
+    this.name = 'EmbeddingSourceChangedError'
+  }
+}
+
 const flatSourceTables = {
   projects: 'projects',
   uses: 'uses',
@@ -110,7 +129,7 @@ export async function guardFlatEmbeddingSource(
           FOR SHARE
         `)
         if (current.rows.length !== 1)
-          throw new Error(`${collection} changed during Corvus refresh`)
+          throw new EmbeddingSourceChangedError(collection)
         return tx.execute(statement as ReturnType<typeof sql>)
       }),
   }
