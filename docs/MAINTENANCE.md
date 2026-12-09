@@ -143,9 +143,10 @@
   `PGOPTIONS`), copies the new and changed ones from their
   **public** Blob URLs, each database's from its own store (#548:
   production first, so a file both name is copied from production's store,
-  or from staging's when production answers 404; any other answer from
-  production fails that file without trying staging. Every store that names
-  a file must serve it, or the check fails), into
+  or from staging's when production answers 404; an error or any status
+  but 200 or 404 from production fails that file, and staging's copy is
+  never used in its place. Every store that names a file must serve it, or
+  the check fails), into
   the **private R2 bucket `bp-portfolio-media-backups`**, writes a dated
   manifest, then checks that
   every media file is in that manifest with its bytes in R2 (each database
