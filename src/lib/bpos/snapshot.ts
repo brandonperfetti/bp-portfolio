@@ -210,67 +210,80 @@ const readAll = <
     sort,
   })
 
+/** A published post's state right now, as the per-request read sees it. */
+export interface CurrentPostState {
+  visibility: Post['access']['visibility']
+  /** `publishedAt`, else `createdAt`: the date the scheduled filter tests. */
+  publicationDate: string
+}
+
 /**
- * Each published post's visibility right now, read on every request.
+ * Each published post's visibility and publication date right now, read on
+ * every request.
  *
  * @remarks **Uncached on purpose.** The post list and each body are cached
  * until a purge lands, and Next lands it after the CMS save has answered
- * (`waitUntil`). In that window a warm body entry could still hold a post
- * that has just been gated or unpublished. This one small read, ids and
- * `access` only, decides on every request which posts appear and which may
- * carry a body. So gating and unpublishing take effect on the next response
- * whatever the purge timing, as `docs/SECURITY.md` requires of every surface
- * that emits article text.
+ * (`waitUntil`). In that window a warm entry could still hold a post that has
+ * just been gated, unpublished or re-dated into the future. This one small
+ * read (ids, `access` and the two dates) decides on every request which posts
+ * appear and which may carry a body. So gating, unpublishing and rescheduling
+ * take effect on the next response whatever the purge timing, as
+ * `docs/SECURITY.md` requires of every surface that emits article text.
  */
-export async function readCurrentPostVisibility(
+export async function readCurrentPostState(
   payload: Payload,
-): Promise<Map<number, Post['access']['visibility']>> {
+): Promise<Map<number, CurrentPostState>> {
   const { docs } = await payload.find({
     collection: 'posts',
     depth: 0,
     limit: 0,
     overrideAccess: false,
     pagination: false,
-    select: { access: true },
+    select: { access: true, publishedAt: true, createdAt: true },
     where: { _status: { equals: 'published' } },
   })
   return new Map(
     docs.map((doc) => [
       doc.id,
-      doc.access?.visibility === 'public' ? 'public' : 'gated',
+      {
+        visibility: doc.access?.visibility === 'public' ? 'public' : 'gated',
+        publicationDate: doc.publishedAt || doc.createdAt || '',
+      },
     ]),
   )
 }
 
 /**
  * The bpOS snapshot (#568), assembled from cached parts and one uncached
- * visibility read.
+ * read of each post's current state.
  *
  * @returns The whole `v1` projection; `generatedAt` is the assembly time.
  */
 export async function getBposSnapshot(): Promise<BposSnapshotV1> {
-  const [{ posts, ...rest }, visibility] = await Promise.all([
+  const [{ posts, ...rest }, current] = await Promise.all([
     getSnapshotWithoutBodies(),
-    getPayload({ config: configPromise }).then(readCurrentPostVisibility),
+    getPayload({ config: configPromise }).then(readCurrentPostState),
   ])
   const ctx: ProjectionContext = { siteUrl: getSiteUrl() }
   // Outside the cache, so a scheduled post appears on the first request after
-  // its time, not up to one cache lifetime later. The route has called
-  // `connection()`, so reading the clock here is allowed. A post missing from
-  // the current visibility map was unpublished or deleted since the list was
-  // cached, and is left out.
-  const live = posts.filter(
-    ({ post }) =>
-      visibility.has(post.id) &&
-      !isFuturePublicationDate(post.publishedAt || post.createdAt || ''),
-  )
+  // its time, not up to one cache lifetime later. The date is the current one,
+  // not the cached one, so a post re-dated into the future drops out at once.
+  // The route has called `connection()`, so reading the clock here is allowed.
+  // A post missing from the current state was unpublished or deleted since the
+  // list was cached, and is left out.
+  const live = posts.filter(({ post }) => {
+    const state = current.get(post.id)
+    return (
+      state !== undefined && !isFuturePublicationDate(state.publicationDate)
+    )
+  })
   const projected = await Promise.all(
     live.map(async ({ post, path }): Promise<BposPost | null> => {
-      const current = visibility.get(post.id) ?? 'gated'
+      const visibility = current.get(post.id)?.visibility ?? 'gated'
       const content =
-        current === 'public' ? await getPublicPostContent(post.id) : null
+        visibility === 'public' ? await getPublicPostContent(post.id) : null
       return projectPost(
-        { ...post, access: { ...post.access, visibility: current } },
+        { ...post, access: { ...post.access, visibility } },
         path,
         content,
         ctx,

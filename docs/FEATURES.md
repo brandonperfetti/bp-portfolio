@@ -127,8 +127,11 @@ The field list is the bpOS lead's, recorded on #568.
   - a case study with no visible text becomes `null` (#567).
 - **Versioning.** `v1` changes only additively. A breaking change ships as `v2`
   beside it, and `v1` stays until bpOS has moved.
-- **Caching.** The data is cached by tag and purged like every page. The
-  response tells shared caches not to keep it. There is no CORS.
+- **Caching.** The data is cached by tag and purged like every page. Each
+  post's visibility and publication date are read again on every request, so
+  gating, unpublishing or rescheduling a post takes effect on the next
+  response even before the purge lands. The response tells shared caches not
+  to keep it. There is no CORS.
 - **Code.** The projection is `src/lib/bpos/projection.ts` and the reader
   `src/lib/bpos/snapshot.ts`. `projection.test.ts` pins every key and type.
 
