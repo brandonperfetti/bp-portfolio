@@ -23,9 +23,10 @@ import { isSlugFrozenCollection } from './slugPaths'
  * `seed-cms-from-notion.ts`, `seed-e2e.ts`). Rather than flipping those values,
  * the *meaning* of the stored `true` is narrowed: `slugLock: true` now reads
  * "I do not hand-edit this slug", which resolves to *derived from the title
- * by the admin form* before first publish (a REST or MCP write that omits
- * `slug` keeps the stored one, #250) and *frozen at the published value*
- * afterwards. Every
+ * by the admin form* while no published row exists (a REST or MCP write that
+ * omits `slug` keeps the stored one, #250) and *frozen at the published
+ * value* while one does. After a full unpublish there is no published row, so
+ * the slug is free again until the next publish. Every
  * existing published document is therefore frozen by rule on day one, with no
  * migration and no schema change.
  *
