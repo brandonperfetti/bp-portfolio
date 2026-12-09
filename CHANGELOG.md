@@ -16,7 +16,7 @@ when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases
 
 Staging and production keep their media in separate stores, and the daily
 media backup reads each one's files from its own store.
-Release PR [#575](https://github.com/brandonperfetti/bp-portfolio/pull/575) ·
+Release PR [#577](https://github.com/brandonperfetti/bp-portfolio/pull/577) ·
 [tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.08.2).
 
 **CMS admin**
