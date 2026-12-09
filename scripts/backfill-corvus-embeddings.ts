@@ -152,12 +152,14 @@ async function run(): Promise<void> {
       const docId = Number(doc.id)
       seenIds.push(docId)
       try {
+        const slug = collection as CorvusCollectionSlug
         const outcome = await syncDocumentEmbeddings({
-          db:
-            collection === 'pages' || collection === 'posts'
-              ? guardEmbeddingSource(payload.db.drizzle, collection, doc)
-              : db,
-          collection: collection as CorvusCollectionSlug,
+          // Drafted collections write under the publish-state guard, so a
+          // document unpublished after this read keeps no rows (#581).
+          db: hasCorvusDrafts(slug)
+            ? guardEmbeddingSource(payload.db.drizzle, slug, doc)
+            : db,
+          collection: slug,
           doc,
         })
         totals.written += outcome.written

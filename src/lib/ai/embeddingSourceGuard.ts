@@ -1,6 +1,9 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 
-import { visibilityOf } from '@/lib/ai/chunking'
+import {
+  type CorvusDraftedCollectionSlug,
+  visibilityOf,
+} from '@/lib/ai/chunking'
 import type { CorvusEmbeddingsDb } from '@/lib/ai/embeddingsStore'
 
 /**
@@ -10,10 +13,15 @@ import type { CorvusEmbeddingsDb } from '@/lib/ai/embeddingsStore'
  * lock is released between statements, so provider calls never hold it.
  * Unpublishing either wins before the check or follows a completed embedding
  * statement and removes its rows through the normal hook.
+ *
+ * @remarks Every drafted collection uses it, Projects included (#581): the
+ * snapshot is the published collection row, and `_status` with `updated_at`
+ * is what an unpublish moves. Projects have no `published_at` column, so the
+ * publication-date clause applies to Pages and Posts only.
  */
 export function guardEmbeddingSource(
   db: PostgresAdapter['drizzle'],
-  collection: 'pages' | 'posts',
+  collection: CorvusDraftedCollectionSlug,
   doc: Record<string, unknown>,
 ): CorvusEmbeddingsDb {
   const { id, updatedAt, _status: status } = doc
@@ -32,6 +40,10 @@ export function guardEmbeddingSource(
     typeof doc.publishedAt === 'string' && doc.publishedAt
       ? doc.publishedAt
       : null
+  const publishedAtCheck =
+    collection === 'projects'
+      ? sql.empty()
+      : sql`AND "published_at" IS NOT DISTINCT FROM ${publishedAt}::timestamptz`
   const visibilityCheck =
     collection === 'posts'
       ? sql`AND COALESCE("access_visibility"::text, 'public') = ${visibilityOf(doc)}`
@@ -44,7 +56,7 @@ export function guardEmbeddingSource(
           WHERE "id" = ${id}
             AND "_status"::text = ${status}
             AND "updated_at" = ${updatedAt}::timestamptz
-            AND "published_at" IS NOT DISTINCT FROM ${publishedAt}::timestamptz
+            ${publishedAtCheck}
             ${visibilityCheck}
           FOR SHARE
         `)
@@ -61,7 +73,6 @@ export function guardEmbeddingSource(
 type Drizzle = PostgresAdapter['drizzle']
 
 const flatSourceTables = {
-  projects: 'projects',
   uses: 'uses',
   'tech-stack': 'tech_stack',
   'work-history': 'work_history',

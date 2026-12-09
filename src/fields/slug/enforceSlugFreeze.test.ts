@@ -192,8 +192,55 @@ describe('enforceSlugFreeze', () => {
     await expect(result).resolves.toBe('brand-new')
   })
 
+  it('freezes a published project slug ahead of its route (#581)', async () => {
+    // Projects are drafts-enabled but not yet routed; #582 will serve
+    // /projects/<slug>, and bpOS links to it, so the slug stops at publish.
+    const { req } = makeReq(null)
+    const result = enforceSlugFreeze()({
+      collection: {
+        slug: 'projects',
+        versions: { drafts: { validate: true } },
+      } as never,
+      operation: 'update',
+      originalDoc: {
+        id: 4,
+        _status: 'published',
+        slug: 'eslint-plugin',
+        slugLock: true,
+      },
+      req,
+      siblingData: { slugLock: true },
+      value: 'eslint-plugin-renamed',
+    } as never)
+
+    await expect(result).resolves.toBe('eslint-plugin')
+  })
+
+  it('leaves a drafts-enabled collection that is neither routed nor frozen alone', async () => {
+    const { find, req } = makeReq('design')
+    const result = enforceSlugFreeze()({
+      collection: {
+        slug: 'categories',
+        versions: { drafts: true },
+      } as never,
+      operation: 'update',
+      originalDoc: {
+        id: 1,
+        _status: 'published',
+        slug: 'design',
+        slugLock: true,
+      },
+      req,
+      siblingData: { slugLock: true },
+      value: 'design-systems',
+    } as never)
+
+    await expect(result).resolves.toBe('design-systems')
+    expect(find).not.toHaveBeenCalled()
+  })
+
   it('does not touch collections without drafts', async () => {
-    // Categories/Tags/Projects/Authors carry a slug but no public URL, so their
+    // Categories/Tags/Authors carry a slug but no public URL, so their
     // derive-from-title behaviour is deliberately unchanged.
     const { req } = makeReq(null)
     const result = enforceSlugFreeze()({

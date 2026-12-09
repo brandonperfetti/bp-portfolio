@@ -9,8 +9,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
  * - a published project is embedded;
  * - a draft save over it leaves the collection row published, so the
  *   published text keeps its rows;
- * - unpublishing deletes the rows, and publishing again restores them;
- * - a project created as a draft is never embedded.
+ * - unpublishing deletes the rows inside the content transaction, and
+ *   publishing again restores them;
+ * - an unpublish with no transaction is refused, so its delete cannot be
+ *   left behind;
+ * - a refresh writes nothing once its snapshot of the source is stale;
+ * - a project created as a draft is never embedded;
+ * - a published project's slug is frozen (the slug lock).
  *
  * The embedder is stubbed, so this tier never reaches a provider.
  */
@@ -49,6 +54,21 @@ describe.skipIf(!connectionString)(
   () => {
     let payload: Awaited<ReturnType<typeof import('payload').getPayload>>
     let projectId: number
+
+    /** A published project of its own, so no test depends on another's. */
+    const publishedProject = async (suffix: string, description: string) => {
+      const project = await payload.create({
+        collection: 'projects',
+        overrideAccess: true,
+        data: {
+          title: `${MARKER} ${suffix}`,
+          slug: `${MARKER}-${suffix}`,
+          description,
+          _status: 'published',
+        },
+      })
+      return Number(project.id)
+    }
 
     const rows = async (id: number): Promise<{ content: string }[]> => {
       const pool = (
@@ -119,31 +139,115 @@ describe.skipIf(!connectionString)(
       expect(stored[0].content).not.toContain('drafttext')
     })
 
-    it('deletes the rows when the project is unpublished', async () => {
+    it('deletes the rows inside the unpublish’s own transaction', async () => {
+      const { commitTransaction, createLocalReq, initTransaction } =
+        await import('payload')
+      const { sql } = await import('@payloadcms/db-postgres')
+      const req = await createLocalReq({}, payload)
+      await initTransaction(req)
+      const key = await req.transactionID
+      if (key == null) throw new Error('no transaction was started')
+
       await payload.update({
         collection: 'projects',
         id: projectId,
         overrideAccess: true,
+        req,
         data: { _status: 'draft' },
       })
 
+      // Before the commit, the transaction has already removed the rows while
+      // other connections still see them: the delete belongs to the content
+      // write, not to a refresh after it.
+      const inside = await payload.db.sessions[key].db.execute(
+        sql`SELECT 1 FROM corvus_embeddings
+          WHERE collection = 'projects' AND doc_id = ${projectId}`,
+      )
+      expect(inside.rows).toEqual([])
+      expect((await rows(projectId)).length).toBeGreaterThan(0)
+
+      await commitTransaction(req)
       expect(await rows(projectId)).toEqual([])
     })
 
-    it('restores the rows when it is published again', async () => {
+    it('restores the rows when a project is published again', async () => {
+      const id = await publishedProject('republish', 'firsttext')
       await payload.update({
         collection: 'projects',
-        id: projectId,
+        id,
+        overrideAccess: true,
+        data: { _status: 'draft' },
+      })
+      expect(await rows(id)).toEqual([])
+
+      await payload.update({
+        collection: 'projects',
+        id,
         overrideAccess: true,
         data: { _status: 'published', description: 'republishedtext' },
       })
 
-      const stored = await rows(projectId)
+      const stored = await rows(id)
       expect(stored.length).toBeGreaterThan(0)
       expect(stored[0].content).toContain('republishedtext')
     })
 
+    it('refuses an unpublish with no transaction, and keeps it published', async () => {
+      const id = await publishedProject('notx', 'notxtext')
+
+      await expect(
+        payload.update({
+          collection: 'projects',
+          id,
+          disableTransaction: true,
+          overrideAccess: true,
+          data: { _status: 'draft' },
+        }),
+      ).rejects.toThrow('needs a transaction')
+
+      const served = await payload.findByID({
+        collection: 'projects',
+        id,
+        overrideAccess: true,
+      })
+      expect(served._status).toBe('published')
+      expect((await rows(id)).length).toBeGreaterThan(0)
+    })
+
+    it('writes nothing from a snapshot taken before an unpublish', async () => {
+      const { guardEmbeddingSource } =
+        await import('../src/lib/ai/embeddingSourceGuard')
+      const { sql } = await import('@payloadcms/db-postgres')
+      const id = await publishedProject('stale', 'staletext')
+      const snapshot = await payload.findByID({
+        collection: 'projects',
+        id,
+        draft: false,
+        overrideAccess: true,
+      })
+      const guard = guardEmbeddingSource(
+        payload.db.drizzle,
+        'projects',
+        snapshot as unknown as Record<string, unknown>,
+      )
+      // The current snapshot passes: Projects have no `published_at` column,
+      // and the guard must not ask for one.
+      await expect(guard.execute(sql`SELECT 1`)).resolves.toBeDefined()
+
+      await payload.update({
+        collection: 'projects',
+        id,
+        overrideAccess: true,
+        data: { _status: 'draft' },
+      })
+
+      await expect(guard.execute(sql`SELECT 1`)).rejects.toThrow(
+        'Embedding snapshot changed',
+      )
+    })
+
     it('never embeds a project created as a draft', async () => {
+      await publishedProject('visible', 'visibletext')
       const draft = await payload.create({
         collection: 'projects',
         overrideAccess: true,
@@ -164,7 +268,33 @@ describe.skipIf(!connectionString)(
         limit: 0,
         where: { slug: { like: MARKER } },
       })
-      expect(visible.docs.map((doc) => doc.slug)).toEqual([MARKER])
+      const slugs = visible.docs.map((doc) => doc.slug)
+      expect(slugs).not.toContain(`${MARKER}-draft`)
+      expect(slugs).toContain(`${MARKER}-visible`)
+      expect(visible.docs.every((doc) => doc._status === 'published')).toBe(
+        true,
+      )
+    })
+
+    it('keeps a published project’s slug through a rename (#581)', async () => {
+      const id = await publishedProject('frozen', 'frozentext')
+
+      const renamed = await payload.update({
+        collection: 'projects',
+        id,
+        overrideAccess: true,
+        data: { title: `${MARKER} renamed`, slug: `${MARKER}-renamed` },
+      })
+      expect(renamed.slug).toBe(`${MARKER}-frozen`)
+
+      // An explicit unlock is the one way it moves.
+      const unlocked = await payload.update({
+        collection: 'projects',
+        id,
+        overrideAccess: true,
+        data: { slug: `${MARKER}-renamed`, slugLock: false },
+      })
+      expect(unlocked.slug).toBe(`${MARKER}-renamed`)
     })
   },
 )

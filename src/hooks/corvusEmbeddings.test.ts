@@ -24,6 +24,17 @@ vi.mock('@/lib/ai/embeddingsStore', () => ({
     deleteDocumentEmbeddingsMock(...args),
 }))
 
+// The Pages/Posts/Projects source guard, as a pass-through spy: these tests
+// pin which handle the hook asks for, and the guard's SQL is pinned in
+// `embeddingSourceGuard.test.ts` and on Postgres. The flat and summary guards
+// stay real.
+const guardEmbeddingSourceMock = vi.fn((db: unknown) => db)
+vi.mock('@/lib/ai/embeddingSourceGuard', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  guardEmbeddingSource: (...args: unknown[]) =>
+    guardEmbeddingSourceMock(...(args as [unknown])),
+}))
+
 vi.mock('@/lib/ai/techStackSummarySync', () => ({
   refreshTechStackSummary: (...args: unknown[]) =>
     refreshTechStackSummaryMock(...args),
@@ -1042,4 +1053,49 @@ describe('9b. a draft saved over a published document, with no transaction (#468
       expect.objectContaining({ doc: published }),
     )
   })
+})
+
+describe('9c. a write with no transaction is guarded at its source (#581)', () => {
+  const synced = { written: 1, deleted: 0, metadataUpdated: 0, skipped: false }
+
+  it('checks a project’s stored row before each embedding statement', async () => {
+    // The write has committed, so a concurrent unpublish must win over this
+    // refresh exactly as it does after a commit.
+    syncDocumentEmbeddingsMock.mockResolvedValue(synced)
+    const stored = {
+      id: 7,
+      _status: 'published',
+      title: 'Stored',
+      updatedAt: '2026-12-09T12:00:00.000Z',
+    }
+    const guarded = { execute: vi.fn() }
+    guardEmbeddingSourceMock.mockReturnValueOnce(guarded)
+    const { args } = changeArgs({ findByID: vi.fn(async () => stored) })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(guardEmbeddingSourceMock).toHaveBeenCalledWith(
+      { execute },
+      'projects',
+      stored,
+    )
+    expect(syncDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ db: guarded, doc: stored }),
+    )
+  })
+
+  it.each(['work-history', 'pages', 'posts'] as const)(
+    'leaves %s on its plain handle, as before #581',
+    async (collection) => {
+      syncDocumentEmbeddingsMock.mockResolvedValue(synced)
+      const { args } = changeArgs()
+
+      await refreshCorvusEmbeddings(collection)(args)
+
+      expect(guardEmbeddingSourceMock).not.toHaveBeenCalled()
+      expect(syncDocumentEmbeddingsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ db: { execute } }),
+      )
+    },
+  )
 })
