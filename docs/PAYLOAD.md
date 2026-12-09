@@ -57,8 +57,9 @@ Payload is the single source of truth for site content. Admin at `/admin`
   `/projects`, Corvus and the bpOS snapshot see published projects only. The
   migration published every existing project and gave each a version row,
   because the admin list reads the versions table only. The slug is unique
-  and freezes at publish (§"Slugs and paths"), and a draft save or unpublish
-  needs a transaction, so its Corvus delete lands with it. **TechStack**
+  and freezes at publish (§"Slugs and paths"). A draft save or unpublish
+  needs a transaction: an unpublish deletes the project's Corvus rows inside
+  it, and a draft save over a live project keeps them. **TechStack**
   (name/category/proficiency/logo/url/githubRepo),
   **Uses** (category-grouped tools), **Categories**, **Tags**, **Media**
   (Blob-backed), **Users** (admin operators).

@@ -1,7 +1,8 @@
 import { APIError, type CollectionBeforeChangeHook } from 'payload'
 
 /**
- * Refuse an update that writes a draft status without a transaction (#581).
+ * Refuse an update that writes any status but `published` without a
+ * transaction (#581).
  *
  * @remarks An unpublish has to take the document's Corvus rows with it, and
  * `refreshCorvusEmbeddings` deletes them inside the content transaction, so a
@@ -14,15 +15,19 @@ import { APIError, type CollectionBeforeChangeHook } from 'payload'
  * Payload stamps `data._status: 'draft'` on a `draft: true` update, and
  * an unpublish sends that value itself (see `draftSaveIntent.ts`). Both are
  * refused, which costs nothing real: no caller in the repo writes without a
- * transaction, and the admin, REST and MCP always have one. A create, or a
- * publish, carries no withdrawal and goes through.
+ * transaction, and the admin, REST and MCP always have one. An explicit
+ * `null` status is refused too: the column is nullable, and a row with no
+ * status is withdrawn as surely as a draft. A create, a publish, or an edit
+ * that sends no status carries no withdrawal and goes through.
  */
 export const refuseDraftWithoutTransaction: CollectionBeforeChangeHook =
   async ({ data, operation, req }) => {
-    if (operation !== 'update' || data?._status !== 'draft') return data
+    const status: unknown = data?._status
+    if (operation !== 'update' || status === undefined) return data
+    if (status === 'published') return data
     if (await req.transactionID) return data
     throw new APIError(
-      'Saving a draft or unpublishing needs a transaction, so its Corvus rows are removed with it.',
+      'Saving a draft or unpublishing needs a transaction, so its Corvus delete commits with it.',
       400,
     )
   }

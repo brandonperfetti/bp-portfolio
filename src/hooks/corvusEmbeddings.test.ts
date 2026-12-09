@@ -1058,29 +1058,44 @@ describe('9b. a draft saved over a published document, with no transaction (#468
 describe('9c. a write with no transaction is guarded at its source (#581)', () => {
   const synced = { written: 1, deleted: 0, metadataUpdated: 0, skipped: false }
 
-  it('checks a project’s stored row before each embedding statement', async () => {
+  it('guards a project by its row revision, captured before the read', async () => {
     // The write has committed, so a concurrent unpublish must win over this
     // refresh exactly as it does after a commit.
     syncDocumentEmbeddingsMock.mockResolvedValue(synced)
-    const stored = {
-      id: 7,
-      _status: 'published',
-      title: 'Stored',
-      updatedAt: '2026-12-09T12:00:00.000Z',
-    }
-    const guarded = { execute: vi.fn() }
-    guardEmbeddingSourceMock.mockReturnValueOnce(guarded)
-    const { args } = changeArgs({ findByID: vi.fn(async () => stored) })
+    execute.mockResolvedValueOnce({ rows: [{ revision: '42' }] } as never)
+    const stored = { id: 7, _status: 'published', title: 'Stored' }
+    const findByID = vi.fn(async () => stored)
+    const { args } = changeArgs({ findByID })
 
     await refreshCorvusEmbeddings('projects')(args)
 
-    expect(guardEmbeddingSourceMock).toHaveBeenCalledWith(
-      { execute },
-      'projects',
-      stored,
+    // The revision is read first, then the document.
+    expect(execute.mock.invocationCallOrder[0]).toBeLessThan(
+      findByID.mock.invocationCallOrder[0],
     )
-    expect(syncDocumentEmbeddingsMock).toHaveBeenCalledWith(
-      expect.objectContaining({ db: guarded, doc: stored }),
+    expect(guardEmbeddingSourceMock).not.toHaveBeenCalled()
+    const [{ db, doc }] = syncDocumentEmbeddingsMock.mock.calls[0] as [
+      { db: unknown; doc: unknown },
+    ]
+    expect(doc).toBe(stored)
+    expect(db).not.toEqual({ execute })
+    expect(db).toEqual({ execute: expect.any(Function) })
+  })
+
+  it('treats ?autosave=true on a project as an ordinary save, so an unpublish still deletes', async () => {
+    // Projects do not autosave, so the flag is not a tick there.
+    const { args } = changeArgs({
+      doc: { id: 7, _status: 'draft' },
+      previousDoc: { id: 7, _status: 'published' },
+      query: { autosave: 'true' },
+    })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'projects',
+      7,
     )
   })
 

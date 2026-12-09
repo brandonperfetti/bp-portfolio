@@ -627,12 +627,14 @@ over a card grid.
   `embeddingsStore.test.ts`, `corvusEmbeddings.test.ts`, and on Postgres
   `evals/project-embeddings-integration.test.ts`). The backfill reads the
   published view (`draft: false`) for Pages and Projects as for posts, and
-  writes each under the same source guard as the hook
-  (`guardEmbeddingSource`), so a document unpublished after the read keeps no
-  rows. A project is guarded on its `_status` and `updated_at`; it has no
-  `published_at` column to check. Projects also refuse an unpublish with no
-  transaction (`refuseDraftWithoutTransaction`), so the delete always lands
-  with it.
+  writes each under the publish-state source guard (`guardEmbeddingSource`),
+  so a document unpublished after the read keeps no rows. The backfill
+  guards a project on its `_status` and `updated_at`; it has no
+  `published_at` column to check. The hooks guard a project by its row
+  revision (`xmin`), as they do the flat collections. Projects refuse a draft
+  save or unpublish with no transaction (`refuseDraftWithoutTransaction`), so
+  the unpublish delete commits with the withdrawal or not at all. Projects do
+  not autosave, so `?autosave=true` does not skip their hook.
 - **The hooks** are the same `refreshCorvusEmbeddings`/`deleteCorvusEmbeddings`
   pair every embedded collection carries; a path cascade's descendant updates
   re-run it, and a moved Page's new citation lands through the metadata-only
@@ -684,9 +686,11 @@ Every refresh reads the stored document back in full first: after the commit,
 or straight away for a write with no transaction (a Local-API
 `disableTransaction` update of a Page, a Project or a flat collection; Posts
 refuse those writes, and Projects refuse a draft save or unpublish without
-one). Either way the write has committed, so a Project's refresh checks the
-stored row's publish state before each statement, and a concurrent unpublish
-wins. Pages and Posts keep their unguarded write on this path for now. Pages, Posts and Projects read the published view (`draft: false`). A failed
+one). Either way the write has committed, so a Project's refresh captures
+its row revision before the read and checks it before each statement, and a
+concurrent unpublish wins. Pages and Posts keep their unguarded write on this
+path for now. Pages, Posts and Projects read the published view
+(`draft: false`). A failed
 read never fails the save. After a commit, a failed read is logged and the rows
 stay: any unpublish or tighter metadata was already applied in the content
 transaction. With no transaction, nothing applied it, so a failed read on a
