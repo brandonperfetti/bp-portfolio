@@ -10,6 +10,7 @@ import {
   Projects,
   validateRepository,
 } from '@/collections/Projects'
+import { refuseDraftWithoutTransaction } from '@/hooks/refuseDraftWithoutTransaction'
 
 /**
  * Field and rule pins for the Projects case-study fields (#567).
@@ -108,6 +109,12 @@ describe('Projects publish state (#581)', () => {
     // which the unpublish detection in the Corvus and purge hooks reads.
     const versions = Projects.versions as { drafts?: { autosave?: unknown } }
     expect(versions.drafts?.autosave).toBeUndefined()
+  })
+
+  it('refuses a withdrawal with no transaction to carry its Corvus delete', () => {
+    expect(Projects.hooks?.beforeChange).toContain(
+      refuseDraftWithoutTransaction,
+    )
   })
 })
 

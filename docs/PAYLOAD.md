@@ -56,7 +56,9 @@ Payload is the single source of truth for site content. Admin at `/admin`
   `drafts.validate` on, and `authenticatedOrPublished` reads, so a visitor,
   `/projects`, Corvus and the bpOS snapshot see published projects only. The
   migration published every existing project and gave each a version row,
-  because the admin list reads the versions table only. **TechStack**
+  because the admin list reads the versions table only. The slug is unique
+  and freezes at publish (§"Slugs and paths"), and a draft save or unpublish
+  needs a transaction, so its Corvus delete lands with it. **TechStack**
   (name/category/proficiency/logo/url/githubRepo),
   **Uses** (category-grouped tools), **Categories**, **Tags**, **Media**
   (Blob-backed), **Users** (admin operators).
@@ -541,8 +543,13 @@ added here that needs "the value the site is currently serving" must do the
 same; `previousDoc` is not it.
 
 Scope: only **Posts** and **Pages** are slug-routed (`slugPaths.ts`).
-Categories, Tags, Projects, Authors and WorkHistory carry a slug with no public
-URL behind it and keep the plain derive-from-title behaviour.
+**Projects** are frozen ahead of their route (#581,
+`SLUG_FROZEN_UNROUTED_COLLECTIONS`): bpOS links to `/projects/<slug>` and #582
+serves it, so a published project's slug holds until the editor unlocks it.
+A project rename writes no redirect row yet; #582 moves Projects into the
+routed map and turns that on. Categories, Tags, Authors and WorkHistory carry
+a slug with no public URL behind it and keep the plain derive-from-title
+behaviour.
 
 **WorkHistory's slug is an addressing key, not a route (#137).** It is `unique`
 and derives from `company`. Nothing resolves a `work-history` row by URL — the

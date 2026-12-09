@@ -626,9 +626,13 @@ over a card grid.
   deletes the rows, both pinned by test (`chunking.test.ts`,
   `embeddingsStore.test.ts`, `corvusEmbeddings.test.ts`, and on Postgres
   `evals/project-embeddings-integration.test.ts`). The backfill reads the
-  published view (`draft: false`) for Pages and Projects as for posts. A
-  project keeps the flat collections' row guard after a commit: any write
-  moves its `xmin`, publish state included.
+  published view (`draft: false`) for Pages and Projects as for posts, and
+  writes each under the same source guard as the hook
+  (`guardEmbeddingSource`), so a document unpublished after the read keeps no
+  rows. A project is guarded on its `_status` and `updated_at`; it has no
+  `published_at` column to check. Projects also refuse an unpublish with no
+  transaction (`refuseDraftWithoutTransaction`), so the delete always lands
+  with it.
 - **The hooks** are the same `refreshCorvusEmbeddings`/`deleteCorvusEmbeddings`
   pair every embedded collection carries; a path cascade's descendant updates
   re-run it, and a moved Page's new citation lands through the metadata-only
@@ -678,8 +682,11 @@ is applied before `afterChange` runs, so that `doc` can lack a Page's `layout`
 or a Post's `content`, and chunking it deleted a published document's rows.
 Every refresh reads the stored document back in full first: after the commit,
 or straight away for a write with no transaction (a Local-API
-`disableTransaction` update of a Page or a flat collection; Posts refuse those
-writes). Pages, Posts and Projects read the published view (`draft: false`). A failed
+`disableTransaction` update of a Page, a Project or a flat collection; Posts
+refuse those writes, and Projects refuse a draft save or unpublish without
+one). Either way the write has committed, so a Project's refresh checks the
+stored row's publish state before each statement, and a concurrent unpublish
+wins. Pages and Posts keep their unguarded write on this path for now. Pages, Posts and Projects read the published view (`draft: false`). A failed
 read never fails the save. After a commit, a failed read is logged and the rows
 stay: any unpublish or tighter metadata was already applied in the content
 transaction. With no transaction, nothing applied it, so a failed read on a

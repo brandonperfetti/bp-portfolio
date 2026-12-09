@@ -1500,7 +1500,7 @@ export interface Project {
    */
   sortOrder?: number | null;
   /**
-   * The project’s address: /projects/<slug> on this site, and bpOS’s link to it. Derived from the title. One project per slug.
+   * The project’s address: /projects/<slug> on this site, and bpOS’s link to it. Derived from the title until the project is published, then fixed unless you unlock it. One project per slug.
    */
   slug?: string | null;
   slugLock?: boolean | null;

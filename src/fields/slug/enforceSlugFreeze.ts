@@ -1,7 +1,7 @@
 import type { FieldHook } from 'payload'
 
 import { findPublishedSlug } from './findPublishedSlug'
-import { isSlugRoutedCollection } from './slugPaths'
+import { isSlugFrozenCollection } from './slugPaths'
 
 /**
  * `beforeValidate` field hook that freezes a published document's slug: once a
@@ -30,9 +30,10 @@ import { isSlugRoutedCollection } from './slugPaths'
  * migration and no schema change.
  *
  * **Scope.** Only drafts-enabled collections are considered, because "has been
- * published" is the whole premise. Posts and Pages are the only slug-routed
- * collections (`slugPaths.ts`); Categories/Tags/Projects/Authors keep today's
- * derive-from-title behaviour untouched.
+ * published" is the whole premise. Posts and Pages are the slug-routed
+ * collections (`slugPaths.ts`); Projects are frozen ahead of their route
+ * (`SLUG_FROZEN_UNROUTED_COLLECTIONS`, #581). Categories/Tags/Authors keep
+ * today's derive-from-title behaviour untouched.
  *
  * **Cost.** The common paths cost nothing: an unchanged slug and an
  * `originalDoc` that is already the published row both return without a query.
@@ -57,8 +58,9 @@ export const enforceSlugFreeze =
     if (!collection?.versions?.drafts) return value
     // No public URL behind the slug => nothing to freeze. `slugPaths.ts` is the
     // single place that decides this, so adding a slug-routed collection there
-    // extends the freeze to it automatically.
-    if (!isSlugRoutedCollection(collection.slug)) return value
+    // extends the freeze to it automatically; Projects are frozen ahead of
+    // their route (#581).
+    if (!isSlugFrozenCollection(collection.slug)) return value
 
     // An explicit unlock is the ONE way a published URL is allowed to move.
     // Falling back to the stored value matters: while the stored `slugLock`

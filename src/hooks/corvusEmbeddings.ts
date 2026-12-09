@@ -264,11 +264,19 @@ function failOpen(
  *   per-row and are what retrieval filters on, so the store repairs them with a
  *   plain UPDATE (still no provider call) and reports `metadataUpdated`, which
  *   is logged distinctly below.
- * - **A published → draft transition DELETES the document's rows**, detected
- *   the same way `revalidatePost` detects it — a previously published doc
- *   arriving with a non-published `_status`. Unpublishing must remove
+ * - **An unpublish DELETES the document's rows.** Unpublishing must remove
  *   content from retrieval, not merely stop refreshing it — otherwise
- *   unpublishing an article leaves Corvus still quoting it.
+ *   unpublishing an article leaves Corvus still quoting it. Inside a
+ *   transaction, `protectChangedDocument` reads the stored collection row and
+ *   deletes the rows of a Page, Post or Project that is no longer published,
+ *   in that same transaction, so a failed delete fails the unpublish. The
+ *   `previousDoc` → `doc` transition below (published → not published, as
+ *   `revalidatePost` detects it) is the delete for a write with no
+ *   transaction; Projects refuse such an unpublish outright
+ *   (`refuseDraftWithoutTransaction`, #581). Every after-commit refresh of a
+ *   drafted document, and a project's refresh with no transaction, checks the
+ *   stored row's publish state before each statement (`guardEmbeddingSource`),
+ *   so a concurrent unpublish wins.
  * - **A provider outage does not fail a content save.** Refresh failures are
  *   logged and the backfill can repair stale rows. Transaction checks and
  *   access restrictions can fail the save when its index safety cannot be
@@ -323,6 +331,7 @@ export const refreshCorvusEmbeddings = (
     { doc, previousDoc, req }: Parameters<CollectionAfterChangeHook>[0],
     afterCommit = false,
     guardedDb?: CorvusEmbeddingsDb,
+    guardSource = afterCommit,
   ) => {
     const { payload, context } = req
     if (context?.disableRevalidate) return doc
@@ -333,8 +342,10 @@ export const refreshCorvusEmbeddings = (
     let deadline: Deadline | null = null
     try {
       const current = doc as HookDoc
+      // A committed write's refresh checks the source row's publish state
+      // before each statement, so a concurrent unpublish wins (#581).
       const db =
-        afterCommit && (collection === 'pages' || collection === 'posts')
+        guardSource && hasCorvusDrafts(collection)
           ? guardEmbeddingSource(payload.db.drizzle, collection, current)
           : (guardedDb ?? drizzleOf(payload))
       if (!db) return doc
@@ -480,12 +491,15 @@ export const refreshCorvusEmbeddings = (
    * @param id - The saved document's id, already checked to be a number.
    * @param afterCommit - Whether the content transaction has committed.
    * @param guardedDb - A flat collection's row-guarded handle, after a commit.
+   * @param guardSource - Whether a drafted document's writes check its
+   * source row first; true whenever the content write has committed.
    */
   const refreshStored = async (
     args: Parameters<CollectionAfterChangeHook>[0],
     id: number,
     afterCommit: boolean,
     guardedDb?: CorvusEmbeddingsDb,
+    guardSource = afterCommit,
   ) => {
     const { doc, req } = args
     const current = await req.payload.findByID({
@@ -506,7 +520,12 @@ export const refreshCorvusEmbeddings = (
       })
       return
     }
-    await refresh({ ...args, doc: current }, afterCommit, guardedDb)
+    await refresh(
+      { ...args, doc: current },
+      afterCommit,
+      guardedDb,
+      guardSource,
+    )
   }
 
   /**
@@ -521,13 +540,26 @@ export const refreshCorvusEmbeddings = (
    * and keeps its rows. With no transaction there is none for the read to
    * kill. The hook returns Payload's own `doc`, so the response keeps the
    * caller's projection.
+   *
+   * **A project's source is guarded here (#581).** Both callers reach here
+   * with no transaction: `req.transactionID` absent, or a promise that
+   * resolves to none, which is the only case in which `queueCorvusAfterCommit`
+   * declines (an inactive session throws instead). The write has committed,
+   * so a project's writes check its source row first, as on the after-commit
+   * path, and a concurrent unpublish wins; Projects also refuse the unpublish
+   * itself without a transaction (`refuseDraftWithoutTransaction`). Pages and
+   * Posts keep their pre-#581 unguarded write here: the Postgres retrieval
+   * tier drives this path with synthetic posts that have no source row, and
+   * moving them is its own change.
+   *
+   * @param args - The hook's arguments.
    */
   const refreshNow = async (args: Parameters<CollectionAfterChangeHook>[0]) => {
     const { doc, req } = args
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc
     try {
-      await refreshStored(args, id, false)
+      await refreshStored(args, id, false, undefined, collection === 'projects')
     } catch (error) {
       if (!(error instanceof DraftLookupError) && hasCorvusDrafts(collection)) {
         const db = drizzleOf(req.payload)
@@ -578,17 +610,15 @@ export const refreshCorvusEmbeddings = (
       req,
       `${collection}:${id}`,
       async () => {
-        // Projects keep the flat row guard though they have drafts (#581): any
-        // write moves `xmin`, publish state included, and the Pages/Posts
-        // guard checks a `published_at` column projects do not have.
-        const guardedDb =
-          collection === 'pages' || collection === 'posts'
-            ? undefined
-            : await guardFlatEmbeddingSource(
-                req.payload.db.drizzle,
-                collection,
-                id,
-              )
+        // Drafted collections, Projects included (#581), take the
+        // publish-state guard inside `refresh`; the rest guard their row.
+        const guardedDb = hasCorvusDrafts(collection)
+          ? undefined
+          : await guardFlatEmbeddingSource(
+              req.payload.db.drizzle,
+              collection,
+              id,
+            )
         if (guardedDb === null) return
         await refreshStored({ ...args, req: committedReq }, id, true, guardedDb)
       },

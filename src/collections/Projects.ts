@@ -12,6 +12,7 @@ import {
   deleteCorvusEmbeddings,
   refreshCorvusEmbeddings,
 } from '@/hooks/corvusEmbeddings'
+import { refuseDraftWithoutTransaction } from '@/hooks/refuseDraftWithoutTransaction'
 
 /**
  * A GitHub repository address: `https://github.com/<owner>/<repo>`, exactly.
@@ -159,10 +160,12 @@ export const validateRepository: TextFieldValidation = (value, options) => {
  * - **The slug is unique** (#581): `/projects/<slug>` (#582) and bpOS's
  *   canonical link resolve a project by it, so two projects may not share
  *   one. The migration that added the constraint refuses to run over
- *   duplicate slugs rather than rewrite one. The published-slug freeze and the
- *   rename redirect (`enforceSlugFreeze`, `createPathRedirect`) apply only to
- *   a collection `slugPaths.ts` routes; Projects join it when #582 adds the
- *   route.
+ *   duplicate slugs rather than rewrite one.
+ * - **The slug freezes at publish** (#581): `enforceSlugFreeze` keeps a
+ *   published project's slug unless the editor unlocks it, through
+ *   `SLUG_FROZEN_UNROUTED_COLLECTIONS` in `slugPaths.ts`. The rename redirect
+ *   (`createPathRedirect`) and preview paths wait for #582, which routes
+ *   `/projects/<slug>`.
  */
 export const Projects: CollectionConfig = {
   slug: 'projects',
@@ -272,12 +275,13 @@ export const Projects: CollectionConfig = {
         unique: true,
         admin: {
           description:
-            'The project’s address: /projects/<slug> on this site, and bpOS’s link to it. Derived from the title. One project per slug.',
+            'The project’s address: /projects/<slug> on this site, and bpOS’s link to it. Derived from the title until the project is published, then fixed unless you unlock it. One project per slug.',
         },
       },
     }),
   ],
   hooks: {
+    beforeChange: [refuseDraftWithoutTransaction],
     afterChange: [
       revalidateCollectionTag('projects', ['/projects']),
       refreshCorvusEmbeddings('projects'),
