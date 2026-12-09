@@ -261,7 +261,9 @@ function failOpen(
  *
  * - **`context.disableRevalidate` is honoured**, exactly as the revalidation
  *   hooks beside this one do. The e2e seed and any bulk import set it, so a
- *   seed run spends no provider dollars and takes no provider latency.
+ *   seed run spends no provider dollars and takes no provider latency. A
+ *   project's withdrawal is the exception (#581): it still deletes the rows,
+ *   because the index must follow the stored publish state.
  * - **Drafts, unpublished docs, and autosave ticks are skipped.** Without
  *   this, a 100ms autosave interval would embed on every keystroke batch. The
  *   autosave guard runs BEFORE the unpublish branch: an autosave on a
@@ -606,9 +608,41 @@ export const refreshCorvusEmbeddings = (
     return doc
   }
 
+  /**
+   * A project's withdrawal, kept under `context.disableRevalidate` (#581).
+   *
+   * @remarks The flag lets trusted server code skip refresh work, but a
+   * project's Corvus rows must follow its stored publish state whatever the
+   * caller suppresses. Inside a transaction the stored row decides, as on the
+   * ordinary path (`protectChangedDocument`, which also keeps a draft saved
+   * over a live project). With none, Projects already refuse any status but
+   * `published` (`refuseDraftWithoutTransaction`), so a non-published `doc`
+   * here is a new draft, and deleting its rows is a no-op made safe.
+   *
+   * @param args - The hook's arguments.
+   */
+  const withdrawSuppressed = async (
+    args: Parameters<CollectionAfterChangeHook>[0],
+  ) => {
+    const { doc, req } = args
+    const id = Number(doc?.id)
+    if (!Number.isFinite(id)) return
+    if (await corvusTransaction(req)) {
+      await protectChangedDocument(req, 'projects', id, true)
+      return
+    }
+    if (isPublished(doc as HookDoc)) return
+    const db = drizzleOf(req.payload)
+    if (db) await deleteDocumentEmbeddings(db, 'projects', id)
+  }
+
   return async (args) => {
     const { doc, req } = args
-    if (req.context?.disableRevalidate || isAutosaveTick(req)) return doc
+    if (req.context?.disableRevalidate) {
+      if (collection === 'projects') await withdrawSuppressed(args)
+      return doc
+    }
+    if (isAutosaveTick(req)) return doc
     if (!req.transactionID) return refreshNow(args)
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc
@@ -672,12 +706,17 @@ export const refreshCorvusEmbeddings = (
 export const deleteCorvusEmbeddings = (
   collection: CorvusCollectionSlug,
 ): CollectionAfterDeleteHook => {
+  // A deleted project's rows go whatever the caller suppresses (#581): the
+  // flag skips refresh work, and a project's index must follow its stored
+  // state. Its delete is one indexed statement with no provider call.
+  const suppressed = (req: PayloadRequest) =>
+    Boolean(req.context?.disableRevalidate) && collection !== 'projects'
   const remove = async (
     { doc, req }: Parameters<CollectionAfterDeleteHook>[0],
     afterCommit = false,
   ) => {
-    const { payload, context } = req
-    if (context?.disableRevalidate) return doc
+    const { payload } = req
+    if (suppressed(req)) return doc
 
     let deadline: Deadline | null = null
     try {
@@ -740,7 +779,7 @@ export const deleteCorvusEmbeddings = (
 
   return async (args) => {
     const { doc, req } = args
-    if (req.context?.disableRevalidate) return doc
+    if (suppressed(req)) return doc
     if (!req.transactionID) return remove(args)
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  findLastPublishedSlug,
   findMainTableRow,
   findPublishedRow,
   findPublishedSlug,
@@ -146,5 +147,37 @@ describe('findPublishedSlug', () => {
     await expect(
       findPublishedSlug(makeReq([{ path: 'work/a' }]).req, 'posts', 7),
     ).resolves.toBeNull()
+  })
+})
+
+describe('findLastPublishedSlug (#581)', () => {
+  it('reads the newest published version of that document, on the request', async () => {
+    const findVersions = vi.fn(async (args: Record<string, unknown>) => {
+      void args
+      return { docs: [{ version: { slug: 'eslint-plugin' } }] }
+    })
+    const req = { payload: { findVersions } } as never
+
+    await expect(findLastPublishedSlug(req, 'projects', 4)).resolves.toBe(
+      'eslint-plugin',
+    )
+    const [args] = findVersions.mock.calls[0]
+    expect(args.collection).toBe('projects')
+    expect(args.sort).toBe('-updatedAt')
+    expect(args.limit).toBe(1)
+    expect(args.req).toBe(req)
+    expect(args.where).toEqual({
+      and: [
+        { parent: { equals: 4 } },
+        { 'version._status': { equals: 'published' } },
+      ],
+    })
+  })
+
+  it('returns null when no published version exists', async () => {
+    const req = {
+      payload: { findVersions: vi.fn(async () => ({ docs: [] })) },
+    } as never
+    await expect(findLastPublishedSlug(req, 'projects', 4)).resolves.toBeNull()
   })
 })

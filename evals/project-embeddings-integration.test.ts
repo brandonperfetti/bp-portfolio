@@ -15,7 +15,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
  *   left behind;
  * - a refresh writes nothing once its snapshot of the source is stale;
  * - a project created as a draft is never embedded;
- * - a published project's slug is frozen (the slug lock).
+ * - a published project's slug is frozen (the slug lock), through a full
+ *   unpublish too;
+ * - `disableRevalidate` still withdraws a project's rows.
  *
  * The embedder is stubbed, so this tier never reaches a provider.
  */
@@ -286,6 +288,54 @@ describe.skipIf(!connectionString)(
       expect(visible.docs.every((doc) => doc._status === 'published')).toBe(
         true,
       )
+    })
+
+    it('withdraws a project under disableRevalidate, on unpublish and delete', async () => {
+      // The flag skips refresh work for trusted server code; it must not
+      // leave a withdrawn project retrievable.
+      const unpublished = await publishedProject('quiet-unpublish', 'quiettext')
+      await payload.update({
+        collection: 'projects',
+        id: unpublished,
+        overrideAccess: true,
+        context: { disableRevalidate: true },
+        data: { _status: 'draft' },
+      })
+      expect(await rows(unpublished)).toEqual([])
+
+      const deleted = await publishedProject('quiet-delete', 'quiettext')
+      expect((await rows(deleted)).length).toBeGreaterThan(0)
+      await payload.delete({
+        collection: 'projects',
+        id: deleted,
+        overrideAccess: true,
+        context: { disableRevalidate: true },
+      })
+      expect(await rows(deleted)).toEqual([])
+    })
+
+    it('holds a locked slug through a full unpublish and republish (#581)', async () => {
+      const id = await publishedProject('held', 'heldtext')
+      await payload.update({
+        collection: 'projects',
+        id,
+        overrideAccess: true,
+        data: { _status: 'draft' },
+      })
+
+      // The admin re-derives from the title once nothing is published; the
+      // server keeps the slug bpOS already linked.
+      const republished = await payload.update({
+        collection: 'projects',
+        id,
+        overrideAccess: true,
+        data: {
+          _status: 'published',
+          title: `${MARKER} held renamed`,
+          slug: `${MARKER}-held-renamed`,
+        },
+      })
+      expect(republished.slug).toBe(`${MARKER}-held`)
     })
 
     it('keeps a published project’s slug through a rename (#581)', async () => {

@@ -154,3 +154,44 @@ export const findPublishedSlug = async (
   const slug = (await findPublishedRow(req, collectionSlug, id))?.slug
   return typeof slug === 'string' && slug.length > 0 ? slug : null
 }
+
+/**
+ * The slug of a document's most recent published version, live or not.
+ *
+ * @param req - The in-flight request, forwarded so the lookup joins the same
+ * transaction as the write that triggered it.
+ * @param collectionSlug - A slug-frozen collection (`slugPaths.ts`).
+ * @param id - The document id.
+ * @returns The last published slug, or `null` when the document was never
+ * published or its published versions were pruned.
+ *
+ * @remarks For a collection frozen ahead of its route (Projects, #581).
+ * After a full unpublish there is no published row, so
+ * {@link findPublishedSlug} returns nothing, and a republish could otherwise
+ * move a locked slug that bpOS has already linked. A routed collection does
+ * not need it: its rename writes a redirect. One indexed versions read,
+ * only on the branch where the slug is moving and no published row exists.
+ */
+export const findLastPublishedSlug = async (
+  req: PayloadRequest,
+  collectionSlug: SlugFrozenCollection,
+  id: number | string,
+): Promise<null | string> => {
+  const { docs } = await req.payload.findVersions({
+    collection: collectionSlug,
+    depth: 0,
+    limit: 1,
+    overrideAccess: true,
+    pagination: false,
+    req,
+    sort: '-updatedAt',
+    where: {
+      and: [
+        { parent: { equals: id } },
+        { 'version._status': { equals: 'published' } },
+      ],
+    },
+  })
+  const slug = (docs[0]?.version as { slug?: unknown } | undefined)?.slug
+  return typeof slug === 'string' && slug.length > 0 ? slug : null
+}
