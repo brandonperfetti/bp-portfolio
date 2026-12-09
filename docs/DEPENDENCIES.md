@@ -11,6 +11,10 @@ one set, version-locked.
 - `@payloadcms/richtext-lexical` — editor; Posts registers list/quote/upload
   features the migration requires (see docs/PAYLOAD.md).
 - `@payloadcms/storage-vercel-blob` — media storage.
+- `@vercel/blob` — the Blob SDK that adapter already resolves, pinned to the
+  same version and listed directly for `scripts/media-backup.ts seed` (#548),
+  which copies backed-up media into a store create-only. The scheduled backup
+  never loads it: it runs on a bare checkout and holds no Blob credential.
 - `@payloadcms/plugin-seo|redirects|search|mcp` — SEO fields, editorial
   redirects, search index, agent MCP endpoint.
 - `@payloadcms/email-resend` — Resend transactional email (first-party

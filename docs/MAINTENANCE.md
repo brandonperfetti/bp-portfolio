@@ -90,7 +90,9 @@
   the exposed schemas could no longer leak rows on its own. What must never
   be exposed or created there: `docs/SECURITY.md` § Operational data and
   infrastructure.
-  Blob store `bp-portfolio-media` is public-read.
+  Blob stores, both public-read (#548): `bp-portfolio-media` for production,
+  `bp-portfolio-media-staging` for the `staging` custom environment and the
+  Preview target (PR previews).
 - **Sentry (#73)**: env vars `NEXT_PUBLIC_SENTRY_DSN` / `SENTRY_DSN` /
   `SENTRY_AUTH_TOKEN` / `SENTRY_ORG` / `SENTRY_PROJECT` (+ optional
   `NEXT_PUBLIC_SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE`) live in Vercel's
@@ -139,8 +141,14 @@
   variant's; `scripts/media-backup-references.sql`, in a `READ ONLY`
   transaction the SQL asserts itself, since the Supabase pooler drops
   `PGOPTIONS`), copies the new and changed ones from their
-  **public** Blob URLs into the **private R2 bucket
-  `bp-portfolio-media-backups`**, writes a dated manifest, then checks that
+  **public** Blob URLs, each database's from its own store (#548:
+  production first, so a file both name is copied from production's store,
+  or from staging's when production answers 404; an error or any status
+  but 200 or 404 from production fails that file, and staging's copy is
+  never used in its place. Every store that names a file must serve it, or
+  the check fails), into
+  the **private R2 bucket `bp-portfolio-media-backups`**, writes a dated
+  manifest, then checks that
   every media file is in that manifest with its bytes in R2 (each database
   must name at least one file). It fails closed: a file the store now answers
   404 for fails, even when its earlier R2 copy is kept (`retained`), since a
@@ -185,6 +193,41 @@
   read its key from the newest manifest (`entries`, or `unreferenced` for a
   file whose media row is gone) and copy that object back to its pathname; an
   entry whose `key` is `null` has no verified copy.
+  **Seeding the staging store (#548).** After a production dump is restored
+  into staging, or whenever the backup reports a staging file its store does
+  not serve, copy staging's files into `bp-portfolio-media-staging` from the
+  backup: write staging's references (`psql "$SUPABASE_DB_URL" -q -At -f
+scripts/media-backup-references.sql > refs-staging.jsonl`), run the backup
+  once if a file is new since the last run, then `node
+scripts/media-backup.ts seed --refs refs-staging.jsonl --origin
+https://6h0szc1qzcsstrxa.public.blob.vercel-storage.com --out <dir>
+--dry-run`, and again without `--dry-run`. It needs R2 read credentials
+  in the AWS variables and `R2_MEDIA_BACKUP_BUCKET`, plus
+  `MEDIA_SEED_BLOB_READ_WRITE_TOKEN`, the staging store's token: the
+  Preview target's `STAGING_MEDIA_BLOB_READ_WRITE_TOKEN` in Vercel, put
+  into that process's environment only, never `.env.local`. It is
+  create-only: a file already there is left alone, nothing is deleted, and
+  bytes that disagree with the manifest are refused. First run 2026-12-08:
+  177 files, 177 in place [#548].
+  **Order when pointing an environment at a store:** seed the store first,
+  then switch that environment's `BLOB_READ_WRITE_TOKEN` and redeploy, then
+  run the backup; switched first, its images 404 until the seed lands.
+  **Undo the separation:** set the `staging` environment's and the Preview
+  target's `BLOB_READ_WRITE_TOKEN` back to `bp-portfolio-media`'s read-write
+  token (Vercel → Storage → bp-portfolio-media), redeploy staging, set the
+  workflow's `MEDIA_BLOB_ORIGIN_STAGING` back to production's origin, drop
+  the distinct-stores assertion (`expect(production).not.toBe(staging)`) in
+  `scripts/media-backup-workflow.test.ts`, and correct the staging origin
+  named in `docs/WORKFLOW.md` § Local database and above.
+  Before switching the token, copy into `bp-portfolio-media` every file
+  staging names that it lacks: the seed above, with that store's token and
+  origin, against staging's current references (create-only, so production's
+  files are never touched). Staging's own uploads since 2026-12-08 are only in
+  the staging store. And any file production replaced or deleted since is
+  gone from `bp-portfolio-media`, though staging may still name it. Copying
+  one back puts a file production deleted on that store's public URL again;
+  staging already serves it publicly, but check the list first if any such
+  delete was meant to unpublish it.
 - **Served-prefix audit (weekly, #206)**:
   `.github/workflows/audit-served-prefix.yml` runs
   `scripts/audit-served-prefix.sql` against production every Monday 06:41 UTC
