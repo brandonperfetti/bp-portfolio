@@ -525,10 +525,13 @@ there, because the link really does leave the site.
 
 ## Persona scope
 
-Corvus's scope is **broad by design** (#77 follow-up): a genuinely useful
-general assistant (software engineering, product/PM, technology,
-entrepreneurship, general Q&A) with Brandon's work as its **home base**, not
-its fence. It surfaces Brandon's articles/projects when relevant but does not
+Corvus presents itself as the AI that knows Brandon's work (#560, shipped in
+v2026.12.08): Brandon is its **main subject**, the `/corvus` copy invites
+visitors to ask about him, and it points them to his work when that answers
+the question. Its answer scope is still **broad** (#77 follow-up): it helps
+with software engineering, product/PM, technology, entrepreneurship and
+general questions, with Brandon's work as its **home base**, not its fence.
+#560 changed how Corvus introduces itself, not what it answers; it does not
 decline general questions. The only hard declines are what any responsible
 assistant refuses — harmful/disallowed content, and using the site as free
 bulk-content or homework-cheating infrastructure. The anon free-message gate

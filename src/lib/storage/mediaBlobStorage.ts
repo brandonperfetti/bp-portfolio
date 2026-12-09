@@ -10,10 +10,12 @@ import { buildMediaBlobUrl } from './mediaBlobUrl'
  * these options against an in-memory store (`mediaBlobStorage.test.ts`).
  *
  * **New uploads can never overwrite an existing object (#452).** Staging and
- * production share one Blob store but not one database
- * (`docs/CONTENT_WORKFLOW.md` § Gotchas). Payload picks a "safe" filename by
- * checking only this environment's `media` rows (`getSafeFileName`), and the
- * adapter always writes with `allowOverwrite: true`
+ * production shared one Blob store but not one database when this was
+ * written; since #548 each has its own store (`docs/CONTENT_WORKFLOW.md`
+ * § Gotchas), and the suffix still keeps every upload off any existing name.
+ * Payload picks a "safe" filename by checking only this environment's `media`
+ * rows (`getSafeFileName`), and the adapter always writes with
+ * `allowOverwrite: true`
  * [source: storage-vercel-blob 3.94.2 `dist/uploadFile.js`], so a name free
  * here but used by the other environment was written over in place.
  * `addRandomSuffix: true` makes the store append a random token to every new

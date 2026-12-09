@@ -14,6 +14,16 @@
 # the failure this backup exists to survive. An object no media row names is
 # not copied; `vercel storage inspect` gives the store's total for comparison.
 #
+# One store per database (#548): production's files are read from production's
+# Blob store and staging's from staging's (since 2026-12-08 staging and its
+# previews upload to their own store). Production is listed first, so a file
+# both databases name is copied from production's store, or from staging's
+# when production answers 404; an error or any status but 200 or 404 from
+# production fails that file, and staging's copy is never used in its place.
+# Every store that names the file must answer 200 for it, or the check fails,
+# because a page in that environment would link a file its own store does not
+# serve.
+#
 # Where it goes: the PRIVATE Cloudflare R2 bucket bp-portfolio-media-backups,
 # off Vercel, under its own token, so losing the Blob store, the Vercel account
 # or the Blob credential leaves the copy intact.
@@ -107,9 +117,10 @@ env:
   # patch release must not change behaviour underneath a scheduled run. Keep in
   # step with ci.yml's NODE_VERSION when that moves.
   NODE_VERSION: '24.22.3'
-  # Names, not secrets.
+  # Names, not secrets: each database's public Blob store origin (#548).
   R2_MEDIA_BACKUP_BUCKET: bp-portfolio-media-backups
-  MEDIA_BLOB_ORIGIN: https://t8wdoiziaix3go2s.public.blob.vercel-storage.com
+  MEDIA_BLOB_ORIGIN_PRODUCTION: https://t8wdoiziaix3go2s.public.blob.vercel-storage.com # bp-portfolio-media
+  MEDIA_BLOB_ORIGIN_STAGING: https://6h0szc1qzcsstrxa.public.blob.vercel-storage.com # bp-portfolio-media-staging
 
 jobs:
   backup:
@@ -177,8 +188,8 @@ jobs:
           test -n "$AWS_SECRET_ACCESS_KEY" || { echo "::error::R2_MEDIA_BACKUP_SECRET_ACCESS_KEY secret is not set"; exit 2; }
           test -n "$AWS_ENDPOINT_URL" || { echo "::error::R2_BACKUP_ENDPOINT secret is not set"; exit 2; }
           node scripts/media-backup.ts backup \
-            --refs "$RUNNER_TEMP/refs-staging.jsonl" \
-            --refs "$RUNNER_TEMP/refs-prod.jsonl" \
+            --refs "$RUNNER_TEMP/refs-prod.jsonl" --origin "$MEDIA_BLOB_ORIGIN_PRODUCTION" \
+            --refs "$RUNNER_TEMP/refs-staging.jsonl" --origin "$MEDIA_BLOB_ORIGIN_STAGING" \
             --out "$RUNNER_TEMP/media-backup"
 
       - name: Check every media file is in the newest manifest
@@ -191,8 +202,8 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/media-backup.ts check \
-            --refs "$RUNNER_TEMP/refs-staging.jsonl" \
-            --refs "$RUNNER_TEMP/refs-prod.jsonl"
+            --refs "$RUNNER_TEMP/refs-prod.jsonl" --origin "$MEDIA_BLOB_ORIGIN_PRODUCTION" \
+            --refs "$RUNNER_TEMP/refs-staging.jsonl" --origin "$MEDIA_BLOB_ORIGIN_STAGING"
 
   alert:
     name: Open an issue when the backup fails

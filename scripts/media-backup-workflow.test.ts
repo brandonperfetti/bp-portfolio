@@ -105,6 +105,24 @@ describe('media-backup.yml (#328)', () => {
     expect(code).toContain("grep -q -- '--if-none-match'")
   })
 
+  it("reads each database's files from its own store, production's first (#548)", () => {
+    expect(code).not.toMatch(/MEDIA_BLOB_ORIGIN:/)
+    const origin = (name: string) =>
+      new RegExp(`${name}: (\\S+)`).exec(code)?.[1]
+    const production = origin('MEDIA_BLOB_ORIGIN_PRODUCTION')
+    const staging = origin('MEDIA_BLOB_ORIGIN_STAGING')
+    for (const value of [production, staging]) {
+      expect(value).toMatch(
+        /^https:\/\/[a-z0-9]+\.public\.blob\.vercel-storage\.com$/,
+      )
+    }
+    expect(production).not.toBe(staging)
+    const pairs =
+      '--refs "$RUNNER_TEMP/refs-prod.jsonl" --origin "$MEDIA_BLOB_ORIGIN_PRODUCTION" \\\n' +
+      '            --refs "$RUNNER_TEMP/refs-staging.jsonl" --origin "$MEDIA_BLOB_ORIGIN_STAGING"'
+    expect(code.split(pairs)).toHaveLength(3)
+  })
+
   it('runs the manifest check after the copy', () => {
     expect(code.indexOf('media-backup.ts backup')).toBeGreaterThan(0)
     expect(code.indexOf('media-backup.ts check')).toBeGreaterThan(
