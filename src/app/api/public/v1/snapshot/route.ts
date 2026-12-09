@@ -18,7 +18,10 @@ import { getBposSnapshot } from '@/lib/bpos/snapshot'
  * shared-cache lifetime: a CDN copy would not be purged by tag and could
  * outlive the publish that #569's deploy hook rebuilds bpOS for.
  * `connection()` keeps the handler dynamic, so each request reads the
- * tag-purged data cache instead of a build-time prerender.
+ * tag-purged data cache instead of a build-time prerender. Next runs the
+ * purge after the CMS save has answered (`waitUntil`), so a read in the
+ * moments between can still see the old entry; #569's deploy hook builds bpOS
+ * minutes after a publish, well past that window.
  *
  * **No CORS.** bpOS fetches this server-side during its build, so the route
  * sends no `Access-Control-Allow-Origin` and browsers on other origins cannot

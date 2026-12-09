@@ -8,6 +8,8 @@ import type {
   Use,
   WorkHistory,
 } from '@/payload-types'
+import { isHttpsUrl } from '@/collections/Certifications'
+import { formatSlug } from '@/fields/slug/formatSlug'
 
 /**
  * The bpOS snapshot, version 1: the one public projection bpOS (the
@@ -180,23 +182,24 @@ const names = (relations: unknown): { name: string }[] =>
     : []
 
 /**
- * Characters that render as nothing: whitespace, and the zero-width and
- * format characters an editor paste can carry (U+200B–U+200D, U+2060, U+FEFF,
- * U+00AD).
+ * Characters that render as nothing: whitespace, and the zero-width,
+ * direction and format characters an editor paste can carry (U+00AD, U+180E,
+ * U+200B–U+200F, U+202A–U+202E, U+2060–U+2064, U+2066–U+2069, U+FEFF).
  */
-const INVISIBLE = /[\s​-‍⁠﻿­]/g
+const INVISIBLE =
+  /[\s\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g
 
 /**
- * Whether a Lexical document shows anything: a text node with a visible
- * character, or an upload node (an image is visible without text).
+ * Whether a Lexical document holds any visible text.
  *
- * @remarks #567 stores the common emptied state (only blank paragraphs) as
- * `null` at save time; a tab-only or zero-width-only body slips past it by
- * design and is nulled here, on #568's acceptance list.
+ * @remarks The #567 decision is about visible **text**: #567 stores the common
+ * emptied state (only blank paragraphs) as `null` at save time, and a body of
+ * only tabs, zero-width or direction marks slips past it by design and is
+ * nulled here, on #568's acceptance list. An image with no words is not a
+ * case study, so non-text nodes do not count.
  */
 export const hasVisibleContent = (node: unknown): boolean => {
   if (!isObject(node)) return false
-  if (node.type === 'upload') return true
   if (
     typeof node.text === 'string' &&
     node.text.replace(INVISIBLE, '') !== ''
@@ -207,18 +210,35 @@ export const hasVisibleContent = (node: unknown): boolean => {
   return Array.isArray(children) && children.some(hasVisibleContent)
 }
 
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}/
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/
 
-/** The UTC calendar day of a stored date, or `null` when it is not a date. */
-const utcDay = (value: unknown): string | null => {
+/**
+ * The UTC day number of a stored date, or `null` when it is not a real date.
+ *
+ * @remarks The calendar date is checked on its own, because `Date.parse`
+ * rolls an impossible day forward (`2025-02-29` reads as 1 March) instead of
+ * refusing it. A day number rather than an ISO slice, as in #566's validator,
+ * so the comparison never depends on string shape.
+ */
+const utcDay = (value: unknown): number | null => {
   if (typeof value !== 'string') return null
+  const match = ISO_DATE.exec(value)
+  if (!match) return null
+  const [year, month, day] = match.slice(1).map(Number)
+  const calendar = new Date(Date.UTC(year, month - 1, day))
+  if (
+    calendar.getUTCFullYear() !== year ||
+    calendar.getUTCMonth() !== month - 1 ||
+    calendar.getUTCDate() !== day
+  ) {
+    return null
+  }
   const time = Date.parse(value)
-  if (Number.isNaN(time) || !ISO_DAY.test(value)) return null
-  return new Date(time).toISOString().slice(0, 10)
+  return Number.isNaN(time) ? null : Math.floor(time / 86_400_000)
 }
 
 /**
- * `expiryDate` under #566's contract: a valid date on or after the issue
+ * `expiryDate` under #566's contract: a real date on or after the issue
  * date's UTC day, otherwise `null`.
  *
  * @remarks Save-time validation covers the admin form; a raw API write can
@@ -230,51 +250,49 @@ export const projectExpiry = (
   issuedDate: unknown,
 ): string | null => {
   const expiry = utcDay(expiryDate)
-  if (!expiry) return null
+  if (expiry === null) return null
   const issued = utcDay(issuedDate)
-  if (issued && expiry < issued) return null
+  if (issued !== null && expiry < issued) return null
   return expiryDate as string
 }
 
 /**
- * `credentialUrl` under #566's contract: a single string starting `https://`
- * with a host, otherwise `null`.
+ * `credentialUrl` under #566's contract: a single string that #566's own
+ * {@link isHttpsUrl} accepts, otherwise `null`.
  */
-export const projectCredentialUrl = (value: unknown): string | null => {
-  if (typeof value !== 'string' || !value.startsWith('https://')) return null
-  try {
-    const url = new URL(value)
-    return url.protocol === 'https:' && url.hostname ? value : null
-  } catch {
-    return null
-  }
-}
+export const projectCredentialUrl = (value: unknown): string | null =>
+  typeof value === 'string' && isHttpsUrl(value) ? value : null
 
-/** The Identity global, with the same fallbacks the site's own pages use. */
+/**
+ * A certification slug the site's own formatter would have produced.
+ *
+ * @remarks A raw API write of `["aws"]` is stored as the JSON text
+ * `'["aws"]'`, which is a non-empty string; the formatter would never write
+ * it, so the fixed-point check leaves it out (#566).
+ */
+const isFormattedSlug = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '' && formatSlug(value) === value
+
+/**
+ * The Identity global. Only `name` falls back to the site constant, because
+ * it is required; every optional field the owner clears is an explicit
+ * `null` (or `[]`), as the contract says.
+ */
 export const projectIdentity = (
   identity: Partial<Identity> | null | undefined,
-  fallback: {
-    name: string
-    jobTitle: string
-    imageUrl: string
-    sameAs: readonly string[]
-    summary: string
-  },
+  fallback: { name: string; summary: string },
   ctx: ProjectionContext,
 ): BposIdentity => {
-  const sameAs = (identity?.sameAs ?? []).flatMap((entry) =>
-    text(entry?.url) ? [{ url: entry.url }] : [],
-  )
-  const name = text(identity?.name) ?? fallback.name
-  const image = projectImage(identity?.image, ctx)
   const resume = projectImage(identity?.resume, ctx)
   return {
-    name,
-    jobTitle: text(identity?.jobTitle) ?? fallback.jobTitle,
+    name: text(identity?.name) ?? fallback.name,
+    jobTitle: text(identity?.jobTitle),
     email: text(identity?.email)?.trim() ?? null,
-    image: image ?? { url: fallback.imageUrl, alt: name },
+    image: projectImage(identity?.image, ctx),
     resume: resume ? { url: resume.url } : null,
-    sameAs: sameAs.length ? sameAs : fallback.sameAs.map((url) => ({ url })),
+    sameAs: (identity?.sameAs ?? []).flatMap((entry) =>
+      text(entry?.url) ? [{ url: entry.url }] : [],
+    ),
     summary: fallback.summary,
   }
 }
@@ -373,14 +391,14 @@ export const projectPost = (
 
 /**
  * One certification under #566's read-time contract, or `null` (left out)
- * when its slug is not a non-empty string.
+ * when its slug is not one the site's formatter would produce.
  */
 export const projectCertification = (
   cert: Certification,
   ctx: ProjectionContext,
 ): BposCertification | null => {
-  const slug = text(cert.slug)
-  if (!slug) return null
+  if (!isFormattedSlug(cert.slug)) return null
+  const slug = cert.slug
   return {
     id: cert.id,
     slug,

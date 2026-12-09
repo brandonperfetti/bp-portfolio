@@ -195,6 +195,30 @@ describe.skipIf(!connectionString)(
       expect(JSON.stringify(snapshot)).not.toContain(BODY.gated)
     })
 
+    it('never reads a gated body, even when asked for it by id', async () => {
+      const { readPublicPostContent } = await import('../src/lib/bpos/snapshot')
+      const gated = await payload.find({
+        collection: 'posts',
+        where: { slug: { equals: SLUGS.gated } },
+        overrideAccess: true,
+        depth: 0,
+      })
+      const id = gated.docs[0]?.id as number
+      // Control: a content-only select hides the visibility from the body's
+      // field rule, which then reads the row as public. This is why the
+      // reader selects `access` too; if Payload ever stops doing this, the
+      // control fails and the comment in snapshot.ts can be revisited.
+      const contentOnly = await payload.find({
+        collection: 'posts',
+        where: { id: { equals: id } },
+        overrideAccess: false,
+        depth: 0,
+        select: { content: true },
+      })
+      expect(JSON.stringify(contentOnly.docs[0]?.content)).toContain(BODY.gated)
+      expect(await readPublicPostContent(payload, id)).toBeNull()
+    })
+
     it('leaves drafts out entirely', () => {
       const serialized = JSON.stringify(snapshot)
       expect(serialized).not.toContain(SLUGS.draft)
