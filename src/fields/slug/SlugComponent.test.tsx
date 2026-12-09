@@ -42,26 +42,36 @@ vi.mock('@payloadcms/ui', () => ({
   // (`dist/fields/Text/Input.js`: `...(htmlAttributes ?? {})` after every
   // built-in attribute). A mock that dropped it would let the a11y assertion
   // below pass against a component that never wired anything up.
+  // Payload's FieldError renders the message only while the error shows, and
+  // with no id of its own (`dist/fields/FieldError/index.js`).
+  FieldError: ({ showError }: { showError?: boolean }) =>
+    showError ? <span>Slug is required.</span> : null,
   TextInput: ({
+    Error,
     htmlAttributes,
     readOnly,
     showError,
     value,
   }: {
+    Error?: React.ReactNode
     htmlAttributes?: Record<string, string>
     readOnly?: boolean
     showError?: boolean
     value?: string
   }) => (
-    <input
-      // A probe of the prop, not Payload's markup: the real input uses
-      // `showError` for its error styling and `FieldError`, not an attribute.
-      data-show-error={showError ? 'true' : undefined}
-      readOnly={readOnly}
-      value={value ?? ''}
-      onChange={() => {}}
-      {...(htmlAttributes ?? {})}
-    />
+    <>
+      {/* The real TextInput renders a custom `Error` in place of FieldError. */}
+      {Error}
+      <input
+        // A probe of the prop, not Payload's markup: the real input uses
+        // `showError` for its error styling and `FieldError`, not an attribute.
+        data-show-error={showError ? 'true' : undefined}
+        readOnly={readOnly}
+        value={value ?? ''}
+        onChange={() => {}}
+        {...(htmlAttributes ?? {})}
+      />
+    </>
   ),
   useDocumentInfo: () => ({
     collectionSlug: mocks.collectionSlug.value,
@@ -171,10 +181,21 @@ describe('SlugComponent required and error state (#566)', () => {
     expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBe(
       'true',
     )
-    // The guidance must stay linked while the editor corrects the field.
-    expect(
-      screen.getByRole('textbox').getAttribute('aria-describedby'),
-    ).toBeTruthy()
+    // The guidance stays linked while the editor corrects the field, and the
+    // error text is linked beside it.
+    const ids = (
+      screen.getByRole('textbox').getAttribute('aria-describedby') ?? ''
+    ).split(' ')
+    expect(ids).toHaveLength(2)
+    expect(document.getElementById(ids[0])?.className).toBe(
+      'slug-field-description',
+    )
+    expect(document.getElementById(ids[1])?.textContent).toBe(
+      'Slug is required.',
+    )
+    expect(screen.getByRole('textbox').getAttribute('aria-required')).toBe(
+      'true',
+    )
   })
 
   it('does not mark a required slug invalid before Payload shows an error', () => {
@@ -183,6 +204,13 @@ describe('SlugComponent required and error state (#566)', () => {
     } as never)
     expect(screen.getByText('Slug (required)')).toBeTruthy()
     expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBeNull()
+    expect(screen.getByRole('textbox').getAttribute('aria-required')).toBe(
+      'true',
+    )
+    // No error shown, so only the guidance describes the input.
+    expect(
+      screen.getByRole('textbox').getAttribute('aria-describedby'),
+    ).not.toContain(' ')
   })
 
   it('passes neither for an optional slug with no error', () => {
@@ -192,6 +220,7 @@ describe('SlugComponent required and error state (#566)', () => {
       screen.getByRole('textbox').getAttribute('data-show-error'),
     ).toBeNull()
     expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBeNull()
+    expect(screen.getByRole('textbox').getAttribute('aria-required')).toBeNull()
   })
 })
 
