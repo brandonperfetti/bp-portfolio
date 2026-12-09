@@ -38,14 +38,16 @@ vi.mock('@payloadcms/ui', () => ({
     </span>
   ),
   // `htmlAttributes` is spread onto the `<input>`, and spread LAST, because
-  // that is what the pinned `@payloadcms/ui@3.86.0` dist does
+  // that is what the pinned `@payloadcms/ui@3.94.2` dist does
   // (`dist/fields/Text/Input.js`: `...(htmlAttributes ?? {})` after every
   // built-in attribute). A mock that dropped it would let the a11y assertion
   // below pass against a component that never wired anything up.
   // Payload's FieldError renders the message only while the error shows, and
   // with no id of its own (`dist/fields/FieldError/index.js`).
-  FieldError: ({ showError }: { showError?: boolean }) =>
-    showError ? <span>Slug is required.</span> : null,
+  // It looks the message up by `path`, so the mock echoes the path it was
+  // given: a wrong path shows in the text the tests assert.
+  FieldError: ({ path, showError }: { path: string; showError?: boolean }) =>
+    showError ? <span>{`${path} is required.`}</span> : null,
   TextInput: ({
     Error,
     htmlAttributes,
@@ -191,7 +193,7 @@ describe('SlugComponent required and error state (#566)', () => {
       'slug-field-description',
     )
     expect(document.getElementById(ids[1])?.textContent).toBe(
-      'Slug is required.',
+      'slug is required.',
     )
     expect(screen.getByRole('textbox').getAttribute('aria-required')).toBe(
       'true',
@@ -211,6 +213,33 @@ describe('SlugComponent required and error state (#566)', () => {
     expect(
       screen.getByRole('textbox').getAttribute('aria-describedby'),
     ).not.toContain(' ')
+  })
+
+  it('gives each mounted slug field its own description and error ids', () => {
+    // A Post editor and a Page opened in its Parent drawer: two forms, both
+    // with a top-level `slug`, mounted at once.
+    mocks.showError.value = true
+    render(
+      <>
+        <SlugComponent
+          {...slugProps}
+          field={{ name: 'slug', type: 'text', label: 'Slug' } as never}
+        />
+        <SlugComponent
+          {...slugProps}
+          field={{ name: 'slug', type: 'text', label: 'Slug' } as never}
+        />
+      </>,
+    )
+    const [first, second] = screen.getAllByRole('textbox')
+    const firstIds = (first.getAttribute('aria-describedby') ?? '').split(' ')
+    const secondIds = (second.getAttribute('aria-describedby') ?? '').split(' ')
+    expect(firstIds).toHaveLength(2)
+    expect(secondIds).toHaveLength(2)
+    for (const id of [...firstIds, ...secondIds]) {
+      expect(document.querySelectorAll(`[id="${id}"]`)).toHaveLength(1)
+    }
+    expect(firstIds.some((id) => secondIds.includes(id))).toBe(false)
   })
 
   it('passes neither for an optional slug with no error', () => {
@@ -397,7 +426,10 @@ describe('SlugComponent', () => {
     const describedBy = screen
       .getByRole('textbox')
       .getAttribute('aria-describedby')
-    expect(describedBy).toBe('field-meta__slug-description')
-    expect(document.getElementById('field-meta__slug-description')).toBeTruthy()
+    // The path, then a per-instance suffix (see the two-form test above).
+    expect(describedBy).toMatch(/^field-meta__slug-[A-Za-z0-9]+-description$/)
+    expect(document.querySelector(`#${describedBy}`)?.className).toBe(
+      'slug-field-description',
+    )
   })
 })
