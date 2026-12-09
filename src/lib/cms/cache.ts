@@ -25,4 +25,5 @@ export const CMS_TAGS = {
   identity: 'global_identity',
   consent: 'global_cookie-consent',
   footer: 'global_footer',
+  certifications: 'certifications',
 } as const
