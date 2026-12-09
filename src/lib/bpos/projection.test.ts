@@ -327,6 +327,13 @@ describe('caseStudy at read time (#567 decision)', () => {
     ).toBeNull()
   })
 
+  it('keeps a body of one visible format character (U+0600)', () => {
+    const caseStudy = lexical('\u0600')
+    expect(
+      projectProject({ ...fullProject, caseStudy } as Project, ctx).caseStudy,
+    ).toBe(caseStudy)
+  })
+
   it('keeps a body with visible text', () => {
     const caseStudy = lexical('\tReal text')
     expect(
@@ -368,6 +375,15 @@ describe('certifications at read time (#566 decision)', () => {
     expect(
       projectExpiry('1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z'),
     ).toBeNull()
+  })
+
+  it('still compares against a 1970-01-01 issue date', () => {
+    expect(
+      projectExpiry('1969-12-31T00:00:00.000Z', '1970-01-01T00:00:00.000Z'),
+    ).toBeNull()
+    expect(
+      projectExpiry('1970-06-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z'),
+    ).toBe('1970-06-01T00:00:00.000Z')
   })
 
   it('keeps a real leap day', () => {
