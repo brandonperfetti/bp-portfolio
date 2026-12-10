@@ -589,7 +589,8 @@ path always sends an explicit `dimensions` provider option, which lets
 `-3-large` be swapped in later at 1536 with no migration at all.
 
 Embedded collections: `posts`, `pages`, `projects`, `uses`, `tech-stack`,
-`work-history`, plus the non-CMS `github-repos` (#147, below). Pages were left
+`work-history`, plus the non-CMS `github-repos` (#147, below) and
+`approved-account` (#559, below). Pages were left
 out by decision D8(b) as mostly layout chrome; #208 took them back in, text
 blocks only (§ Pages: text blocks only, below).
 
@@ -619,11 +620,27 @@ over a card grid.
 - **Chunks** pack exactly as a post's do (same packer, same overlap), under a
   `title — subtitle` prefix, cited at the Page's served path (`/work/brytecore`,
   `/` for the root).
-- **Drafts are never retrievable.** Pages are drafts-enabled, so `isEmbeddable`
-  refuses any `_status` but `published`, and an unpublish deletes the rows, both
-  pinned by test (`chunking.test.ts`, `embeddingsStore.test.ts`,
-  `corvusEmbeddings.test.ts`). The backfill reads the published view
-  (`draft: false`) for Pages as for posts.
+- **Drafts are never retrievable.** Pages are drafts-enabled, and so are
+  Projects since #581 (`CORVUS_DRAFTED_COLLECTIONS` in `chunking.ts`), so
+  `isEmbeddable` refuses any `_status` but `published`, and an unpublish
+  deletes the rows, both pinned by test (`chunking.test.ts`,
+  `embeddingsStore.test.ts`, `corvusEmbeddings.test.ts`, and on Postgres
+  `evals/project-embeddings-integration.test.ts`). The backfill reads the
+  published view (`draft: false`) for Pages and Projects as for posts, and
+  writes each under the publish-state source guard (`guardEmbeddingSource`),
+  so a document unpublished after the read keeps no rows. The backfill
+  guards a project on its `_status` and `updated_at`; it has no
+  `published_at` column to check. The hooks guard a project by its row
+  revision (`xmin`), as they do the flat collections. With no transaction,
+  a failed read removes a project's rows through that guard, so a later save
+  that has moved the row keeps its rows (`EmbeddingSourceChangedError`).
+  Projects refuse a draft
+  save or unpublish with no transaction (`refuseDraftWithoutTransaction`), so
+  the unpublish delete commits with the withdrawal or not at all, and
+  `context.disableRevalidate` does not skip a project's unpublish cleanup
+  inside a transaction, or its delete cleanup. A project deleted with no
+  transaction is cleaned up after the delete, best-effort, as any collection
+  is. Projects do not autosave, so `?autosave=true` does not skip their hook.
 - **The hooks** are the same `refreshCorvusEmbeddings`/`deleteCorvusEmbeddings`
   pair every embedded collection carries; a path cascade's descendant updates
   re-run it, and a moved Page's new citation lands through the metadata-only
@@ -652,7 +669,7 @@ and by a route test asserting that an anonymous request never receives a
 `visibility='gated'` chunk.
 
 The second is the publication embargo: `NULL` means "not a scheduled thing"
-(the four flat collections) and stays retrievable; a future `published_at`
+(the flat collections) and stays retrievable; a future `published_at`
 does not, matching how the rest of the site treats scheduled posts.
 
 Retrieval runs for **everyone**, not only signed-in visitors (decision D7(a)) —
@@ -665,22 +682,28 @@ and runs them after PostgreSQL confirms the content transaction committed
 (#462). It reloads the committed source before embedding. A rolled-back
 publish or subtree move cannot write new vectors or citation URLs, and
 provider calls never hold the content transaction open. The hook honours
-`context.disableRevalidate` and skips autosaves and draft saves over live
-content.
+`context.disableRevalidate`, which suppresses refresh work (a project's
+withdrawal cleanup still runs, inside its transaction), and skips autosaves
+and draft saves over live content.
 
 The hook never chunks the `doc` Payload hands it (#468). An update's `select`
 is applied before `afterChange` runs, so that `doc` can lack a Page's `layout`
 or a Post's `content`, and chunking it deleted a published document's rows.
 Every refresh reads the stored document back in full first: after the commit,
 or straight away for a write with no transaction (a Local-API
-`disableTransaction` update of a Page or a flat collection; Posts refuse those
-writes). Pages and Posts read the published view (`draft: false`). A failed
+`disableTransaction` update of a Page, a Project or a flat collection; Posts
+refuse those writes, and Projects refuse a draft save or unpublish without
+one). Either way the write has committed, so a Project's refresh captures
+its row revision before the read and checks it before each statement, and a
+concurrent unpublish wins. Pages and Posts keep their unguarded write on this
+path for now. Pages, Posts and Projects read the published view
+(`draft: false`). A failed
 read never fails the save. After a commit, a failed read is logged and the rows
 stay: any unpublish or tighter metadata was already applied in the content
 transaction. With no transaction, nothing applied it, so a failed read on a
-Page or Post removes the document's rows, since the save may have unpublished
-or embargoed it and only the read could show that; the next save or the
-backfill restores them. A flat collection keeps its rows. The hook still
+Page, Post or Project removes the document's rows, since the save may have
+unpublished or embargoed it and only the read could show that; the next save
+or the backfill restores them. A draft-free flat collection keeps its rows. The hook still
 returns Payload's projected `doc`, so the response keeps the caller's
 `select`.
 
@@ -945,6 +968,71 @@ three of three keyed trials, and with the fill it stated the figures and cited
 `/work/wr-studios` in three of three. The block requires that page
 (`cites-the-answering-page`), not just any role.
 
+### Approved accounts of Brandon's work (#559, 2026-12-08)
+
+Some of Brandon's best engineering examples have no page on this site: their
+evidence is private, or public somewhere Corvus cannot read (a pull request, a
+release). Asked about them on staging (2026-12-08, signed in), Corvus missed
+or speculated on every turn, as #558's baseline had. Brandon decided on
+2026-12-07 not to publish pages only to inform Corvus, so an account he
+approves word for word lives in code instead: `APPROVED_ACCOUNTS`
+(`src/lib/ai/approvedAccounts.ts`). Nothing in a row is read from anywhere
+else.
+
+**An entry** holds a kebab-case `slug` (the `doc_id` is a hash of it), a
+`title`, the `account` (the problem, what Brandon owned, the decision and how
+it was verified), a `notice` (that Brandon approved it, and what of it is
+public), and a `sourceUrl`: a site path, or a pull request, issue or release
+in a repository `PUBLIC_ACCOUNT_SOURCE_REPOS` names (today only
+`bp-portfolio`), or `null` when there is no public record.
+`assertPublishableAccount` refuses a malformed slug, an empty field, a URL or
+`github.com` address in any text, and any other `sourceUrl`. A well-formed
+record in an unlisted repository, or one with a `.` or `..` segment, is
+refused because the address alone does not show a visitor can open it, and a repository `PRIVATE_REPO_SUMMARIES` names is
+refused even if it is listed. Unit tests pin the slugs, the sources and the
+repository list, so a new account or repository changes them in the same pull
+request. **Adding or changing an account needs Brandon's
+approval of the exact text before it merges**: Corvus quotes these passages
+nearly verbatim, so visitors read them as his voice.
+
+**Storage and sync.** One chunk per entry, in the pseudo-collection
+`approved-account`, `visibility: 'public'` and undated. `pnpm
+corvus:sync-github` runs `syncApprovedAccounts` right after the private-summary
+pass, with that pass's guarantees and no GitHub read: refused entries and
+duplicate ids fail the pass but keep their rows, stale rows (unlisted, or
+titled for another entry) are swept before any provider call, an unchanged
+account costs nothing, and a moved `sourceUrl` alone is a metadata update. Its
+counts line is `[corvus:accounts] synced listed= written= skipped=
+metadataUpdated= deleted=`. **A merged account reaches production at the
+first sync after the release**, scheduled or dispatched, not at deploy.
+
+**In the prompt.** A passage opens with `Approved account:` and its row title
+ends `(approved account)`. When one is in the window, `APPROVED_ACCOUNT_RULE`
+(`src/lib/ai/groundedSystem.ts`) tells Corvus to answer at the account's
+level, adding no steps, tools, names, dates, people or results; to keep who
+did each step as the passage says (the team's checks are not Brandon's
+personal work); to treat it as one occasion, not a habit; and, when it has no
+`Source:` line, to write no link at all and say the records are not public.
+Each clause answers a failure measured while drafting it: the model credited
+the team's checks to Brandon, turned one release into "how he always works",
+made up a site path from a title, and wrote `(#)` placeholders.
+
+**Proof.** `evals/approved-accounts.eval.ts` runs two synthetic accounts
+(`evals/fixtures/approved-accounts.ts`; the real wording is Brandon's and an
+eval must not hang on it). The sourced one must state its facts and cite its
+record as a link (`cites-a-linked-source-url`; a bare path renders as plain
+text). The sourceless one must state its facts and write no link of any kind
+(`hasAnyLink`: a markdown or reference link with any target, `#` and empty
+included, an autolink of any scheme, a `mailto:` or email address, an absolute
+URL, a `www.` address or a site path in prose). That case **fails the eval run outright** when it finds one: the task
+throws, and Evalite counts a thrown row as a failed task and exits 1 whatever
+the average, because one wrong link would move `eval:ci` by about a point and
+never trip its floor. `scorers.test.ts` checks that each question brings its
+account into the window, so the rule is in force. **Its limit:** who did each step
+is prose, so no scorer checks attribution; the rule is the only guard there,
+and the local trace on 2026-12-08 caught one drift in six openers (the team's
+checks listed under "he verified").
+
 ### Public GitHub repos as a collection (#147)
 
 `collection: 'github-repos'` is the first non-CMS collection in the index: one
@@ -954,14 +1042,14 @@ because repo knowledge was the corpus's thinnest area and the repos are already
 the source of truth — hand-feeding repo facts into the CMS would have recreated
 the freshness liability wave 3 spent a wave burning down.
 
-| Aspect         | Value                                                               |
-| -------------- | ------------------------------------------------------------------- |
-| `collection`   | `github-repos`                                                      |
-| `doc_id`       | GitHub's numeric repository id — stable across a rename             |
-| `source_url`   | `https://github.com/<owner>/<repo>` — the index's ONLY absolute URL |
-| `visibility`   | always `public`; a private repo is refused, never stored as gated   |
-| `published_at` | the repo's `pushed_at`, falling back to `created_at`, else `NULL`   |
-| `title`        | `owner/name`                                                        |
+| Aspect         | Value                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------- |
+| `collection`   | `github-repos`                                                                                             |
+| `doc_id`       | GitHub's numeric repository id — stable across a rename                                                    |
+| `source_url`   | `https://github.com/<owner>/<repo>` — absolute, as only an approved account's GitHub record (#559) also is |
+| `visibility`   | always `public`; a private repo is refused, never stored as gated                                          |
+| `published_at` | the repo's `pushed_at`, falling back to `created_at`, else `NULL`                                          |
+| `title`        | `owner/name`                                                                                               |
 
 `published_at` is `pushed_at` for two reasons: it is always in the past, so it
 can never accidentally embargo a repo through retrieval's
@@ -1610,6 +1698,9 @@ Two known gaps in that snapshot:
   state the fact and cite the page that answers it (`cites-the-answering-page`;
   any other role would pass `cites-the-work-history`), over the same corpus
   (§ Follow-ups: the previous turn fills empty slots).
+- `evals/approved-accounts.eval.ts` — an approved account answered from its
+  passage: cite the record where there is one, write no link where there is
+  none (§ Approved accounts of Brandon's work).
 - `evals/matrix.eval.ts` — opt-in, see below.
 
 Scorers are mostly deterministic and unit-tested at zero provider cost in

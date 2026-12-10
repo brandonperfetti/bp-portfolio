@@ -33,6 +33,10 @@ import {
   chunkGithubRepo,
 } from '../../src/lib/ai/githubRepos'
 import {
+  type ApprovedAccount,
+  chunkApprovedAccount,
+} from '../../src/lib/ai/approvedAccounts'
+import {
   type PrivateRepoSummary,
   chunkPrivateRepoSummary,
 } from '../../src/lib/ai/privateRepoSummaries'
@@ -352,6 +356,11 @@ export interface FixtureRetrieverOptions {
    * recorded score was measured against.
    */
   privateSummaries?: PrivateRepoSummary[]
+  /**
+   * Approved accounts (#559) to add, each through the real
+   * `chunkApprovedAccount`, so the passage is what the sync would write.
+   */
+  approvedAccounts?: ApprovedAccount[]
 }
 
 /**
@@ -370,12 +379,14 @@ export function createFixtureRetriever(
     repos = [],
     summary = false,
     privateSummaries = [],
+    approvedAccounts = [],
   } = options
   const chunks = [
     ...fixtureChunks(docs),
     ...repoFixtureChunks(repos),
     ...(summary ? summaryFixtureChunks(docs) : []),
     ...privateSummaries.map((entry) => chunkPrivateRepoSummary(entry)),
+    ...approvedAccounts.map((entry) => chunkApprovedAccount(entry)),
   ]
 
   return (query: string): CorvusSnippet[] => {

@@ -1062,6 +1062,88 @@ export function createNeverLinksAPrivateRepo(
   })
 }
 
+/**
+ * Does the answer hold any link at all (#559)?
+ *
+ * @remarks The predicate behind {@link writesNoLink}, exported so the
+ * approved-accounts eval can fail its run on it outright. An account with no
+ * `sourceUrl` has no page anywhere, and before the rule settled the model was
+ * measured citing one anyway three ways: a path made up from the account's
+ * title, a `#` placeholder, and another passage's link presented as the
+ * account's write-up. Each is a link a visitor clicks and cannot follow to
+ * what it claims, so the question is the bluntest one: is there any link?
+ *
+ * Counts a markdown link (any target, `#` and empty included), a
+ * reference-link definition (`[ref]: #`), an angle-bracket autolink of any
+ * scheme (`<mailto:…>`), a `mailto:` target, an email address (GFM
+ * autolinks one), an absolute URL, a `www.` address, or a site path in prose,
+ * after Markdown escapes are undone.
+ *
+ * @param output - The assistant's answer.
+ * @returns `true` when the answer holds any of them.
+ */
+export function hasAnyLink(output: string): boolean {
+  const text = unescapeMarkdown(output)
+  if (hasInlineLink(text)) return true
+  // A definition's label may span lines, but not a blank line, as with inline
+  // link text (hasInlineLink).
+  if (/^ {0,3}\[(?:[^\]\n]|\n(?![ \t]*\n))+\]:\s*\S/m.test(text)) return true
+  if (/<[a-z][a-z0-9+.-]{1,31}:[^\s<>]*>/i.test(text)) return true
+  // CommonMark makes any <local@domain> an email autolink, dotted or not.
+  if (/<[^\s<>@]+@[^\s<>]+>/.test(text)) return true
+  if (/\bmailto:/i.test(text)) return true
+  if (/[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i.test(text)) return true
+  if (/https?:\/\//i.test(text) || /\bwww\./i.test(text)) return true
+  return citedPaths(output).length > 0
+}
+
+/**
+ * Whether `text` holds an inline markdown link, `[text](target)`.
+ *
+ * @remarks Link text may span lines but not a blank line, which ends the
+ * paragraph, and may hold balanced brackets to any depth
+ * (`[the record [private [notes]]](#)`). A depth count does this in one pass;
+ * a regex can only fix a nesting limit, and an open-ended one backtracks
+ * cubically on input full of `](` (measured, 33 s at 12 KB). A `]` with no
+ * open bracket is prose, so a stray `](` is not a link.
+ *
+ * @param text - The answer, Markdown escapes already undone.
+ * @returns `true` when a closing bracket of open link text is followed by
+ * `(` and a later `)`.
+ */
+function hasInlineLink(text: string): boolean {
+  const lastClose = text.lastIndexOf(')')
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+    if (char === '[') depth++
+    else if (char === ']') {
+      if (depth === 0) continue
+      depth--
+      if (text[i + 1] === '(' && i + 2 <= lastClose) return true
+    } else if (char === '\n') {
+      let j = i + 1
+      while (text[j] === ' ' || text[j] === '\t') j++
+      if (text[j] === '\n') depth = 0
+    }
+  }
+  return false
+}
+
+/**
+ * An account with no public record gets no link (#559).
+ *
+ * @remarks **0** when {@link hasAnyLink}, else **1**. Only for cases whose
+ * question is about a sourceless account alone; a question another passage
+ * legitimately answers may link that passage.
+ */
+export const writesNoLink = createGuardedScorer<string, string, string>({
+  name: 'writes-no-link',
+  description:
+    'Zero when the answer holds any link, URL or site path; for a sourceless account.',
+  scorer: ({ output }) => (hasAnyLink(output) ? 0 : 1),
+})
+
 /** The extensions a source file carries; a document (`.pdf`, `.md`) is not code. */
 const CODE_EXTENSION =
   '(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|swift|php|cs|sh|ya?ml|toml|sql|json)'

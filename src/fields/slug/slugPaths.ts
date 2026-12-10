@@ -27,6 +27,34 @@ export const isSlugRoutedCollection = (
   Object.prototype.hasOwnProperty.call(SLUG_ROUTED_COLLECTIONS, collectionSlug)
 
 /**
+ * Collections whose published slug is frozen although no route serves it yet.
+ *
+ * @remarks Projects (#581): `/projects/<slug>` (#582) and bpOS's link to it
+ * key on the slug, so it has to stop moving at publish now, before the route
+ * exists. Projects deliberately stay out of {@link SLUG_ROUTED_COLLECTIONS}:
+ * membership there also turns on rename redirects, preview paths and
+ * `publicPathFor`, all of which would name a URL that 404s until #582 lands.
+ * #582 moves `projects` into that map and empties this list.
+ */
+export const SLUG_FROZEN_UNROUTED_COLLECTIONS = ['projects'] as const
+
+/** A collection whose published slug {@link enforceSlugFreeze} protects. */
+export type SlugFrozenCollection =
+  SlugRoutedCollection | (typeof SLUG_FROZEN_UNROUTED_COLLECTIONS)[number]
+
+/**
+ * Type guard for the slug freeze's scope: every slug-routed collection, plus
+ * {@link SLUG_FROZEN_UNROUTED_COLLECTIONS}.
+ */
+export const isSlugFrozenCollection = (
+  collectionSlug: string,
+): collectionSlug is SlugFrozenCollection =>
+  isSlugRoutedCollection(collectionSlug) ||
+  (SLUG_FROZEN_UNROUTED_COLLECTIONS as readonly string[]).includes(
+    collectionSlug,
+  )
+
+/**
  * The Pages slug that designates the site root — the document served at `/`.
  *
  * @remarks **The root-page contract (#148, Brandon 2026-09-02).** The root is a

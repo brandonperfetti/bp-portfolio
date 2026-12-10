@@ -64,6 +64,7 @@ export async function POST(request: Request) {
     CMS_TAGS.navigation,
     CMS_TAGS.footer,
     CMS_TAGS.identity,
+    CMS_TAGS.certifications,
   ]
 
   const finalTags = tags.length ? tags : fallbackTags

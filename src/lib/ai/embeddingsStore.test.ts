@@ -60,7 +60,12 @@ const fakeDb = (results: unknown[] = []) => {
   return { db, calls, sql: () => calls.map(renderSql) }
 }
 
-const project = { id: 42, title: 'Portfolio', description: 'This site.' }
+const project = {
+  id: 42,
+  title: 'Portfolio',
+  description: 'This site.',
+  _status: 'published',
+}
 
 beforeEach(() => {
   // A filled `.env.local` (or a shell export) reaches the unit tier, so every

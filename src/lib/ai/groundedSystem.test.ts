@@ -4,6 +4,10 @@ import { describe, expect, it } from 'vitest'
 
 import { ABOUT_CORVUS_COLLECTION } from '@/lib/ai/aboutCorvus'
 import {
+  APPROVED_ACCOUNTS,
+  chunkApprovedAccount,
+} from '@/lib/ai/approvedAccounts'
+import {
   CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION,
   chunkTechStackSummary,
 } from '@/lib/ai/chunking'
@@ -15,6 +19,7 @@ import {
   SNIPPET_SOURCE_LABEL,
   TECH_PROFICIENCY_RANKING_RULE,
   PRIVATE_REPO_SUMMARY_RULE,
+  APPROVED_ACCOUNT_RULE,
   buildGroundedSystem,
   hostPageContextLine,
 } from '@/lib/ai/groundedSystem'
@@ -637,6 +642,54 @@ describe('private-repository summaries (#193)', () => {
     expect(PRIVATE_REPO_SUMMARY_RULE).toMatch(/Never describe its code/)
     expect(PRIVATE_REPO_SUMMARY_RULE).toMatch(/private and only this summary/)
     expect(PRIVATE_REPO_SUMMARY_RULE).toMatch(/Never write a github\.com link/)
+  })
+})
+
+/**
+ * Approved accounts (#559): the rule rides only on turns that retrieved one.
+ */
+describe('buildGroundedSystem — approved accounts (#559)', () => {
+  const asSnippet = (index: number): CorvusSnippet => {
+    const chunk = chunkApprovedAccount(APPROVED_ACCOUNTS[index])
+    return {
+      collection: chunk.collection,
+      title: chunk.title,
+      content: chunk.content,
+      sourceUrl: chunk.sourceUrl,
+      score: 0.6,
+    }
+  }
+
+  it('adds the rule when an account passage is present', () => {
+    expect(buildGroundedSystem([snippet(), asSnippet(0)])).toContain(
+      APPROVED_ACCOUNT_RULE,
+    )
+  })
+
+  it('leaves every other turn without it', () => {
+    expect(buildGroundedSystem([snippet()])).not.toContain(
+      APPROVED_ACCOUNT_RULE,
+    )
+  })
+
+  it('gives a sourced account its Source line and a sourceless one none', () => {
+    const sourced = buildGroundedSystem([asSnippet(0)])
+    expect(sourced).toContain(
+      `${SNIPPET_SOURCE_LABEL} ${APPROVED_ACCOUNTS[0].sourceUrl}`,
+    )
+    const sourceless = buildGroundedSystem([asSnippet(1)])
+    const passage = sourceless.slice(sourceless.indexOf('[1]'))
+    expect(passage).not.toContain(SNIPPET_SOURCE_LABEL)
+  })
+
+  it('keeps credit, one occasion, and no invented link', () => {
+    expect(APPROVED_ACCOUNT_RULE).toMatch(/Keep who did each step/)
+    expect(APPROVED_ACCOUNT_RULE).toMatch(
+      /never present it as something he always does/,
+    )
+    expect(APPROVED_ACCOUNT_RULE).toMatch(/write no link for it at all/)
+    expect(APPROVED_ACCOUNT_RULE).toMatch(/placeholder such as \(#\)/)
+    expect(APPROVED_ACCOUNT_RULE).toContain(SNIPPET_SOURCE_LABEL)
   })
 })
 

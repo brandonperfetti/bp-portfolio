@@ -79,6 +79,7 @@ export interface Config {
     users: User;
     authors: Author;
     'work-history': WorkHistory;
+    certifications: Certification;
     redirects: Redirect;
     search: Search;
     'payload-mcp-api-keys': PayloadMcpApiKey;
@@ -101,6 +102,7 @@ export interface Config {
     users: UsersSelect<false> | UsersSelect<true>;
     authors: AuthorsSelect<false> | AuthorsSelect<true>;
     'work-history': WorkHistorySelect<false> | WorkHistorySelect<true>;
+    certifications: CertificationsSelect<false> | CertificationsSelect<true>;
     redirects: RedirectsSelect<false> | RedirectsSelect<true>;
     search: SearchSelect<false> | SearchSelect<true>;
     'payload-mcp-api-keys': PayloadMcpApiKeysSelect<false> | PayloadMcpApiKeysSelect<true>;
@@ -1456,14 +1458,40 @@ export interface Project {
   title: string;
   description?: string | null;
   /**
-   * External URL (live site, repo, or case study).
+   * The live site or primary URL. Put a GitHub repository in Repository.
    */
   link?: string | null;
+  /**
+   * The GitHub repository, as https://github.com/owner/repo. Optional.
+   */
+  repository?: string | null;
   /**
    * Display label for the link (defaults to the hostname).
    */
   linkLabel?: string | null;
   logo?: (number | null) | Media;
+  /**
+   * A wide image for the case study. The logo stays the mark. Optional.
+   */
+  coverImage?: (number | null) | Media;
+  /**
+   * The long-form case study. Leave empty for a project without one.
+   */
+  caseStudy?: {
+    root: {
+      type: string;
+      children: {
+        type: any;
+        version: number;
+        [k: string]: unknown;
+      }[];
+      direction: ('ltr' | 'rtl') | null;
+      format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+      indent: number;
+      version: number;
+    };
+    [k: string]: unknown;
+  } | null;
   tech?: (number | TechStack)[] | null;
   featured?: boolean | null;
   year?: number | null;
@@ -1472,12 +1500,13 @@ export interface Project {
    */
   sortOrder?: number | null;
   /**
-   * slugLock true means this slug is not hand-edited. Before first publish the admin form fills it from the title; an API or MCP write that omits slug keeps the stored one. Once published it freezes. Freezing applies to Posts and Pages, whose slugs are public URLs. To rename a published one, send slugLock false with the new slug in the same write — the old path then redirects automatically.
+   * The project’s address: /projects/<slug> on this site, and bpOS’s link to it. Derived from the title until the project is published, then fixed unless you unlock it. One project per slug.
    */
   slug?: string | null;
   slugLock?: boolean | null;
   updatedAt: string;
   createdAt: string;
+  _status?: ('draft' | 'published') | null;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -1554,6 +1583,48 @@ export interface User {
     | null;
   password?: string | null;
   collection: 'users';
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "certifications".
+ */
+export interface Certification {
+  id: number;
+  name: string;
+  /**
+   * Who awarded it, such as a school, platform or vendor.
+   */
+  issuer: string;
+  /**
+   * Optional. Where the credential can be checked or seen; https:// only.
+   */
+  credentialUrl?: string | null;
+  /**
+   * Optional. The ID the issuer printed on the credential.
+   */
+  credentialId?: string | null;
+  badge?: (number | null) | Media;
+  /**
+   * Optional. The stack items this credential covers.
+   */
+  tech?: (number | TechStack)[] | null;
+  issuedDate: string;
+  /**
+   * Leave empty when it does not expire.
+   */
+  expiryDate?: string | null;
+  /**
+   * Lower numbers sort first.
+   */
+  sortOrder?: number | null;
+  /**
+   * Addressing key, not a URL on this site: bpOS names this certification by it. Derived from the name.
+   */
+  slug: string;
+  slugLock?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -1977,6 +2048,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'work-history';
         value: number | WorkHistory;
+      } | null)
+    | ({
+        relationTo: 'certifications';
+        value: number | Certification;
       } | null)
     | ({
         relationTo: 'redirects';
@@ -2662,8 +2737,11 @@ export interface ProjectsSelect<T extends boolean = true> {
   title?: T;
   description?: T;
   link?: T;
+  repository?: T;
   linkLabel?: T;
   logo?: T;
+  coverImage?: T;
+  caseStudy?: T;
   tech?: T;
   featured?: T;
   year?: T;
@@ -2672,6 +2750,7 @@ export interface ProjectsSelect<T extends boolean = true> {
   slugLock?: T;
   updatedAt?: T;
   createdAt?: T;
+  _status?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -2810,6 +2889,26 @@ export interface WorkHistorySelect<T extends boolean = true> {
   sortOrder?: T;
   updatedAt?: T;
   createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "certifications_select".
+ */
+export interface CertificationsSelect<T extends boolean = true> {
+  name?: T;
+  issuer?: T;
+  credentialUrl?: T;
+  credentialId?: T;
+  badge?: T;
+  tech?: T;
+  issuedDate?: T;
+  expiryDate?: T;
+  sortOrder?: T;
+  slug?: T;
+  slugLock?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

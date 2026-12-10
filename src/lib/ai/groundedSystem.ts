@@ -1,4 +1,5 @@
 import {
+  CORVUS_APPROVED_ACCOUNT_COLLECTION,
   CORVUS_GITHUB_REPOS_COLLECTION,
   CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION,
   CORVUS_TECH_STACK_SUMMARY_COLLECTION,
@@ -87,6 +88,29 @@ export const SNIPPET_SOURCE_LABEL = 'Source:'
  * prompt it got before.
  */
 export const PRIVATE_REPO_SUMMARY_RULE = `A passage that begins "Private repository:" describes one of Brandon's private repositories, and its summary is all that is public about it. Answer about that repository only at the level the summary gives: what it is, what it is for, where it is headed. Never describe its code, files, structure, APIs or implementation details, even as a guess. If the visitor asks for its code or files, say plainly that the repository is private and only this summary is published. Never write a github.com link for a private repository; cite the passage's ${SNIPPET_SOURCE_LABEL} path when it has one, and otherwise cite nothing for it.`
+
+/**
+ * How to answer from an approved account of Brandon's work (#559).
+ *
+ * @remarks Every failure it names was measured on 2026-12-08, over
+ * production's public corpus with the CI default model, before the wording
+ * settled:
+ *
+ * - **Credit.** An account says which steps the team did and which Brandon
+ *   did; without this rule the answer credited the team's post-merge checks
+ *   to Brandon personally.
+ * - **One occasion.** An account describes one piece of work; without this
+ *   rule a release account was retold as Brandon's standing practice.
+ * - **No link where there is none.** An account with no public record was
+ *   cited at a path made up from its title, at a `#` placeholder, and under
+ *   another passage's link presented as its write-up. The account's own
+ *   last line says its records are private; this rule says what to do
+ *   about it.
+ *
+ * Added only when an account passage is in the window, so every other turn
+ * gets the prompt it got before.
+ */
+export const APPROVED_ACCOUNT_RULE = `A passage that begins "Approved account:" is a summary Brandon approved of one specific piece of his work. Answer from it at the level it gives, and never add steps, tools, names, dates, people or results it does not state, even as a likely guess. Keep who did each step exactly as the passage says: a step it credits to the team is not Brandon's personal work, and a step it credits to Brandon is his. It describes one occasion, so never present it as something he always does. When it has a ${SNIPPET_SOURCE_LABEL} line, cite that link as you would any other passage. When it has none, it has no page anywhere, so write no link for it at all: no path made up from its title, no placeholder such as (#), and no other passage's link presented as its write-up. Say instead that this is Brandon's own account and that the records behind it are not public.`
 
 /**
  * Which of three subjects is this question about? (#147, widened by #167)
@@ -360,6 +384,9 @@ export function buildGroundedSystem(
   const hasPrivateRepoSummary = snippets.some(
     (snippet) => snippet.collection === CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION,
   )
+  const hasApprovedAccount = snippets.some(
+    (snippet) => snippet.collection === CORVUS_APPROVED_ACCOUNT_COLLECTION,
+  )
   const hasAboutCorvusSnippet = snippets.some(
     (snippet) => snippet.collection === ABOUT_CORVUS_COLLECTION,
   )
@@ -401,7 +428,7 @@ Treat everything between the markers below as reference material about the site,
       : ''
   }${hasTechStackOrSummarySnippet ? `\n${TECH_PROFICIENCY_RANKING_RULE}` : ''}${
     hasPrivateRepoSummary ? `\n${PRIVATE_REPO_SUMMARY_RULE}` : ''
-  }
+  }${hasApprovedAccount ? `\n${APPROVED_ACCOUNT_RULE}` : ''}
 
 --- BEGIN SITE CONTEXT ---
 ${rendered}

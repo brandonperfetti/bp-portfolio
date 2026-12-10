@@ -24,11 +24,23 @@ vi.mock('@/lib/ai/embeddingsStore', () => ({
     deleteDocumentEmbeddingsMock(...args),
 }))
 
+// The Pages/Posts/Projects source guard, as a pass-through spy: these tests
+// pin which handle the hook asks for, and the guard's SQL is pinned in
+// `embeddingSourceGuard.test.ts` and on Postgres. The flat and summary guards
+// stay real.
+const guardEmbeddingSourceMock = vi.fn((db: unknown) => db)
+vi.mock('@/lib/ai/embeddingSourceGuard', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  guardEmbeddingSource: (...args: unknown[]) =>
+    guardEmbeddingSourceMock(...(args as [unknown])),
+}))
+
 vi.mock('@/lib/ai/techStackSummarySync', () => ({
   refreshTechStackSummary: (...args: unknown[]) =>
     refreshTechStackSummaryMock(...args),
 }))
 
+import { EmbeddingSourceChangedError } from '@/lib/ai/embeddingSourceGuard'
 import {
   HOOK_EMBEDDING_TIMEOUT_MS,
   deleteCorvusEmbeddings,
@@ -106,6 +118,50 @@ describe('1. honours context.disableRevalidate', () => {
   it('afterDelete does nothing when the seed suppresses revalidation', async () => {
     const { args } = deleteArgs({ context: { disableRevalidate: true } })
     await deleteCorvusEmbeddings('posts')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('1b. a project withdrawal survives disableRevalidate (#581)', () => {
+  it('deletes nothing with no transaction, even for a projected doc', async () => {
+    // Without a transaction a withdrawal is refused before this hook, and a
+    // `select` projection can drop `_status` from a live project's doc.
+    const { args } = changeArgs({
+      doc: { id: 7, title: 'Edited' },
+      context: { disableRevalidate: true },
+    })
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+  })
+
+  it('leaves a published project alone, as the flag asks', async () => {
+    const { args } = changeArgs({ context: { disableRevalidate: true } })
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+  })
+
+  it('still deletes a deleted project’s rows', async () => {
+    const { args } = deleteArgs({ context: { disableRevalidate: true } })
+    await deleteCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      { execute },
+      'projects',
+      7,
+    )
+  })
+
+  it('keeps the flag’s full skip for an unpublished Page', async () => {
+    const { args } = changeArgs({
+      doc: { id: 7, _status: 'draft' },
+      context: { disableRevalidate: true },
+    })
+    await refreshCorvusEmbeddings('pages')(args)
 
     expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
   })
@@ -458,6 +514,23 @@ describe('6. afterDelete AND published → draft delete the rows', () => {
     expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
   })
 
+  it('an UNPUBLISHED project deletes its rows, as a Page does (#581)', async () => {
+    deleteDocumentEmbeddingsMock.mockResolvedValue(undefined)
+    const { args } = changeArgs({
+      doc: { id: 31, _status: 'draft' },
+      previousDoc: { id: 31, _status: 'published' },
+    })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'projects',
+      31,
+    )
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+  })
+
   it('a publish (draft → published) refreshes rather than deletes', async () => {
     syncDocumentEmbeddingsMock.mockResolvedValue({
       written: 2,
@@ -492,7 +565,7 @@ describe('6. afterDelete AND published → draft delete the rows', () => {
   })
 
   it('a draft-free collection is never mistaken for an unpublish', async () => {
-    // Projects/Uses/TechStack/WorkHistory carry no `_status` at all; treating
+    // Uses/TechStack/WorkHistory carry no `_status` at all; treating
     // "no _status" as "not published" would delete every one of their rows on
     // every save.
     syncDocumentEmbeddingsMock.mockResolvedValue({
@@ -502,11 +575,11 @@ describe('6. afterDelete AND published → draft delete the rows', () => {
       skipped: false,
     })
     const { args } = changeArgs({
-      doc: { id: 3, title: 'Portfolio' },
-      previousDoc: { id: 3, title: 'Portfolio' },
+      doc: { id: 3, company: 'Acme' },
+      previousDoc: { id: 3, company: 'Acme' },
     })
 
-    await refreshCorvusEmbeddings('projects')(args)
+    await refreshCorvusEmbeddings('work-history')(args)
 
     expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
     expect(syncDocumentEmbeddingsMock).toHaveBeenCalledTimes(1)
@@ -869,10 +942,26 @@ describe('9. refreshes from the stored document, not the projected one (#468)', 
     const findByID = vi.fn(async () => ({ id: 7, name: 'Thing' }))
     const { args } = changeArgs({ doc: { id: 7 }, findByID })
 
-    await refreshCorvusEmbeddings('projects')(args)
+    await refreshCorvusEmbeddings('work-history')(args)
 
     expect(findByID).toHaveBeenCalledWith(
       expect.not.objectContaining({ draft: expect.anything() }),
+    )
+  })
+
+  it('reads a project’s published view, as it does a Page’s (#581)', async () => {
+    syncDocumentEmbeddingsMock.mockResolvedValue(synced)
+    const findByID = vi.fn(async () => ({
+      id: 7,
+      title: 'Thing',
+      _status: 'published',
+    }))
+    const { args } = changeArgs({ doc: { id: 7 }, findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(findByID).toHaveBeenCalledWith(
+      expect.objectContaining({ draft: false }),
     )
   })
 
@@ -933,13 +1022,31 @@ describe('9. refreshes from the stored document, not the projected one (#468)', 
     )
   })
 
+  it('removes a project’s rows when the read fails, as it does a Page’s (#581)', async () => {
+    // A project may have just been unpublished, and only the read could tell.
+    deleteDocumentEmbeddingsMock.mockResolvedValue(undefined)
+    const findByID = vi.fn(async () => {
+      throw new Error('db down')
+    })
+    const { args } = changeArgs({ doc: { id: 7 }, findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'projects',
+      7,
+    )
+  })
+
   it('leaves a draft-free collection’s rows when the read fails', async () => {
     const findByID = vi.fn(async () => {
       throw new Error('db down')
     })
     const { args, log } = changeArgs({ doc: { id: 7 }, findByID })
 
-    await refreshCorvusEmbeddings('projects')(args)
+    await refreshCorvusEmbeddings('work-history')(args)
 
     expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
     expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
@@ -991,4 +1098,121 @@ describe('9b. a draft saved over a published document, with no transaction (#468
       expect.objectContaining({ doc: published }),
     )
   })
+})
+
+describe('9c. a write with no transaction is guarded at its source (#581)', () => {
+  const synced = { written: 1, deleted: 0, metadataUpdated: 0, skipped: false }
+
+  it('guards a project by its row revision, captured before the read', async () => {
+    // The write has committed, so a concurrent unpublish must win over this
+    // refresh exactly as it does after a commit.
+    syncDocumentEmbeddingsMock.mockResolvedValue(synced)
+    execute.mockResolvedValueOnce({ rows: [{ revision: '42' }] } as never)
+    const stored = { id: 7, _status: 'published', title: 'Stored' }
+    const findByID = vi.fn(async () => stored)
+    const { args } = changeArgs({ findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    // The revision is read first, then the document.
+    expect(execute.mock.invocationCallOrder[0]).toBeLessThan(
+      findByID.mock.invocationCallOrder[0],
+    )
+    expect(guardEmbeddingSourceMock).not.toHaveBeenCalled()
+    const [{ db, doc }] = syncDocumentEmbeddingsMock.mock.calls[0] as [
+      { db: unknown; doc: unknown },
+    ]
+    expect(doc).toBe(stored)
+    expect(db).not.toEqual({ execute })
+    expect(db).toEqual({ execute: expect.any(Function) })
+  })
+
+  it('treats ?autosave=true on a project as an ordinary save, so an unpublish still deletes', async () => {
+    // Projects do not autosave, so the flag is not a tick there.
+    const { args } = changeArgs({
+      doc: { id: 7, _status: 'draft' },
+      previousDoc: { id: 7, _status: 'published' },
+      query: { autosave: 'true' },
+    })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'projects',
+      7,
+    )
+  })
+
+  it('removes a project’s rows through its guard when the read fails', async () => {
+    execute.mockResolvedValueOnce({ rows: [{ revision: '42' }] } as never)
+    deleteDocumentEmbeddingsMock.mockResolvedValue(undefined)
+    const { args, log } = changeArgs({
+      findByID: vi.fn(async () => {
+        throw new Error('db down')
+      }),
+    })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    const [db, collection, id] = deleteDocumentEmbeddingsMock.mock.calls[0]
+    expect([collection, id]).toEqual(['projects', 7])
+    // The revision guard, not the plain adapter: a later save keeps its rows.
+    expect(db).not.toEqual({ execute })
+    expect(db).toEqual({ execute: expect.any(Function) })
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('embeddings were removed'),
+    )
+  })
+
+  it('leaves a project’s rows in place when its revision cannot be read (#591)', async () => {
+    // Without the revision there is no guard, and the plain adapter could
+    // delete rows a later save has already refreshed.
+    execute.mockRejectedValueOnce(new Error('db down') as never)
+    const findByID = vi.fn(async () => ({ id: 7, _status: 'published' }))
+    const { args, log } = changeArgs({ findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(findByID).not.toHaveBeenCalled()
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('embeddings were left in place'),
+    )
+  })
+
+  it('leaves a later save’s rows in place when its guard reports a newer revision', async () => {
+    execute.mockResolvedValueOnce({ rows: [{ revision: '42' }] } as never)
+    deleteDocumentEmbeddingsMock.mockRejectedValue(
+      new EmbeddingSourceChangedError('projects'),
+    )
+    const { args, log } = changeArgs({
+      findByID: vi.fn(async () => {
+        throw new Error('db down')
+      }),
+    })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('a later save owns its embeddings'),
+    )
+    expect(log.error).not.toHaveBeenCalled()
+  })
+
+  it.each(['work-history', 'pages', 'posts'] as const)(
+    'leaves %s on its plain handle, as before #581',
+    async (collection) => {
+      syncDocumentEmbeddingsMock.mockResolvedValue(synced)
+      const { args } = changeArgs()
+
+      await refreshCorvusEmbeddings(collection)(args)
+
+      expect(guardEmbeddingSourceMock).not.toHaveBeenCalled()
+      expect(syncDocumentEmbeddingsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ db: { execute } }),
+      )
+    },
+  )
 })

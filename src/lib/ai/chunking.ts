@@ -31,6 +31,32 @@ export const CORVUS_EMBEDDED_COLLECTIONS = [
 export type CorvusCollectionSlug = (typeof CORVUS_EMBEDDED_COLLECTIONS)[number]
 
 /**
+ * The embedded collections with Payload drafts, whose `_status` decides
+ * whether a document belongs in the index. Projects joined Posts and Pages in
+ * #581.
+ */
+export const CORVUS_DRAFTED_COLLECTIONS = [
+  'posts',
+  'pages',
+  'projects',
+] as const
+
+/** An embedded collection with drafts. */
+export type CorvusDraftedCollectionSlug =
+  (typeof CORVUS_DRAFTED_COLLECTIONS)[number]
+
+/**
+ * Whether an embedded collection has drafts.
+ *
+ * @param collection - An embedded collection's slug.
+ * @returns `true` for Posts, Pages and Projects.
+ */
+export const hasCorvusDrafts = (
+  collection: CorvusCollectionSlug,
+): collection is CorvusDraftedCollectionSlug =>
+  (CORVUS_DRAFTED_COLLECTIONS as readonly string[]).includes(collection)
+
+/**
  * The non-CMS collection holding one document per public GitHub repo (#147).
  *
  * @remarks Deliberately NOT a member of {@link CORVUS_EMBEDDED_COLLECTIONS}.
@@ -93,6 +119,18 @@ export const CORVUS_TECH_STACK_SUMMARY_COLLECTION = 'tech-stack-summary'
 export const CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION = 'github-private-summary'
 
 /**
+ * The non-CMS collection holding Brandon's approved accounts of his work
+ * (#559).
+ *
+ * @remarks Its own pseudo-collection for the reasons
+ * {@link CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION} gives: no CMS document owns
+ * these rows, so no hook refreshes them and the backfill never reads them,
+ * and no other sync's sweep can reach them. Every word in a row is the text
+ * Brandon approved, written in `src/lib/ai/approvedAccounts.ts`.
+ */
+export const CORVUS_APPROVED_ACCOUNT_COLLECTION = 'approved-account'
+
+/**
  * The summary's document id — there is exactly one such document.
  *
  * @remarks `1` rather than `0` because `doc_id` is `NOT NULL integer` with no
@@ -132,6 +170,7 @@ export type CorvusChunkCollection =
   | typeof CORVUS_GITHUB_REPOS_COLLECTION
   | typeof CORVUS_TECH_STACK_SUMMARY_COLLECTION
   | typeof CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION
+  | typeof CORVUS_APPROVED_ACCOUNT_COLLECTION
 
 /**
  * One row destined for `corvus_embeddings`, minus the vector itself.
@@ -301,6 +340,10 @@ export function sourceUrlFor(
       // different view of exactly the page those rows render on, so whichever
       // passage answers, the visitor is sent to `/tech`.
       return '/tech'
+    case CORVUS_APPROVED_ACCOUNT_COLLECTION:
+      // Never derived (#559): an account's citation is the public source its
+      // entry names, or none, and only the entry knows which.
+      return null
     case CORVUS_PRIVATE_REPO_SUMMARY_COLLECTION:
       // Never derived (#193). A summary's citation is the `publicUrl` its
       // owner wrote, or none; there is no path this function could compose
@@ -1153,11 +1196,11 @@ export function chunkDocument(
 /**
  * Is this document eligible to be in the index at all?
  *
- * @remarks Posts and Pages are drafts-enabled with autosave, so only a
- * published `_status` is embeddable — every autosave tick writes a draft
- * version and must cost zero provider dollars, and a draft Page must never
- * become a passage an anonymous chat can quote (#208). The four flat
- * collections have no drafts, so they are always eligible.
+ * @remarks Posts, Pages and Projects are drafts-enabled, so only a published
+ * `_status` is embeddable: every autosave tick writes a draft version and must
+ * cost zero provider dollars, and a draft Page or an unpublished project must
+ * never become a passage an anonymous chat can quote (#208, #581). The three
+ * other flat collections have no drafts, so they are always eligible.
  *
  * Future-dated posts ARE embedded, and excluded at QUERY time by retrieval's
  * `published_at <= now()` predicate rather than here. That is deliberate and
@@ -1174,6 +1217,6 @@ export function isEmbeddable(
   collection: CorvusCollectionSlug,
   doc: SourceDoc,
 ): boolean {
-  if (collection !== 'posts' && collection !== 'pages') return true
+  if (!hasCorvusDrafts(collection)) return true
   return doc._status === 'published'
 }
