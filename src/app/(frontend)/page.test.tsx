@@ -156,7 +156,9 @@ describe('home route — SEO artifacts preserved', () => {
     getCmsPageByPath.mockResolvedValue(null)
     const meta = await generateMetadata()
     expect(meta.title).toBe('Home')
-    expect(String(meta.description)).toContain('Brandon')
+    expect(meta.description).toBe('Product and software.')
+    expect(meta.openGraph?.description).toBe(meta.description)
+    expect(meta.twitter?.description).toBe(meta.description)
   })
 })
 
