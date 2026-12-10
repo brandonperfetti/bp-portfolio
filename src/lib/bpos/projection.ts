@@ -287,18 +287,19 @@ const isFormattedSlug = (value: unknown): value is string =>
   typeof value === 'string' && value !== '' && formatSlug(value) === value
 
 /**
- * The Identity global. Only `name` falls back to the site constant, because
- * it is required; every optional field the owner clears is an explicit
- * `null` (or `[]`), as the contract says.
+ * Identity fields with the shared Site Settings description.
+ *
+ * @remarks The required name falls back to the site constant. Optional
+ * Identity fields the owner clears are represented by `null` or `[]`.
  */
 export const projectIdentity = (
   identity: Partial<Identity> | null | undefined,
-  fallback: { name: string; summary: string },
+  site: { name: string; summary: string },
   ctx: ProjectionContext,
 ): BposIdentity => {
   const resume = projectImage(identity?.resume, ctx)
   return {
-    name: text(identity?.name) ?? fallback.name,
+    name: text(identity?.name) ?? site.name,
     jobTitle: text(identity?.jobTitle),
     email: text(identity?.email)?.trim() ?? null,
     image: projectImage(identity?.image, ctx),
@@ -306,7 +307,7 @@ export const projectIdentity = (
     sameAs: (identity?.sameAs ?? []).flatMap((entry) =>
       text(entry?.url) ? [{ url: entry.url }] : [],
     ),
-    summary: fallback.summary,
+    summary: site.summary,
   }
 }
 
