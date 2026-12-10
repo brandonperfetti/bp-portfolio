@@ -14,6 +14,7 @@ import {
 } from '@/hooks/corvusEmbeddings'
 import { refuseDraftWithoutTransaction } from '@/hooks/refuseDraftWithoutTransaction'
 import {
+  captureServedBeforeDelete,
   captureServedForBpos,
   queueBposDeployOnChange,
   queueBposDeployOnDelete,
@@ -292,6 +293,7 @@ export const Projects: CollectionConfig = {
       refreshCorvusEmbeddings('projects'),
       queueBposDeployOnChange,
     ],
+    beforeDelete: [captureServedBeforeDelete],
     afterDelete: [
       revalidateCollectionTagDelete('projects', ['/projects']),
       deleteCorvusEmbeddings('projects'),

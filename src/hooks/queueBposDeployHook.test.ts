@@ -8,6 +8,7 @@ vi.mock('@/lib/jobs/bposDeploy', async (importOriginal) => ({
 }))
 
 import {
+  captureServedBeforeDelete,
   captureServedForBpos,
   queueBposDeployOnChange,
   queueBposDeployOnDelete,
@@ -146,6 +147,17 @@ describe('queueBposDeployOnDelete', () => {
   it('queues nothing when an unpublished document is deleted', async () => {
     await remove('draft')
     expect(mocks.queue).not.toHaveBeenCalled()
+  })
+
+  it('reads the stored status, not the caller’s selection', async () => {
+    const { req } = requestWith(published(T0), null)
+    const args = { collection, id: 7, req }
+    await (captureServedBeforeDelete as (a: unknown) => Promise<unknown>)(args)
+    await (queueBposDeployOnDelete as (a: unknown) => Promise<unknown>)({
+      ...args,
+      doc: { id: 7, title: 'Selected' },
+    })
+    expect(mocks.queue).toHaveBeenCalledTimes(1)
   })
 })
 

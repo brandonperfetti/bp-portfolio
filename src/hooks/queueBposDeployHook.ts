@@ -2,6 +2,7 @@ import type {
   CollectionAfterChangeHook,
   CollectionAfterDeleteHook,
   CollectionBeforeChangeHook,
+  CollectionBeforeDeleteHook,
   CollectionSlug,
   GlobalAfterChangeHook,
   Payload,
@@ -138,10 +139,39 @@ export const queueBposDeployOnChange: CollectionAfterChangeHook = async ({
 }
 
 /**
+ * `beforeDelete`: remember the served row before a delete removes it (#569).
+ *
+ * @remarks `afterDelete`'s `doc` is the caller's selection of the deleted
+ * document, so a delete that selects only a title would hand it no `_status`.
+ * The row is read here instead, while it is still stored.
+ */
+export const captureServedBeforeDelete: CollectionBeforeDeleteHook = async ({
+  collection,
+  id,
+  req,
+}) => {
+  if (!bposDeployHookUrl()) return
+  try {
+    const row = await readServed(req, collection.slug as CollectionSlug, id)
+    if (row) {
+      const rows = servedBefore.get(req) ?? new Map<string, ServedRow>()
+      rows.set(keyOf(collection.slug, id), row)
+      servedBefore.set(req, rows)
+    }
+  } catch (error) {
+    req.payload.logger.error(
+      `[bpos] could not read ${collection.slug} ${String(id)} before its delete (${error instanceof Error ? error.name : 'unknown error'})`,
+    )
+  }
+}
+
+/**
  * `afterDelete`: queue a bpOS deploy when a published document is deleted.
  *
- * @remarks The deleted `doc` is the served row (`deleteByID` reads it through
- * the adapter), so its `_status` is what readers saw.
+ * @remarks Pair it with {@link captureServedBeforeDelete}: the status is the
+ * stored row's, not the caller's selection. With no capture (its read failed)
+ * it falls back to `doc`, which holds `_status` unless the caller selected
+ * fields without it.
  */
 export const queueBposDeployOnDelete: CollectionAfterDeleteHook = async ({
   collection,
@@ -150,7 +180,10 @@ export const queueBposDeployOnDelete: CollectionAfterDeleteHook = async ({
   req,
 }) => {
   if (!bposDeployHookUrl()) return doc
-  if ((doc as ServedRow)._status === 'published') {
+  const key = keyOf(collection.slug, id)
+  const before = servedBefore.get(req)?.get(key) ?? (doc as ServedRow)
+  servedBefore.get(req)?.delete(key)
+  if (before._status === 'published') {
     await queueSafely(req.payload, `deleting ${collection.slug} ${String(id)}`)
   }
   return doc

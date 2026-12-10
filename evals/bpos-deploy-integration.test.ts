@@ -18,6 +18,7 @@ import {
 import {
   BPOS_DEPLOY_RETRIES,
   BPOS_DEPLOY_TASK,
+  BPOS_INTERRUPTED_MS,
   queueBposDeploy,
   runBposDeploy,
 } from '../src/lib/jobs/bposDeploy'
@@ -295,6 +296,8 @@ describe.skipIf(!connectionString)(
       // The newest version is then a draft, so `previousDoc` reads as one.
       ['an unpublish over a newer draft', 'unpublish-over-draft'],
       ['a published delete', 'delete'],
+      // `afterDelete` gets the caller's selection, with no `_status`.
+      ['a published delete that selects only the title', 'delete-selected'],
     ] as const)('queues on %s alone', async (_, change) => {
       vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
       const id = await project('published')
@@ -310,7 +313,14 @@ describe.skipIf(!connectionString)(
         expect(await jobs()).toEqual([])
       }
 
-      if (change !== 'delete') {
+      if (change === 'delete-selected') {
+        await payload.delete({
+          collection: 'projects',
+          id,
+          overrideAccess: true,
+          select: { title: true },
+        })
+      } else if (change !== 'delete') {
         await payload.update({
           collection: 'projects',
           id,
@@ -361,6 +371,35 @@ describe.skipIf(!connectionString)(
       // A job failed for good no longer debounces: the next change queues.
       await project('published')
       expect(await jobs()).toHaveLength(2)
+    })
+
+    it('releases a claim whose run died, and calls bpOS for it', async () => {
+      await project('published')
+      // As a run that died after claiming it leaves it.
+      await client.query(
+        `UPDATE payload_jobs SET processing = true,
+                updated_at = now() - interval '31 minutes'
+          WHERE task_slug = $1`,
+        [BPOS_DEPLOY_TASK],
+      )
+
+      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 1 })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(await jobs()).toEqual([])
+    })
+
+    it('leaves a claim younger than the interrupted mark alone', async () => {
+      await project('published')
+      await client.query(
+        `UPDATE payload_jobs SET processing = true,
+                updated_at = now() - make_interval(secs => $2::double precision / 1000)
+          WHERE task_slug = $1`,
+        [BPOS_DEPLOY_TASK, BPOS_INTERRUPTED_MS - 60_000],
+      )
+
+      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 0 })
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(await jobs()).toMatchObject([{ processing: true }])
     })
 
     it('waits for a job between retries instead of queueing another', async () => {
