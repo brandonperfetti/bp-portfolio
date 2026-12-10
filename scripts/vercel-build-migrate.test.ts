@@ -13,6 +13,10 @@ import {
   printable,
 } from './vercel-build-migrate.mjs'
 
+/** A build environment holding only the given values. */
+const buildEnv = (values: Record<string, string>) =>
+  values as unknown as NodeJS.ProcessEnv
+
 /**
  * Unit tests for the #588 build step: only the staging and production deploys
  * migrate, and a PR preview never touches the staging database's schema.
@@ -20,10 +24,6 @@ import {
  * @remarks The values are the ones Vercel sets for `VERCEL_TARGET_ENV`:
  * `production`, `preview`, or a custom environment's slug (`staging`).
  */
-/** A build environment holding only the given values. */
-const buildEnv = (values: Record<string, string>) =>
-  values as unknown as NodeJS.ProcessEnv
-
 describe('migrateDecision (#588)', () => {
   it.each(['production', 'staging'])('migrates for %s', (target) => {
     expect(migrateDecision({ VERCEL_TARGET_ENV: target })).toEqual({
