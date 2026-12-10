@@ -26,6 +26,7 @@ import { containRevalidation } from '@/hooks/containRevalidation'
 export const revalidateProjectPath: CollectionAfterChangeHook = async ({
   collection,
   context,
+  data,
   doc,
   req,
 }) => {
@@ -39,7 +40,7 @@ export const revalidateProjectPath: CollectionAfterChangeHook = async ({
   // A projected write (`select`) carries no slug; read the stored row then.
   const current = publicPathFor(
     'projects',
-    await readServedDoc(req, 'projects', doc),
+    await readServedDoc(req, 'projects', doc, data),
   )
   const paths = [...new Set([current, previous])].filter(
     (path): path is string => Boolean(path),

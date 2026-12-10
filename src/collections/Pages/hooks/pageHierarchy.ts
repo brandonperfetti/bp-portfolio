@@ -21,6 +21,7 @@ import {
   type SlugRoutedCollection,
   publicPathFor,
 } from '@/fields/slug/slugPaths'
+import { readServedDoc } from '@/fields/slug/findPublishedSlug'
 import { readPreviousStoredPath } from '@/hooks/capturePublishedSlug'
 import { containRevalidation } from '@/hooks/containRevalidation'
 import type { Page } from '@/payload-types'
@@ -408,6 +409,7 @@ const withOwnContext = async <T>(
 /** The move itself; {@link cascadePagePaths} has the contract. */
 const moveSubtree: CollectionAfterChangeHook<Page> = async ({
   context,
+  data,
   doc,
   operation,
   req,
@@ -419,11 +421,22 @@ const moveSubtree: CollectionAfterChangeHook<Page> = async ({
   // there: a nested Local API call swaps it and detaches the argument.
   const previousContext = req.context ?? context
   const oldPath = readPreviousStoredPath(previousContext, 'pages', doc.id)
+  // A write made with `select` hands this hook a projected page with no
+  // `path`; read it from the stored row then, as the redirect writer does,
+  // or a projected move would redirect the page and strand its subtree.
+  const served = await readServedDoc(
+    req,
+    'pages',
+    doc as unknown as Record<string, unknown>,
+    data,
+  )
   const newPath =
-    typeof doc.path === 'string' && doc.path.length > 0 ? doc.path : null
+    typeof served.path === 'string' && served.path.length > 0
+      ? served.path
+      : null
   if (!oldPath || !newPath || oldPath === newPath) return doc
 
-  const draftMove = doc._status !== 'published'
+  const draftMove = served._status !== 'published'
   if (draftMove) {
     const main = (await req.payload.db.findOne({
       collection: 'pages',

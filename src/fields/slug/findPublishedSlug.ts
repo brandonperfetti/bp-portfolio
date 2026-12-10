@@ -157,35 +157,52 @@ export const findStoredLastPublishedSlug = async (
  * `afterChange` hooks run (`collections/operations/utilities/update.js`), so
  * `payload.update({ select: { title: true } })` hands the hooks a document
  * with no `_status`, `slug` or `path`. A hook reading those would see a
- * document with no URL and skip its redirect or its purge, while the write
- * itself did move the URL. When any of them is missing, this reads the row at
- * `depth: 0` in the write's own transaction, where it is already updated.
- * An unprojected write, which is every admin and MCP save, costs nothing.
+ * document with no URL and skip its redirect, purge or subtree move, while
+ * the write itself did move the URL. When any of them is missing, this reads
+ * those columns from the main-table row at `depth: 0`, in the write's own
+ * transaction, where a publish has already landed. An unprojected write,
+ * which is every admin and MCP save, costs nothing.
+ *
+ * **The write's own `_status` wins over the row's.** A draft save writes only
+ * a version, so the main-table row still says `published`; Payload sets
+ * `data._status` to `'draft'` for that save (`update.js`, `isSavingDraft`),
+ * and that is the status the hooks must act on, or a projected draft save
+ * would pass for a publish.
  *
  * @param req - The in-flight request.
  * @param collectionSlug - A slug-routed collection.
  * @param doc - The `afterChange` document.
+ * @param data - The write's `data`, as `afterChange` receives it.
  * @returns A document carrying `_status`, `slug` and, where stored, `path`.
  */
 export const readServedDoc = async <T extends Record<string, unknown>>(
   req: PayloadRequest,
   collectionSlug: SlugRoutedCollection,
   doc: T,
+  data?: Record<string, unknown>,
 ): Promise<T> => {
+  // What each collection's URL is built from (`publicPathFor`): a page's
+  // stored path alone, a post's path or slug, a project's slug.
   const complete =
     '_status' in doc &&
-    'slug' in doc &&
+    (collectionSlug === 'pages' || 'slug' in doc) &&
     (!hasStoredPath(collectionSlug) || 'path' in doc)
   if (complete || doc.id === undefined || doc.id === null) return doc
-  const stored = await req.payload.findByID({
+  const stored = (await req.payload.findByID({
     collection: collectionSlug,
     id: doc.id as number | string,
     depth: 0,
     disableErrors: true,
     overrideAccess: true,
     req,
-  })
-  return stored ? ({ ...doc, ...stored } as T) : doc
+    select: hasStoredPath(collectionSlug)
+      ? { _status: true, path: true, slug: true }
+      : { _status: true, slug: true },
+  })) as null | Record<string, unknown>
+  if (!stored) return doc
+  const status =
+    typeof data?._status === 'string' ? data._status : stored._status
+  return { ...doc, ...stored, _status: status } as T
 }
 
 /**
