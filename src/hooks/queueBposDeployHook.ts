@@ -192,10 +192,10 @@ export const queueBposDeployOnDelete: CollectionAfterDeleteHook = async ({
 /**
  * `afterChange` on a global: queue a bpOS deploy on every save.
  *
- * @remarks For a global without drafts, Identity among them: each save is
- * served at once. A draft save, should the global ever get drafts, is skipped
- * by its status; a global with drafts would also need the unpublish case the
- * collection hooks handle.
+ * @remarks For a global without drafts, Identity and Site Settings among
+ * them: each save is served at once. A draft save, should the global ever get
+ * drafts, is skipped by its status; a global with drafts would also need the
+ * unpublish case the collection hooks handle.
  */
 export const queueBposDeployOnGlobalChange: GlobalAfterChangeHook = async ({
   doc,

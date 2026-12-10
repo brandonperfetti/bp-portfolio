@@ -349,6 +349,16 @@ describe.skipIf(!connectionString)(
       expect(await jobs()).toHaveLength(1)
     })
 
+    it('queues one job for a Site Settings save, which feeds the bpOS summary', async () => {
+      await payload.updateGlobal({
+        slug: 'site-settings',
+        data: { defaultSeo: { description: `Summary ${randomUUID()}` } },
+        overrideAccess: true,
+      })
+
+      expect(await jobs()).toHaveLength(1)
+    })
+
     it('runs no job until its save has had the settle minute to commit', async () => {
       await project('published')
 

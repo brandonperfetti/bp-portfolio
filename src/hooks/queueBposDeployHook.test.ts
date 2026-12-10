@@ -14,6 +14,8 @@ import {
   queueBposDeployOnDelete,
   queueBposDeployOnGlobalChange,
 } from '@/hooks/queueBposDeployHook'
+import { Identity } from '@/globals/Identity'
+import { SiteSettings } from '@/globals/SiteSettings'
 
 /**
  * When a save queues a bpOS deploy (#569). The served row is the main table's;
@@ -172,6 +174,12 @@ describe('queueBposDeployOnGlobalChange', () => {
   it('queues on every save of a global without drafts', async () => {
     await saveGlobal({ name: 'Brandon' })
     expect(mocks.queue).toHaveBeenCalledTimes(1)
+  })
+
+  it('is wired to every global the bpOS snapshot reads', () => {
+    for (const global of [Identity, SiteSettings]) {
+      expect(global.hooks?.afterChange).toContain(queueBposDeployOnGlobalChange)
+    }
   })
 
   it('queues nothing for a draft', async () => {

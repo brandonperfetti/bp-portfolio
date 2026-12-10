@@ -139,9 +139,10 @@ The field list is the bpOS lead's, recorded on #568.
 - **Code.** The projection is `src/lib/bpos/projection.ts` and the reader
   `src/lib/bpos/snapshot.ts`. `projection.test.ts` pins every key and type.
 - **Rebuilds (#569).** With the optional `BPOS_DEPLOY_HOOK_URL` set, a change
-  readers see to a project, post, certification or the Identity global queues
-  one call to bpOS's deploy hook: a publish, an unpublish, an edit to
-  something published, or a published delete. A draft save or autosave queues
+  readers see to a project, post, certification, the Identity global or Site
+  Settings (whose default description is bpOS's summary) queues one call to
+  bpOS's deploy hook: a publish, an unpublish, an edit to something
+  published, or a published delete. A draft save or autosave queues
   nothing. While a call waits, later changes add none, so a batch of edits
   makes one build. The scheduled-publishes run makes the call, so bpOS follows
   within about a quarter hour plus GitHub's delay. Work history, tech stack
