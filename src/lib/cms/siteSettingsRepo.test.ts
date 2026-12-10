@@ -69,8 +69,8 @@ describe('getCmsSiteSettings default SEO copy (#492)', () => {
     expect(settings.siteTitle).toBe(
       'Brandon Perfetti - Senior Frontend Software Engineer',
     )
-    expect(settings.siteDescription).toContain(
-      'Senior Frontend Software Engineer',
+    expect(settings.siteDescription).toBe(
+      'Brandon Perfetti is a senior software engineer focused on AI-assisted development, building web applications and directing and verifying the work of AI agents.',
     )
   })
 })

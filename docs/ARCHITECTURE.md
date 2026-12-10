@@ -92,7 +92,8 @@ What a reader or editor can do with it, and which tests prove it, is
   `src/lib/cms/cacheTags.test.ts` pins both sides, so a new cross-collection
   reader gets added there.
 - The bpOS snapshot (`src/lib/bpos/snapshot.ts`, #568) caches under every
-  projected collection's tag plus `pages` (post bodies can link pages). Each
+  projected collection's tag, Identity, Site Settings and `pages` (post
+  bodies can link pages). Site Settings provides `identity.summary`. Each
   post body is its own `'use cache: remote'` entry, because all bodies
   together can pass the remote cache's 2 MB item limit. Certifications got
   their `certifications` tag and purge hooks for it.
