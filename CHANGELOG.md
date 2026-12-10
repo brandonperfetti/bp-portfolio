@@ -106,7 +106,10 @@ blank case-study shapes are stored as blank (#578; the snapshot nulls them).
 `repository` checks the GitHub address shape, not that the repository
 exists, and the snapshot passes it through (#578). Rolling back the Projects
 migration drops the publish state, and re-applying it publishes every project
-again (#586).
+again (#586). If a project's revision cannot be read after a save, its
+Corvus rows are left as they were and the error is logged, so they can be
+stale until `scripts/backfill-corvus-embeddings.ts` runs; they are never
+deleted without the guard (#591).
 One held-out phrasing of the second account's question still misses
 retrieval (#565).
 
