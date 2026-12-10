@@ -614,11 +614,11 @@ run is red with a 404.
 
 ## bpOS deploy (#569)
 
-A published change to a project, post, certification or the Identity global
-queues one `deployBpos` job, unless one is already waiting. A job runs no
-earlier than a minute after the last change that queued or found it, so the
-save behind it has committed before bpOS builds. The
-scheduled-publishes run calls bpOS's Vercel deploy hook with it once no schedule
+A published change to a project, post, certification, the Identity global or
+Site Settings queues one `deployBpos` job, unless one is already waiting. A job
+runs no earlier than a minute after the last change that queued or found it, so
+the save behind it has committed before bpOS builds. The scheduled-publishes
+run calls bpOS's Vercel deploy hook with it once no schedule
 is due, and reports the call under `deploys` in its answer. What counts as a
 change is in `docs/FEATURES.md` § bpOS snapshot.
 
