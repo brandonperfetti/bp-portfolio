@@ -150,12 +150,16 @@ export const CAREER_INTENT_CASES: EvalCase[] = [
   },
 ]
 
-/** A follow-up case: the scored turn, asked after an opening question (#560). */
-export interface FollowUpEvalCase extends EvalCase {
-  /** The visitor's first question, answered live before `input` is asked. */
-  opening: string
+/** A case with one answering page, which the answer must cite (#560, #582). */
+export interface AnsweringPageEvalCase extends EvalCase {
   /** The site path that answers `input`, which the answer must cite. */
   source: string
+}
+
+/** A follow-up case: the scored turn, asked after an opening question (#560). */
+export interface FollowUpEvalCase extends AnsweringPageEvalCase {
+  /** The visitor's first question, answered live before `input` is asked. */
+  opening: string
 }
 
 /**
@@ -179,6 +183,25 @@ export const FOLLOW_UP_CASES: FollowUpEvalCase[] = [
     expected:
       'At "W+R Studios" customer satisfaction rose from "63%" to "92%", described at /work/wr-studios.',
     source: '/work/wr-studios',
+  },
+]
+
+/**
+ * #582: a question only a project's case study answers.
+ *
+ * @remarks Asked against `CASE_STUDY_FIXTURE_DOCS`, whose Portfolio project
+ * carries a (synthetic, labelled) case study. Both facts are in that case
+ * study and in no other fixture, so the answer can only come from a
+ * case-study chunk, and it must cite `/projects/bp-portfolio`, the page the
+ * case study is served at.
+ */
+export const CASE_STUDY_CASES: AnsweringPageEvalCase[] = [
+  {
+    input:
+      "What does the case study for Brandon's Portfolio project say every animated surface and every UI change must respect?",
+    expected:
+      'Every animated surface honours "reduced motion", and "light and dark" theme parity is required for every UI change, per /projects/bp-portfolio.',
+    source: '/projects/bp-portfolio',
   },
 ]
 

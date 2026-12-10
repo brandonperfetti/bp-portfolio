@@ -3,7 +3,7 @@ import { getPayload } from 'payload'
 
 import configPromise from '@payload-config'
 import { publicPathFor } from '@/fields/slug/slugPaths'
-import { hasVisibleContent } from '@/lib/bpos/projection'
+import { hasCaseStudy } from '@/lib/content/hasVisibleContent'
 import { CMS_TAGS } from '@/lib/cms/cache'
 import { mediaUrl } from '@/lib/cms/mediaUrl'
 import type {
@@ -14,22 +14,8 @@ import type {
 } from '@/lib/cms/types'
 import type { Project } from '@/payload-types'
 
-/**
- * Whether a project has a case study to serve at `/projects/<slug>` (#582).
- *
- * @remarks The bpOS projection's rule (`hasVisibleContent`, #568), so the
- * site and bpOS agree on which projects have one: a case study holding no
- * visible text is no case study, and the page for it 404s.
- *
- * @param project - Any projection carrying `slug` and `caseStudy`.
- */
-export const hasCaseStudy = (
-  project: Pick<Project, 'caseStudy' | 'slug'>,
-): boolean =>
-  typeof project.slug === 'string' &&
-  project.slug.length > 0 &&
-  Boolean(project.caseStudy) &&
-  hasVisibleContent(project.caseStudy)
+/** Whether a project has a case study (#582); the rule lives with its text test. */
+export { hasCaseStudy }
 
 /** The project's live link, labelled by its hostname unless an editor set one. */
 const projectLink = (

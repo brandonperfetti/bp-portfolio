@@ -10,6 +10,7 @@ import type {
 } from '@/payload-types'
 import { isHttpsUrl } from '@/collections/Certifications'
 import { formatSlug } from '@/fields/slug/formatSlug'
+import { hasVisibleContent } from '@/lib/content/hasVisibleContent'
 
 /**
  * The bpOS snapshot, version 1: the one public projection bpOS (the
@@ -184,37 +185,10 @@ const names = (relations: unknown): { name: string }[] =>
     : []
 
 /**
- * Characters that render as nothing: Unicode white space and the default
- * ignorable code points. That covers the zero-width, direction, joiner and
- * filler marks an editor paste can carry (U+00AD, U+061C, U+180E,
- * U+200B–U+200F, U+202A–U+202E, U+2060–U+206F, U+FEFF and the rest).
- *
- * @remarks Not `\p{Cf}`: some format characters render visibly on their own,
- * such as U+0600 ARABIC NUMBER SIGN, and a case study of one is not blank
- * (Unicode core spec §9.2).
+ * Whether a Lexical document holds any visible text (#568). Re-exported from
+ * its pure home so the snapshot's callers and tests keep this import path.
  */
-const INVISIBLE = /[\p{White_Space}\p{Default_Ignorable_Code_Point}]/gu
-
-/**
- * Whether a Lexical document holds any visible text.
- *
- * @remarks The #567 decision is about visible **text**: #567 stores the common
- * emptied state (only blank paragraphs) as `null` at save time, and a body of
- * only tabs, zero-width or direction marks slips past it by design and is
- * nulled here, on #568's acceptance list. An image with no words is not a
- * case study, so non-text nodes do not count.
- */
-export const hasVisibleContent = (node: unknown): boolean => {
-  if (!isObject(node)) return false
-  if (
-    typeof node.text === 'string' &&
-    node.text.replace(INVISIBLE, '') !== ''
-  ) {
-    return true
-  }
-  const children = isObject(node.root) ? [node.root] : node.children
-  return Array.isArray(children) && children.some(hasVisibleContent)
-}
+export { hasVisibleContent }
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/
 
