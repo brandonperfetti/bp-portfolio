@@ -17,6 +17,7 @@ import {
 
 import {
   BPOS_DEPLOY_RETRIES,
+  BPOS_DEPLOY_SETTLE_MS,
   BPOS_DEPLOY_TASK,
   BPOS_INTERRUPTED_MS,
   queueBposDeploy,
@@ -99,6 +100,16 @@ describe.skipIf(!connectionString)(
           [BPOS_DEPLOY_TASK],
         )
       ).rows
+
+    /** Run as the clock would once the settle minute has passed. */
+    const runDue = async () => {
+      await client.query(
+        `UPDATE payload_jobs SET wait_until = now() - interval '1 second'
+          WHERE task_slug = $1 AND wait_until > now()`,
+        [BPOS_DEPLOY_TASK],
+      )
+      return runBposDeploy(payload)
+    }
 
     const project = async (status: 'draft' | 'published') =>
       (
@@ -205,7 +216,7 @@ describe.skipIf(!connectionString)(
       })
 
       expect(await jobs()).toEqual([])
-      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 0 })
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 0 })
       expect(fetchMock).not.toHaveBeenCalled()
     })
 
@@ -280,14 +291,14 @@ describe.skipIf(!connectionString)(
 
       expect(await jobs()).toHaveLength(1)
 
-      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 1 })
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 1 })
       expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(fetchMock.mock.calls[0][0]).toBe(HOOK)
       expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST' })
       expect(await jobs()).toEqual([])
 
       // Nothing waits now, so the run sends nothing more.
-      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 0 })
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 0 })
       expect(fetchMock).toHaveBeenCalledTimes(1)
     })
 
@@ -338,6 +349,35 @@ describe.skipIf(!connectionString)(
       expect(await jobs()).toHaveLength(1)
     })
 
+    it('runs no job until its save has had the settle minute to commit', async () => {
+      await project('published')
+
+      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 0 })
+      expect(fetchMock).not.toHaveBeenCalled()
+      const { rows } = await client.query(
+        `SELECT extract(epoch FROM wait_until - now()) * 1000 AS ms
+           FROM payload_jobs WHERE task_slug = $1`,
+        [BPOS_DEPLOY_TASK],
+      )
+      expect(Number(rows[0].ms)).toBeGreaterThan(BPOS_DEPLOY_SETTLE_MS - 10_000)
+      expect(Number(rows[0].ms)).toBeLessThanOrEqual(BPOS_DEPLOY_SETTLE_MS)
+    })
+
+    it('holds a waiting job back for a change it absorbs', async () => {
+      await project('published')
+      await client.query(
+        `UPDATE payload_jobs SET wait_until = now() - interval '1 second'
+          WHERE task_slug = $1`,
+        [BPOS_DEPLOY_TASK],
+      )
+
+      await project('published')
+
+      expect(await jobs()).toHaveLength(1)
+      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 0 })
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
     it('queues one job when ten changes race', async () => {
       const queued = await Promise.all(
         Array.from({ length: 10 }, () => queueBposDeploy(payload)),
@@ -354,7 +394,7 @@ describe.skipIf(!connectionString)(
       await project('published')
 
       for (let run = 0; run < BPOS_DEPLOY_RETRIES + 3; run += 1) {
-        await runBposDeploy(payload)
+        await runDue()
       }
 
       expect(fetchMock).toHaveBeenCalledTimes(BPOS_DEPLOY_RETRIES + 1)
@@ -383,7 +423,7 @@ describe.skipIf(!connectionString)(
         [BPOS_DEPLOY_TASK],
       )
 
-      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 1 })
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 1 })
       expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(await jobs()).toEqual([])
     })
@@ -397,7 +437,7 @@ describe.skipIf(!connectionString)(
         [BPOS_DEPLOY_TASK, BPOS_INTERRUPTED_MS - 60_000],
       )
 
-      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 0 })
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 0 })
       expect(fetchMock).not.toHaveBeenCalled()
       expect(await jobs()).toMatchObject([{ processing: true }])
     })
@@ -407,7 +447,7 @@ describe.skipIf(!connectionString)(
         async () => new Response('', { status: 502 }),
       )
       await project('published')
-      expect(await runBposDeploy(payload)).toEqual({ failed: 1, succeeded: 0 })
+      expect(await runDue()).toEqual({ failed: 1, succeeded: 0 })
       expect(await jobs()).toMatchObject([
         { has_error: false, processing: false },
       ])
@@ -415,7 +455,7 @@ describe.skipIf(!connectionString)(
       await project('published')
       expect(await jobs()).toHaveLength(1)
 
-      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 1 })
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 1 })
       expect(fetchMock).toHaveBeenCalledTimes(2)
     })
   },
