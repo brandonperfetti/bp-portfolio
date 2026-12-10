@@ -7,6 +7,7 @@ import type {
 import {
   findMainTableRow,
   findPublishedRow,
+  findStoredLastPublishedSlug,
 } from '@/fields/slug/findPublishedSlug'
 import { isSlugRoutedCollection, publicPathFor } from '@/fields/slug/slugPaths'
 
@@ -374,11 +375,12 @@ export const capturePublishedSlug: CollectionBeforeChangeHook = async ({
   // records its last published slug (`lastPublishedSlug`, Projects) answers
   // from that instead, so a republish under a new slug still writes the
   // redirect from the old URL. Payload's admin Unpublish rewrites the latest
-  // version in place, so version history cannot answer this (#581).
-  if (!publishedRow) {
-    const lastPublishedSlug: unknown = originalDoc?.lastPublishedSlug
-    if (typeof lastPublishedSlug === 'string' && lastPublishedSlug.length > 0)
-      publishedRow = { slug: lastPublishedSlug }
+  // version in place, so version history cannot answer this (#581). Read from
+  // the main table, not `originalDoc`: a draft restore can leave a slug that
+  // was never served in the latest version (`findStoredLastPublishedSlug`).
+  if (!publishedRow && collectionSlug === 'projects') {
+    const lastPublishedSlug = await findStoredLastPublishedSlug(req, id)
+    if (lastPublishedSlug) publishedRow = { slug: lastPublishedSlug }
   }
 
   const publishedSlug =

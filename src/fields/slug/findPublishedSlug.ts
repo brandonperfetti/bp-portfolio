@@ -11,6 +11,8 @@ import { hasStoredPath } from './slugPaths'
  * because this is a `select`ed projection, not a full document.
  */
 export type PublishedRow = {
+  /** A project's stored last published slug (#582); main-table reads only. */
+  lastPublishedSlug?: unknown
   /** The computed public path, or `null`/absent when the document is unplaced. */
   path?: unknown
   /** The slug the document is published under. */
@@ -118,10 +120,72 @@ export const findMainTableRow = async (
     req,
     select: hasStoredPath(collectionSlug)
       ? { path: true, slug: true }
-      : { slug: true },
+      : { lastPublishedSlug: true, slug: true },
     where: { id: { equals: id } },
   })
   return (docs[0] as PublishedRow | undefined) ?? null
+}
+
+/**
+ * A project's stored `lastPublishedSlug`, read from the main table (#582).
+ *
+ * @remarks The main table, never `originalDoc`. `originalDoc` is the latest
+ * version, and a draft can carry a value no publish ever served: restoring an
+ * old version **as a draft** runs `beforeChange` with that version's
+ * `_status: 'published'` and forces the draft status only afterwards
+ * (payload 3.94 `restoreVersion.js`), so the tracker records the old slug in
+ * the draft. A draft save never writes the main table, so its value is the
+ * one the last publish or unpublish left there.
+ *
+ * @param req - The in-flight request, so the read joins its transaction.
+ * @param id - The project id.
+ * @returns The stored slug, or `null` when there is none.
+ */
+export const findStoredLastPublishedSlug = async (
+  req: PayloadRequest,
+  id: number | string,
+): Promise<null | string> => {
+  const value = (await findMainTableRow(req, 'projects', id))?.lastPublishedSlug
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+/**
+ * The document an `afterChange` hook should read its URL from: the one in
+ * hand, or the stored row when the response was projected.
+ *
+ * @remarks Payload 3.94 applies a write's `select` in `afterRead`, BEFORE the
+ * `afterChange` hooks run (`collections/operations/utilities/update.js`), so
+ * `payload.update({ select: { title: true } })` hands the hooks a document
+ * with no `_status`, `slug` or `path`. A hook reading those would see a
+ * document with no URL and skip its redirect or its purge, while the write
+ * itself did move the URL. When any of them is missing, this reads the row at
+ * `depth: 0` in the write's own transaction, where it is already updated.
+ * An unprojected write, which is every admin and MCP save, costs nothing.
+ *
+ * @param req - The in-flight request.
+ * @param collectionSlug - A slug-routed collection.
+ * @param doc - The `afterChange` document.
+ * @returns A document carrying `_status`, `slug` and, where stored, `path`.
+ */
+export const readServedDoc = async <T extends Record<string, unknown>>(
+  req: PayloadRequest,
+  collectionSlug: SlugRoutedCollection,
+  doc: T,
+): Promise<T> => {
+  const complete =
+    '_status' in doc &&
+    'slug' in doc &&
+    (!hasStoredPath(collectionSlug) || 'path' in doc)
+  if (complete || doc.id === undefined || doc.id === null) return doc
+  const stored = await req.payload.findByID({
+    collection: collectionSlug,
+    id: doc.id as number | string,
+    depth: 0,
+    disableErrors: true,
+    overrideAccess: true,
+    req,
+  })
+  return stored ? ({ ...doc, ...stored } as T) : doc
 }
 
 /**

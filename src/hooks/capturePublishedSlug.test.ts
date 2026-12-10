@@ -42,7 +42,7 @@ const makeReq = (
      * for a never-published document, and a mock that ignored the argument
      * could not show the difference.
      */
-    mainRow?: { path?: string; slug?: string }
+    mainRow?: { lastPublishedSlug?: string; path?: string; slug?: string }
     path?: string
     query?: Record<string, unknown>
   } = {},
@@ -76,7 +76,7 @@ const run = (
   args: Record<string, unknown>,
   publishedSlug: null | string = null,
   reqOptions: {
-    mainRow?: { path?: string; slug?: string }
+    mainRow?: { lastPublishedSlug?: string; path?: string; slug?: string }
     path?: string
     query?: Record<string, unknown>
   } = {},
@@ -551,15 +551,17 @@ describe('capturePublishedSlug for Projects (#582)', () => {
       {
         collection: { slug: 'projects' },
         data: { _status: 'published', slug: 'corvus-ai' },
+        // The latest version's copy is not read: a draft restore can leave a
+        // slug there that was never the last served (#582 review).
         originalDoc: {
           id: 9,
           _status: 'draft',
-          lastPublishedSlug: 'corvus',
+          lastPublishedSlug: 'restored-draft-slug',
           slug: 'corvus-ai',
         },
       },
       null,
-      { mainRow: { slug: 'corvus-ai' } },
+      { mainRow: { lastPublishedSlug: 'corvus', slug: 'corvus-ai' } },
     )
 
     await result

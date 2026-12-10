@@ -1,6 +1,7 @@
 import type { CollectionBeforeChangeHook, Field } from 'payload'
 
 import { isStaff } from '@/access/authenticated'
+import { findStoredLastPublishedSlug } from '@/fields/slug/findPublishedSlug'
 
 /**
  * The slug a document was last published under, kept through an unpublish.
@@ -45,14 +46,27 @@ export const lastPublishedSlugField: Field = {
  * (`collections/operations/utilities/update.js`). Runs after
  * `capturePublishedSlug`, which reads the stored value as the previous
  * published slug when no published row exists.
+ *
+ * The carried-forward value is read from the main table, which only a publish
+ * or an unpublish writes. A save that only writes a version (a draft save, or
+ * a restore as draft, which runs this hook with the restored version's
+ * `published` status) records a value there that nothing reads, so it can
+ * never become the slug a later republish redirects from.
  */
-export const trackLastPublishedSlug: CollectionBeforeChangeHook = ({
+export const trackLastPublishedSlug: CollectionBeforeChangeHook = async ({
   data,
+  operation,
   originalDoc,
+  req,
 }) => {
   if (!data) return data
-  const stored: unknown = originalDoc?.lastPublishedSlug
-  const previous = typeof stored === 'string' && stored ? stored : null
+  // The main table's value, not `originalDoc`'s: the latest version can be a
+  // draft whose value no publish ever served (a draft restore of an old
+  // version, `findStoredLastPublishedSlug`). A create has no stored row.
+  const previous =
+    operation === 'update' && originalDoc?.id != null
+      ? await findStoredLastPublishedSlug(req, originalDoc.id)
+      : null
   const status: unknown = data._status ?? originalDoc?._status
   if (status !== 'published') {
     data.lastPublishedSlug = previous
