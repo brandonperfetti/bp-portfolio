@@ -615,7 +615,9 @@ run is red with a 404.
 ## bpOS deploy (#569)
 
 A published change to a project, post, certification or the Identity global
-queues one `deployBpos` job, unless one is already waiting. The
+queues one `deployBpos` job, unless one is already waiting. A job runs no
+earlier than a minute after the last change that queued or found it, so the
+save behind it has committed before bpOS builds. The
 scheduled-publishes run calls bpOS's Vercel deploy hook with it once no schedule
 is due, and reports the call under `deploys` in its answer. What counts as a
 change is in `docs/FEATURES.md` § bpOS snapshot.
@@ -639,7 +641,8 @@ select id, created_at, total_tried, has_error, processing, error->>'message' as 
 A finished call deletes its job. A failed one is tried again on each of the next
 three runs, and then kept with `has_error` true and the reason in `error`: the
 status the hook answered, or that it did not answer. The reason never holds the
-URL. The next published change queues a new job. A job still claimed
+URL, and Sentry's spans and breadcrumbs carry the hook's path redacted. The
+next published change queues a new job. A job still claimed
 (`processing`) thirty minutes after its run began is a run that died: the next
 run releases it and calls bpOS again. A red scheduled-publishes run is never a
 failed deploy: the workflow reads only the schedules' counts.
