@@ -76,7 +76,7 @@ import {
   getPageBySlugDraftAware,
   getPublishedPagePaths,
 } from '@/lib/cms/pagesRepo'
-import { getCmsProjects } from '@/lib/cms/projectsRepo'
+import { getCmsProjectBySlug, getCmsProjects } from '@/lib/cms/projectsRepo'
 import { getCmsRedirects } from '@/lib/cms/redirectsRepo'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 import { getCmsTech } from '@/lib/cms/techRepo'
@@ -296,6 +296,17 @@ describe('pages ↔ posts cross-collection readers (#359)', () => {
       expect(rec.tags).toEqual(expect.arrayContaining([own, otherTag]))
     },
   )
+
+  it('getCmsProjectBySlug subscribes to posts and pages: a case study links both (#582)', async () => {
+    // The case study's Lexical body is populated at depth 1 with access
+    // control enforced, like a post's, and Media edits purge these two tags,
+    // which also refreshes its cover. Literals, for the reason above.
+    await getCmsProjectBySlug('x').catch(() => {})
+
+    expect(rec.tags).toEqual(
+      expect.arrayContaining(['projects', 'posts', 'pages']),
+    )
+  })
 
   const ownOnly: Array<[string, string, () => Promise<unknown>]> = [
     // Returns metadata only: title, SEO, hero image, share flags, no links.

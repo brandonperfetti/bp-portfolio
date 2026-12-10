@@ -43,6 +43,16 @@ export async function generateStaticParams() {
   return projects.map((project) => ({ slug: project.slug }))
 }
 
+/**
+ * Metadata for a case-study page (#582).
+ *
+ * @remarks A slug with no case study gets `noindex` metadata. The page itself
+ * then either redirects (a slug the project used to have) or 404s, so this
+ * metadata is only ever read on the 404.
+ *
+ * @param props - The route props; `params.slug` is the project's slug.
+ * @returns The page's metadata.
+ */
 export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {

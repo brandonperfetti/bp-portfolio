@@ -94,12 +94,17 @@ export const getCmsProjects = async (): Promise<CmsEntityItem[] | null> => {
  * an unpublish or an emptied case study drops the page on the next request
  * (the project hooks also purge its path). The read is anonymous, so a draft
  * project is never returned.
+ *
+ * It also carries `posts` and `pages`: the case study's internal links are
+ * populated at `depth: 1`, so withdrawing a linked article must re-read it
+ * (`docs/ARCHITECTURE.md` § Caching, #359). Media edits purge those two tags
+ * as well, which is what refreshes the cover's URL and alt text here.
  */
 export const getCmsProjectBySlug = async (
   slug: string,
 ): Promise<CmsProjectCaseStudy | null> => {
   'use cache: remote'
-  cacheTag(CMS_TAGS.projects, CMS_TAGS.tech)
+  cacheTag(CMS_TAGS.projects, CMS_TAGS.tech, CMS_TAGS.articles, CMS_TAGS.pages)
   cacheLife('cmsContent')
   if (!slug) return null
   const payload = await getPayload({ config: configPromise })
