@@ -12,6 +12,104 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.09.1
+
+Projects can be drafted and unpublished, certifications become CMS content,
+and bpOS gets one read-only snapshot of the site's public data. Corvus can
+explain two engineering accounts Brandon approved.
+
+Release PR [#590](https://github.com/brandonperfetti/bp-portfolio/pull/590) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.09.1).
+
+**Visitors**
+
+- Corvus can answer how Brandon kept review coverage through a release, and
+  how he verified a fix across agent sessions, from two accounts he approved
+  word for word. It answers at the account's level, cites the public record
+  when there is one, and says the records are private when there is not. The
+  answers start after the post-release Corvus sync writes the two accounts
+  (#565).
+- `/projects`, Corvus and the public API show published projects only. Every
+  existing project is published by this release's migration, so nothing a
+  visitor sees changes (#586).
+
+**CMS admin**
+
+- A new **Certifications** collection: name, issuer, issued and expiry dates,
+  credential URL and id, badge, technologies, sort order, and a unique slug
+  derived from the name. Entries are drafts until published, and the form
+  refuses a credential URL that is not `https://` and an expiry before the
+  issue date (#575).
+- **Projects** gain three optional fields: a rich-text case study, a GitHub
+  repository address kept apart from the live-site link, and a cover image.
+  They ship empty (#578).
+- **Projects can be drafted, published and unpublished** without deleting
+  them. A new project is a draft until **Publish** is clicked; saving alone
+  no longer puts it live. Each project's slug is unique, and locks when it is
+  published: unlock it to change it. Unpublishing a project also removes it
+  from Corvus (#586).
+- The slug field outside Posts and Pages (Work History, Certifications,
+  Authors, Categories, Tags) now says it is an addressing key, not a URL on
+  this site, and that nothing redirects; Projects say the slug locks at
+  publish. The field shows its required marker and validation error (#575,
+  #586).
+
+**External clients**
+
+- `GET /api/public/v1/snapshot` serves one read-only JSON projection for
+  bpOS: the identity, published projects, work history, tech stack, uses,
+  published posts (gated ones without their body, scheduled ones left out)
+  and published certifications, with explicit `null`s, absolute media URLs
+  and no bare relation ids. It sends no CORS header, since bpOS reads it
+  server-side at build time, and `OPTIONS` answers 405 (#583).
+- The anonymous REST API returns published projects and certifications only
+  (#575, #586).
+- Over the API or MCP, a project created without `_status: "published"` is a
+  draft, hidden from `/projects`, Corvus and the snapshot. A write that
+  changes a published project's slug is ignored unless it also sends
+  `slugLock: false` (#586).
+
+**Developers**
+
+- Three migrations run in the production build, in this order:
+  - `20261208_195357_issue_566_certifications` adds `certifications`,
+    `certifications_rels`, `_certifications_v` and `_certifications_v_rels`
+    with row-level security, and one nullable column on
+    `payload_locked_documents_rels` (#575);
+  - `20261208_224352_issue_567_projects_case_study` adds three nullable
+    columns to `projects`, with the cover image's foreign key and index
+    (#578);
+  - `20261209_185753_issue_581_projects_drafts` adds `_projects_v` and
+    `_projects_v_rels` with row-level security, `_status`, and a unique slug
+    index, and drops `NOT NULL` on `projects.title`. It publishes every
+    existing project and seeds one version row for each. It refuses to run
+    if two projects share a slug, which would fail the production build;
+    production's 7 projects have 7 distinct slugs [measured 2026-12-09 via
+    `GET /api/projects?limit=0`] (#586).
+- A project's draft save or unpublish through the Local API without a
+  transaction is refused with a 400 (`refuseDraftWithoutTransaction`), so
+  Corvus's cleanup commits with the withdrawal (#586).
+- A `certifications` cache tag, purged by the collection's change and delete
+  hooks and listed in `/api/revalidate`'s fallback (#583).
+- The approved accounts live in code (`src/lib/ai/approvedAccounts.ts`), and
+  a guard refuses any URL in an account's text, and any source that is not
+  a site path or a PR, issue or release in a listed public repository.
+  `pnpm corvus:sync-github` writes them as one public chunk each, and a
+  prompt rule applies only when one is retrieved. A new eval block fails the
+  run when an unsourced account is given a link (#565).
+
+**Known limits.** Three save-time gaps are closed by the snapshot only, and
+the anonymous REST API still returns the stored values: a raw API write of a
+numeric `0` expiry is stored as 1970-01-01 and an array slug as JSON text
+(#575; the snapshot nulls the expiry and drops that certification), and some
+blank case-study shapes are stored as blank (#578; the snapshot nulls them).
+`repository` checks the GitHub address shape, not that the repository
+exists, and the snapshot passes it through (#578). Rolling back the Projects
+migration drops the publish state, and re-applying it publishes every project
+again (#586).
+One held-out phrasing of the second account's question still misses
+retrieval (#565).
+
 ## v2026.12.09
 
 Staging and production keep their media in separate stores, and the daily
