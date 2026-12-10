@@ -369,6 +369,18 @@ export const capturePublishedSlug: CollectionBeforeChangeHook = async ({
     publishedRow = await findPublishedRow(req, collectionSlug, id)
   }
 
+  // #582: after a full unpublish there is no published row, but the URL was
+  // served until then and links to it are still out there. A collection that
+  // records its last published slug (`lastPublishedSlug`, Projects) answers
+  // from that instead, so a republish under a new slug still writes the
+  // redirect from the old URL. Payload's admin Unpublish rewrites the latest
+  // version in place, so version history cannot answer this (#581).
+  if (!publishedRow) {
+    const lastPublishedSlug: unknown = originalDoc?.lastPublishedSlug
+    if (typeof lastPublishedSlug === 'string' && lastPublishedSlug.length > 0)
+      publishedRow = { slug: lastPublishedSlug }
+  }
+
   const publishedSlug =
     typeof publishedRow?.slug === 'string' && publishedRow.slug.length > 0
       ? publishedRow.slug

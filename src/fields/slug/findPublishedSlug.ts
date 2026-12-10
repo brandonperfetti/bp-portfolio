@@ -1,7 +1,7 @@
 import type { PayloadRequest } from 'payload'
 
-import type { SlugFrozenCollection, SlugRoutedCollection } from './slugPaths'
-import { isSlugRoutedCollection } from './slugPaths'
+import type { SlugRoutedCollection } from './slugPaths'
+import { hasStoredPath } from './slugPaths'
 
 /**
  * As much of the published row as a caller can need to name its public URL.
@@ -23,11 +23,11 @@ export type PublishedRow = {
  *
  * @param req - The in-flight request, forwarded so the lookup joins the same
  * transaction as the write that triggered it.
- * @param collectionSlug - A slug-frozen collection (`slugPaths.ts`).
+ * @param collectionSlug - A slug-routed collection (`slugPaths.ts`).
  * @param id - The document id.
  * @returns The published row's `{ slug, path }` (`path` only for a
- * slug-routed collection), or `null` when the document has
- * never been published.
+ * collection that stores one, `hasStoredPath`), or `null` when the document
+ * has never been published.
  *
  * @remarks **This function owns the `where` clause that defines "the live
  * URL".** That is the whole point of it living here: for a drafts-enabled
@@ -50,7 +50,7 @@ export type PublishedRow = {
  */
 export const findPublishedRow = async (
   req: PayloadRequest,
-  collectionSlug: SlugFrozenCollection,
+  collectionSlug: SlugRoutedCollection,
   id: number | string,
 ): Promise<null | PublishedRow> => {
   const { docs } = await req.payload.find({
@@ -60,9 +60,8 @@ export const findPublishedRow = async (
     overrideAccess: true,
     pagination: false,
     req,
-    // Only routed collections have a stored `path`; a frozen-but-unrouted one
-    // (Projects, #581) is asked for its slug alone.
-    select: isSlugRoutedCollection(collectionSlug)
+    // Projects have no stored `path` (#582) and are asked for the slug alone.
+    select: hasStoredPath(collectionSlug)
       ? { path: true, slug: true }
       : { slug: true },
     where: {
@@ -79,7 +78,8 @@ export const findPublishedRow = async (
  * transaction as the write that triggered it.
  * @param collectionSlug - A slug-routed collection (`slugPaths.ts`).
  * @param id - The document id.
- * @returns The main row's `{ slug, path }`, or `null` when no row exists.
+ * @returns The main row's `{ slug, path }` (`path` only where
+ * `hasStoredPath`), or `null` when no row exists.
  *
  * @remarks **The same projection as {@link findPublishedRow} with the
  * `_status` clause deliberately dropped**, and the difference is the whole
@@ -116,7 +116,9 @@ export const findMainTableRow = async (
     overrideAccess: true,
     pagination: false,
     req,
-    select: { path: true, slug: true },
+    select: hasStoredPath(collectionSlug)
+      ? { path: true, slug: true }
+      : { slug: true },
     where: { id: { equals: id } },
   })
   return (docs[0] as PublishedRow | undefined) ?? null
@@ -128,7 +130,7 @@ export const findMainTableRow = async (
  *
  * @param req - The in-flight request, forwarded so the lookup joins the same
  * transaction as the write that triggered it.
- * @param collectionSlug - A slug-frozen collection (`slugPaths.ts`).
+ * @param collectionSlug - A slug-routed collection (`slugPaths.ts`).
  * @param id - The document id.
  * @returns The live slug, or `null` when the document has never been published.
  *
@@ -148,7 +150,7 @@ export const findMainTableRow = async (
  */
 export const findPublishedSlug = async (
   req: PayloadRequest,
-  collectionSlug: SlugFrozenCollection,
+  collectionSlug: SlugRoutedCollection,
   id: number | string,
 ): Promise<null | string> => {
   const slug = (await findPublishedRow(req, collectionSlug, id))?.slug

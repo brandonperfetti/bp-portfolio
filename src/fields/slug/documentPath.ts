@@ -236,7 +236,8 @@ export type PlaceableDoc = {
 
 /**
  * Reject a composed path whose *shape* the site could never serve — malformed
- * segments, too deep, or under a first segment code owns.
+ * segments, too deep, under a first segment code owns, or in the
+ * `/projects/<slug>` namespace (#582).
  *
  * @param path - The computed root-relative path.
  *
@@ -264,6 +265,15 @@ export const assertPathShapeServable = (path: string): void => {
   if (CODE_OWNED_FIRST_SEGMENTS.has(segments[0])) {
     throw new APIError(
       `“/${segments[0]}” is owned by the application, so a document saved under it could never be served. Pick a different first segment.`,
+      400,
+    )
+  }
+
+  // `/projects/[slug]` (#582) answers every one-segment path under
+  // `/projects`, so a page or post placed there would never be served.
+  if (isInProjectsNamespace(path)) {
+    throw new APIError(
+      `“/${path}” is where a project’s case study is served, so a document saved there could never be served. Pick a different slug or parent.`,
       400,
     )
   }
@@ -400,6 +410,25 @@ export const assertNoCrossCollectionCollision = async (
       400,
     )
   }
+}
+
+/**
+ * Whether a stored path falls in the `/projects/<slug>` namespace (#582).
+ *
+ * @param path - A stored root-relative path, e.g. `projects/corvus`.
+ * @returns `true` when the path is exactly the projects prefix plus one
+ *   segment.
+ *
+ * @remarks Unlike the `/articles/<slug>` check, this refuses the whole
+ * namespace, not only a slug a project holds: the `/projects/[slug]` route
+ * answers every such URL, 404ing one with no project, so a page or post there
+ * is never served. The prefix is read from `SLUG_ROUTED_COLLECTIONS`, and
+ * deeper paths (`projects/a/b`) still reach the catch-all.
+ */
+export const isInProjectsNamespace = (path: string): boolean => {
+  const prefix = SLUG_ROUTED_COLLECTIONS.projects.replace(/^\//, '')
+  const segments = path.split('/')
+  return segments.length === 2 && segments[0] === prefix && segments[1] !== ''
 }
 
 /**
