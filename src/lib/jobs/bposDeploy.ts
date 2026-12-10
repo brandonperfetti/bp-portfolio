@@ -21,6 +21,16 @@ export const BPOS_DEPLOY_TASK = 'deployBpos'
  */
 export const BPOS_DEPLOY_RETRIES = 3
 
+/**
+ * When a claimed job counts as interrupted: thirty minutes, as for schedules
+ * (`INTERRUPTED_MS` in `scheduledPublishes.ts`).
+ *
+ * @remarks Far past one call's {@link BPOS_DEPLOY_TIMEOUT_MS}, so a job being
+ * run now is never released. Payload never releases the claim of a process
+ * that died, and a job left claimed would never run.
+ */
+export const BPOS_INTERRUPTED_MS = 30 * 60 * 1000
+
 /** How long one deploy call may take before it counts as failed. */
 export const BPOS_DEPLOY_TIMEOUT_MS = 15_000
 
@@ -173,14 +183,30 @@ export type DeploySummary = {
  * Run the bpOS deploy job, if one is due.
  *
  * @param payload - The Payload instance.
+ * @param now - The time, for tests.
  * @returns Counts only. Throws when the queue itself cannot be worked.
  *
  * @remarks At most one job, through Payload's own runner, which claims it
  * atomically, so two runs at once never call bpOS twice for one job.
+ *
+ * First it releases a job claimed longer than {@link BPOS_INTERRUPTED_MS} ago:
+ * its run died, maybe after bpOS was called and maybe before. Calling again
+ * costs at most one more build, where not calling could leave a change out.
+ * The released job runs like any other, and if another is waiting by then,
+ * both run, one per call.
  */
 export const runBposDeploy = async (
   payload: Payload,
+  now: Date = new Date(),
 ): Promise<DeploySummary> => {
+  const db = (payload.db as unknown as PostgresAdapter).drizzle
+  const claimedBefore = new Date(now.getTime() - BPOS_INTERRUPTED_MS)
+  await db.execute(sql`
+    UPDATE payload_jobs SET processing = false, updated_at = now()
+     WHERE task_slug = ${BPOS_DEPLOY_TASK}
+       AND processing IS TRUE
+       AND completed_at IS NULL
+       AND updated_at < ${claimedBefore.toISOString()}::timestamptz`)
   const { jobStatus } = await payload.jobs.run({
     allQueues: true,
     limit: 1,

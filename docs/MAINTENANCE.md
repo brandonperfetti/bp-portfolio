@@ -639,8 +639,10 @@ select id, created_at, total_tried, has_error, processing, error->>'message' as 
 A finished call deletes its job. A failed one is tried again on each of the next
 three runs, and then kept with `has_error` true and the reason in `error`: the
 status the hook answered, or that it did not answer. The reason never holds the
-URL. The next published change queues a new job. A red scheduled-publishes run
-is never a failed deploy: the workflow reads only the schedules' counts.
+URL. The next published change queues a new job. A job still claimed
+(`processing`) thirty minutes after its run began is a run that died: the next
+run releases it and calls bpOS again. A red scheduled-publishes run is never a
+failed deploy: the workflow reads only the schedules' counts.
 
 **Stopping it:** remove the variable in Vercel and redeploy. Saves stop
 queueing, and a job still waiting ends without a call.

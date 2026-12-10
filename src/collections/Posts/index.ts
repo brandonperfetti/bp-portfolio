@@ -42,6 +42,7 @@ import {
 } from '@/hooks/corvusEmbeddings'
 import { lockPostUpdate, markPostDelete } from '@/access/postWrites'
 import {
+  captureServedBeforeDelete,
   captureServedForBpos,
   queueBposDeployOnChange,
   queueBposDeployOnDelete,
@@ -450,7 +451,7 @@ export const Posts: CollectionConfig = {
       queueBposDeployOnChange,
     ],
     afterRead: [populateAuthors],
-    beforeDelete: [markPostDelete],
+    beforeDelete: [markPostDelete, captureServedBeforeDelete],
     afterDelete: [
       revalidateDelete,
       deleteCorvusEmbeddings('posts'),

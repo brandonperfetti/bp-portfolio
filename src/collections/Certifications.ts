@@ -9,6 +9,7 @@ import { authenticated } from '@/access/authenticated'
 import { authenticatedOrPublished } from '@/access/authenticatedOrPublished'
 import { slugField } from '@/fields/slug'
 import {
+  captureServedBeforeDelete,
   captureServedForBpos,
   queueBposDeployOnChange,
   queueBposDeployOnDelete,
@@ -244,6 +245,7 @@ export const Certifications: CollectionConfig = {
       revalidateCollectionTag('certifications'),
       queueBposDeployOnChange,
     ],
+    beforeDelete: [captureServedBeforeDelete],
     afterDelete: [
       revalidateCollectionTagDelete('certifications'),
       queueBposDeployOnDelete,
