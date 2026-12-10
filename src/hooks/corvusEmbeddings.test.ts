@@ -1165,6 +1165,23 @@ describe('9c. a write with no transaction is guarded at its source (#581)', () =
     )
   })
 
+  it('leaves a project’s rows in place when its revision cannot be read (#591)', async () => {
+    // Without the revision there is no guard, and the plain adapter could
+    // delete rows a later save has already refreshed.
+    execute.mockRejectedValueOnce(new Error('db down') as never)
+    const findByID = vi.fn(async () => ({ id: 7, _status: 'published' }))
+    const { args, log } = changeArgs({ findByID })
+
+    await refreshCorvusEmbeddings('projects')(args)
+
+    expect(deleteDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(syncDocumentEmbeddingsMock).not.toHaveBeenCalled()
+    expect(findByID).not.toHaveBeenCalled()
+    expect(log.error).toHaveBeenCalledWith(
+      expect.stringContaining('embeddings were left in place'),
+    )
+  })
+
   it('leaves a later save’s rows in place when its guard reports a newer revision', async () => {
     execute.mockResolvedValueOnce({ rows: [{ revision: '42' }] } as never)
     deleteDocumentEmbeddingsMock.mockRejectedValue(

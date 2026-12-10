@@ -569,7 +569,11 @@ export const refreshCorvusEmbeddings = (
    * The fail-closed cleanup after a failed read runs under the same guard
    * when one was captured. If a later save has moved the project's row, that
    * save owns its embeddings and may already have refreshed them, so the
-   * cleanup steps aside instead of deleting its rows.
+   * cleanup steps aside instead of deleting its rows. When the revision
+   * itself could not be read there is no guard to run under, so a project's
+   * rows are left as they are rather than deleted unguarded (#591): a save
+   * on this path never carries a withdrawal, since one without a transaction
+   * is refused, so the rows can be stale but never newly withdrawn.
    *
    * @param args - The hook's arguments.
    */
@@ -578,19 +582,33 @@ export const refreshCorvusEmbeddings = (
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc
     let guardedDb: CorvusEmbeddingsDb | undefined
+    let revisionUnread = false
     try {
       // A row that is already gone yields no guard; the read below then finds
       // nothing and deletes the rows.
-      guardedDb =
-        collection === 'projects'
-          ? ((await guardFlatEmbeddingSource(
+      if (collection === 'projects') {
+        try {
+          guardedDb =
+            (await guardFlatEmbeddingSource(
               req.payload.db.drizzle,
               collection,
               id,
-            )) ?? undefined)
-          : undefined
+            )) ?? undefined
+        } catch (error) {
+          revisionUnread = true
+          throw error
+        }
+      }
       await refreshStored(args, id, false, guardedDb)
     } catch (error) {
+      if (revisionUnread) {
+        req.payload.logger.error(
+          `[corvus] could not read ${collection}#${id}'s revision after its ` +
+            `save; its embeddings were left in place, since an unguarded ` +
+            `cleanup could remove a later save's rows (payload run scripts/backfill-corvus-embeddings.ts refreshes them): ${String(error)}`,
+        )
+        return doc
+      }
       if (!(error instanceof DraftLookupError) && hasCorvusDrafts(collection)) {
         const db = guardedDb ?? drizzleOf(req.payload)
         if (!db) return doc
