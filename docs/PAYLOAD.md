@@ -560,7 +560,15 @@ published row to read the old slug from, so Projects store it:
 `trackLastPublishedSlug` on every save whose effective status is published,
 and carried forward otherwise. Request input is ignored. `capturePublishedSlug`
 falls back to it when no published row exists, so the republish writes the
-redirect. Projects store no `path` (their URL is `/projects/<slug>`, composed by
+redirect. Both read the value from the main table, never from `originalDoc`:
+restoring an old version **as a draft** runs `beforeChange` with that
+version's `published` status, so the latest draft can name a slug that was
+never last served, and only a publish or an unpublish writes the main table.
+
+**A write made with `select` still redirects.** Payload 3.94 projects the
+document before `afterChange`, so `createPathRedirect` and the projects path
+purge would see no `_status` or `slug`. They read the stored row when the
+document was projected (`readServedDoc`), for every slug-routed collection. Projects store no `path` (their URL is `/projects/<slug>`, composed by
 `publicPathFor`), so `hasStoredPath` keeps the path reads to Pages and Posts.
 Posts and Pages do not have this fallback yet: unpublishing one and
 republishing it under a new slug still writes no redirect.
