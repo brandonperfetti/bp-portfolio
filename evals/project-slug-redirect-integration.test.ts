@@ -16,7 +16,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
  *
  * The acceptance cases are #582's comment: a rename, and an
  * unpublish → republish under a new slug, both leave a redirect, and a URL
- * moved twice reaches the current one in one hop.
+ * moved twice reaches the current one in one hop. Two more come from the
+ * branch's review: a rename made with `select` (Payload projects the document
+ * before `afterChange`), and a restore of an old version as a draft, whose
+ * `beforeChange` sees that version's `published` status.
  */
 
 vi.mock('next/cache', () => ({
@@ -43,6 +46,8 @@ const MARKER = `zz-project-redirect-${Date.now().toString(36)}`
 const FIRST = `${MARKER}-first`
 const SECOND = `${MARKER}-second`
 const THIRD = `${MARKER}-third`
+const FOURTH = `${MARKER}-fourth`
+const FIFTH = `${MARKER}-fifth`
 
 const caseStudy = {
   root: {
@@ -227,6 +232,81 @@ describe.skipIf(!connectionString)(
       expect((await stored()).lastPublishedSlug).toBe(THIRD)
     }, 120_000)
 
+    it('redirects a rename made with select, whose afterChange document is projected', async () => {
+      await payload.update({
+        collection: 'projects',
+        id: id as number,
+        overrideAccess: true,
+        select: { title: true },
+        data: { slug: FOURTH, slugLock: false } as never,
+      })
+
+      expect((await stored()).slug).toBe(FOURTH)
+      expect((await redirectsFrom(`/projects/${THIRD}`)).totalDocs).toBe(1)
+      expect(await resolve(`/projects/${THIRD}`)).toEqual({
+        destination: `/projects/${FOURTH}`,
+        permanent: true,
+      })
+    }, 120_000)
+
+    it('keeps the last live slug when an old version is restored as a draft', async () => {
+      // Unpublished while live at FOURTH, then the FIRST version is restored
+      // as a draft and published as FIFTH: the redirect must come from
+      // FOURTH, the URL readers last had, not FIRST.
+      await payload.update({
+        collection: 'projects',
+        id: id as number,
+        overrideAccess: true,
+        data: { _status: 'draft' } as never,
+      })
+      const { docs: versions } = await payload.findVersions({
+        collection: 'projects',
+        depth: 0,
+        limit: 1,
+        overrideAccess: true,
+        sort: 'createdAt',
+        where: {
+          and: [
+            { parent: { equals: id } },
+            { 'version.slug': { equals: FIRST } },
+            { 'version._status': { equals: 'published' } },
+          ],
+        },
+      })
+      expect(versions).toHaveLength(1)
+
+      const { createLocalReq, restoreVersionOperation } =
+        await import('payload')
+      // The Local API wrapper does not forward `draft`; the operation does,
+      // as the admin's "Restore as draft" does.
+      await restoreVersionOperation({
+        id: versions[0].id,
+        collection: payload.collections.projects,
+        draft: true,
+        overrideAccess: true,
+        req: await createLocalReq({}, payload),
+      } as never)
+      expect((await stored()).lastPublishedSlug).toBe(FOURTH)
+
+      await payload.update({
+        collection: 'projects',
+        id: id as number,
+        overrideAccess: true,
+        data: { slug: FIFTH, slugLock: false, _status: 'published' } as never,
+      })
+
+      expect((await redirectsFrom(`/projects/${FOURTH}`)).totalDocs).toBe(1)
+      expect(await resolve(`/projects/${FOURTH}`)).toEqual({
+        destination: `/projects/${FIFTH}`,
+        permanent: true,
+      })
+      expect(await resolve(`/projects/${FIRST}`)).toEqual({
+        destination: `/projects/${FIFTH}`,
+        permanent: true,
+      })
+      expect((await stored()).lastPublishedSlug).toBe(FIFTH)
+    }, 120_000)
+
     it('ignores a lastPublishedSlug sent in the request', async () => {
       await payload.update({
         collection: 'projects',
@@ -234,7 +314,7 @@ describe.skipIf(!connectionString)(
         overrideAccess: true,
         data: { lastPublishedSlug: 'forged', _status: 'published' } as never,
       })
-      expect((await stored()).lastPublishedSlug).toBe(THIRD)
+      expect((await stored()).lastPublishedSlug).toBe(FIFTH)
     }, 120_000)
   },
 )

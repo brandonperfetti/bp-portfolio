@@ -7,6 +7,7 @@ import {
   publicPathFor,
   publicPathForSlug,
 } from '@/fields/slug/slugPaths'
+import { readServedDoc } from '@/fields/slug/findPublishedSlug'
 import {
   readPreviousPublishedPath,
   readPreviousPublishedSlug,
@@ -177,13 +178,18 @@ export const createPathRedirect: CollectionAfterChangeHook = async ({
   const collectionSlug = collection?.slug
   if (!collectionSlug || !isSlugRoutedCollection(collectionSlug)) return doc
 
-  // The write must land the document published, and a published version must
-  // have existed beforehand — no captured path means a first publish.
-  if (doc?._status !== 'published') return doc
   // `req.context` first: it is the object `capturePublishedSlug` wrote to, and
   // the only one guaranteed current after a nested Local API call swapped it.
   // Read before this hook makes its own `find`, which swaps it again.
   const previousContext = req.context ?? context
+
+  // A write made with `select` hands this hook a projected document; read
+  // the URL fields from the stored row then (`readServedDoc`, #582).
+  const served = await readServedDoc(req, collectionSlug, doc)
+
+  // The write must land the document published, and a published version must
+  // have existed beforehand — no captured path means a first publish.
+  if (served?._status !== 'published') return doc
 
   // The captured path is the served URL, resolved through `publicPathFor` at
   // capture time, so it is already right for a placed post and a nested page.
@@ -200,7 +206,7 @@ export const createPathRedirect: CollectionAfterChangeHook = async ({
   // `doc`, not `doc.slug`: the document in hand carries its `path`, and a slug
   // alone cannot name `/work/brytecore`. This is the half that makes an
   // un-place a move rather than a no-op.
-  const to = publicPathFor(collectionSlug, doc)
+  const to = publicPathFor(collectionSlug, served)
   if (!from || !to || from === to) return doc
 
   const data = {
