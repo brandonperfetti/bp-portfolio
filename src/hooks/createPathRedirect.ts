@@ -168,6 +168,7 @@ import { containRevalidation } from '@/hooks/containRevalidation'
 export const createPathRedirect: CollectionAfterChangeHook = async ({
   collection,
   context,
+  data: writeData,
   doc,
   operation,
   req,
@@ -185,7 +186,7 @@ export const createPathRedirect: CollectionAfterChangeHook = async ({
 
   // A write made with `select` hands this hook a projected document; read
   // the URL fields from the stored row then (`readServedDoc`, #582).
-  const served = await readServedDoc(req, collectionSlug, doc)
+  const served = await readServedDoc(req, collectionSlug, doc, writeData)
 
   // The write must land the document published, and a published version must
   // have existed beforehand — no captured path means a first publish.

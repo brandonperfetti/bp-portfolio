@@ -900,6 +900,34 @@ describe('createPathRedirect for Projects (#582)', () => {
     )
   })
 
+  it('writes nothing for a projected DRAFT save, though the stored row is published', async () => {
+    // Payload sets `data._status = 'draft'` on a draft save; the main row it
+    // would re-read still says published, from the last publish.
+    const harness = makeHarness()
+    const req = harness.makeReq('corvus') as unknown as {
+      context: Record<string, unknown>
+      payload: Record<string, unknown>
+    }
+    req.payload.findByID = vi.fn(async () => ({
+      id: 9,
+      _status: 'published',
+      slug: 'corvus',
+    }))
+    // A stale capture from an earlier write on the same request.
+    req.context.previousPublishedPaths = { 'projects:9': '/projects/old' }
+    await createPathRedirect({
+      collection: { slug: 'projects' },
+      context: req.context,
+      data: { _status: 'draft', slug: 'corvus-ai' },
+      doc: { id: 9, title: 'Corvus' },
+      operation: 'update',
+      req,
+    } as never)
+
+    expect(harness.create).not.toHaveBeenCalled()
+    expect(harness.update).not.toHaveBeenCalled()
+  })
+
   it('writes nothing on the first publish of a project', async () => {
     const { create } = await publish({
       collectionSlug: 'projects',
