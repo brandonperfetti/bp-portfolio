@@ -58,7 +58,6 @@ import * as migration_20261202_132644_issue_495_identity_job_title_default from 
 import * as migration_20261208_195357_issue_566_certifications from './20261208_195357_issue_566_certifications'
 import * as migration_20261208_224352_issue_567_projects_case_study from './20261208_224352_issue_567_projects_case_study'
 import * as migration_20261209_185753_issue_581_projects_drafts from './20261209_185753_issue_581_projects_drafts'
-import * as migration_20261210_003036_issue_588_noop_preview_proof from './20261210_003036_issue_588_noop_preview_proof'
 
 export const migrations = [
   {
@@ -360,10 +359,5 @@ export const migrations = [
     up: migration_20261209_185753_issue_581_projects_drafts.up,
     down: migration_20261209_185753_issue_581_projects_drafts.down,
     name: '20261209_185753_issue_581_projects_drafts',
-  },
-  {
-    up: migration_20261210_003036_issue_588_noop_preview_proof.up,
-    down: migration_20261210_003036_issue_588_noop_preview_proof.down,
-    name: '20261210_003036_issue_588_noop_preview_proof',
   },
 ]
