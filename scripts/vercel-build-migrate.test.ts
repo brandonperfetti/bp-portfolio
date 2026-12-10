@@ -1,5 +1,8 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -17,6 +20,10 @@ import {
  * @remarks The values are the ones Vercel sets for `VERCEL_TARGET_ENV`:
  * `production`, `preview`, or a custom environment's slug (`staging`).
  */
+/** A build environment holding only the given values. */
+const buildEnv = (values: Record<string, string>) =>
+  values as unknown as NodeJS.ProcessEnv
+
 describe('migrateDecision (#588)', () => {
   it.each(['production', 'staging'])('migrates for %s', (target) => {
     expect(migrateDecision({ VERCEL_TARGET_ENV: target })).toEqual({
@@ -64,10 +71,6 @@ describe('printable', () => {
   })
 })
 
-/** A build environment holding only the given values. */
-const buildEnv = (values: Record<string, string>) =>
-  values as unknown as NodeJS.ProcessEnv
-
 describe('main', () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -101,6 +104,35 @@ describe('main', () => {
     expect(error).toHaveBeenCalledWith(
       `vercel-build-migrate: ${decisionLine({ action: 'refuse', target: '(unset)' })}`,
     )
+  })
+})
+
+describe('as the build runs it', () => {
+  /** Run the script from a folder whose path holds a space, as a subprocess. */
+  const runFrom = (env: Record<string, string>) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'build migrate '))
+    try {
+      const script = path.join(dir, 'vercel-build-migrate.mjs')
+      copyFileSync('scripts/vercel-build-migrate.mjs', script)
+      const { PATH = '' } = process.env
+      return spawnSync(process.execPath, [script], {
+        encoding: 'utf8',
+        env: buildEnv({ PATH, ...env }),
+      })
+    } finally {
+      rmSync(dir, { force: true, recursive: true })
+    }
+  }
+
+  it('still decides when its path has a space, instead of exiting 0 silently', () => {
+    const skipped = runFrom({ VERCEL_TARGET_ENV: 'preview' })
+    expect(skipped.status).toBe(0)
+    expect(skipped.stdout).toBe(
+      'vercel-build-migrate: skipping migrate (preview)\n',
+    )
+    const refused = runFrom({})
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain('refusing to build')
   })
 })
 

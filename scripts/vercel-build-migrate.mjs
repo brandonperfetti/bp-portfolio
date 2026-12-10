@@ -17,6 +17,8 @@
  * live against the old schema, and a failed build is never promoted.
  */
 import { spawnSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 /** The deploys whose build applies the migration chain. */
 export const MIGRATING_TARGETS = ['production', 'staging']
@@ -89,11 +91,35 @@ export function main(env = process.env, run = runMigrate) {
  */
 function runMigrate() {
   const result = spawnSync('pnpm', ['migrate'], { stdio: 'inherit' })
+  if (result.error) {
+    console.error(
+      `vercel-build-migrate: could not run pnpm migrate: ${result.error.message}`,
+    )
+  }
   return typeof result.status === 'number' ? result.status : 1
 }
 
-// `import.meta.main` is not available on the Node 24 CI runner; compare the
-// resolved entry URL instead so importing this module from the tests is inert.
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
-  process.exit(main())
+/**
+ * Whether this module is the script node was asked to run.
+ *
+ * @remarks Compares real paths. Node resolves symlinks in `import.meta.url`
+ * but not in `process.argv[1]`, and a hand-built `file://` string misses a
+ * path with a space, so either shortcut can fail to match; a guard that does
+ * not match skips migrate silently, with exit 0.
+ *
+ * @returns True when run as `node <this file>`.
+ */
+function isEntryScript() {
+  if (!process.argv[1]) return false
+  try {
+    return (
+      realpathSync(process.argv[1]) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    )
+  } catch {
+    return false
+  }
 }
+
+// Importing this module from the tests stays inert.
+if (isEntryScript()) process.exit(main())
