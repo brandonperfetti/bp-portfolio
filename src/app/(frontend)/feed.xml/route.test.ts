@@ -1,19 +1,23 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/articles', () => ({ getAllArticles: vi.fn(async () => []) }))
+vi.mock('@/lib/cms/siteSettingsRepo', () => ({
+  getCmsSiteSettings: vi.fn(async () => ({
+    siteDescription: 'The description from Site Settings.',
+  })),
+}))
 
 import { buildPersonSchema } from '@/lib/seo/structuredData'
 
 import { GET } from './route'
 
-describe('the role every fallback gives (#492)', () => {
-  it('describes the current job in the RSS channel', async () => {
+describe('RSS and Person metadata', () => {
+  it('uses the CMS description in the RSS channel', async () => {
     const xml = await (await GET()).text()
 
     expect(xml).toContain(
-      '<description>I’m Brandon, a Senior Frontend Software Engineer based in Orange County, California.</description>',
+      '<description>The description from Site Settings.</description>',
     )
-    expect(xml).not.toMatch(/project manager/i)
   })
 
   it('falls back to the current job title in the Person schema', () => {
