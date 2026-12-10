@@ -31,6 +31,18 @@ export const BPOS_DEPLOY_RETRIES = 3
  */
 export const BPOS_INTERRUPTED_MS = 30 * 60 * 1000
 
+/**
+ * How long after the last change that queued or found a job it may run: one
+ * minute.
+ *
+ * @remarks The job is written on its own transaction, before the save that
+ * asked for it commits (see {@link queueBposDeploy}). Were it runnable at
+ * once, a run in that moment could start a build that reads the content as it
+ * was. A minute is far longer than any save takes to commit, and far shorter
+ * than the clock's quarter hour, so it costs no latency.
+ */
+export const BPOS_DEPLOY_SETTLE_MS = 60_000
+
 /** How long one deploy call may take before it counts as failed. */
 export const BPOS_DEPLOY_TIMEOUT_MS = 15_000
 
@@ -144,8 +156,9 @@ export const bposDeployTask: TaskConfig<{
  * transaction, and the save's is not reachable from a hook without Payload's
  * internals. The cost is that a save that is rolled back after this may leave
  * a job behind, which makes one needless build. A job written before the save
- * commits could also run before it, but only if the clock runs in that
- * moment; the next publish would deploy the change.
+ * commits could run before it and start a build of the old content, so no job
+ * may run until {@link BPOS_DEPLOY_SETTLE_MS} after the last change that
+ * queued or found it.
  *
  * The row is written as the schedule runner writes its own
  * (`scheduledPublishes.ts`): Payload's `jobs.queue` cannot take part in this
@@ -154,19 +167,24 @@ export const bposDeployTask: TaskConfig<{
 export const queueBposDeploy = async (payload: Payload): Promise<boolean> => {
   if (!bposDeployHookUrl()) return false
   const db = (payload.db as unknown as PostgresAdapter).drizzle
+  const settled = sql`now() + make_interval(secs => ${BPOS_DEPLOY_SETTLE_MS / 1000})`
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT ${QUEUE_LOCK}`)
+    // A waiting job covers this change too, once this save has committed: it
+    // may not run before then, as a new one may not.
     const { rows: waiting } = await tx.execute(sql`
-      SELECT 1 FROM payload_jobs
+      UPDATE payload_jobs
+         SET wait_until = greatest(coalesce(wait_until, now()), ${settled}),
+             updated_at = now()
        WHERE task_slug = ${BPOS_DEPLOY_TASK}
          AND completed_at IS NULL
          AND has_error IS NOT TRUE
          AND processing IS NOT TRUE
-       LIMIT 1`)
+      RETURNING id`)
     if (waiting.length > 0) return false
     await tx.execute(sql`
-      INSERT INTO payload_jobs (input, task_slug, queue)
-      VALUES ('{}'::jsonb, ${BPOS_DEPLOY_TASK}, 'default')`)
+      INSERT INTO payload_jobs (input, task_slug, queue, wait_until)
+      VALUES ('{}'::jsonb, ${BPOS_DEPLOY_TASK}, 'default', ${settled})`)
     return true
   })
 }
