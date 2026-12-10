@@ -24,6 +24,7 @@ copyright line is hard-coded.
 | `/articles`                                | Posts (published)             | Explorer: `q`/`topic` + `page`       |
 | `/articles/[slug]`                         | Post by slug                  | **URL shape + slugs are a contract** |
 | `/projects`                                | Projects collection           | `page`                               |
+| `/projects/[slug]`                         | Project with a case study     | 404 without one (#582)               |
 | `/tech`                                    | TechStack + GitHub signals    | `q`/`category`/`sort` + `page`       |
 | `/uses`                                    | Uses collection               | Shares tech viz cards; `page`        |
 | `/corvus`                                  | —                             | AI chat surface                      |

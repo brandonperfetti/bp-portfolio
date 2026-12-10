@@ -48,7 +48,7 @@ JSON-LD (identity from the `Identity` global), serialized via `toSafeJsonLd`
 ## Indexing surfaces
 
 - `src/app/sitemap.ts` — static routes + published articles + published
-  page-builder pages, assembled **per request** (#209, fallback (b)). The
+  page-builder pages + published project case studies (#582), assembled **per request** (#209, fallback (b)). The
   route awaits `connection()` from `next/server` before any read, so the
   build does not prerender it and no cached route response exists. There is
   no `'use cache'` scope in the file. `[inference]`: the build is expected to
@@ -145,7 +145,8 @@ JSON-LD (identity from the `Identity` global), serialized via `toSafeJsonLd`
 - `/feed.xml` — RSS via `feed` from published posts.
 - `/llms.txt` + `/llms-full.txt` — LLM discovery endpoints
   (`src/lib/llms/helpers.ts`): site map summary, and per-article metadata +
-  summaries — what they must never carry: `docs/SECURITY.md` § End-user
+  summaries, plus a "Project Case Studies" section listing each published
+  case study (`/projects/<slug>`, #582) when at least one exists — what they must never carry: `docs/SECURITY.md` § End-user
   authorization (Clerk).
 
 Edit the shared description in Payload under Site Settings → Default SEO →
