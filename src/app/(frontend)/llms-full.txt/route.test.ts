@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   getAllArticles: vi.fn(),
   getCmsSiteSettings: vi.fn(),
+  getCmsProjectCaseStudies: vi.fn(),
   getSiteUrl: vi.fn(),
 }))
 
@@ -14,6 +15,10 @@ vi.mock('@/lib/cms/siteSettingsRepo', () => ({
   getCmsSiteSettings: mocks.getCmsSiteSettings,
 }))
 
+vi.mock('@/lib/cms/projectsRepo', () => ({
+  getCmsProjectCaseStudies: mocks.getCmsProjectCaseStudies,
+}))
+
 vi.mock('@/lib/site', () => ({
   getSiteUrl: mocks.getSiteUrl,
 }))
@@ -23,6 +28,7 @@ import { GET } from './route'
 describe('GET /llms-full.txt', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.getCmsProjectCaseStudies.mockResolvedValue([])
     mocks.getSiteUrl.mockReturnValue('https://example.com')
     mocks.getCmsSiteSettings.mockResolvedValue({
       siteName: 'Example Site',
@@ -126,5 +132,28 @@ describe('GET /llms-full.txt', () => {
     expect(body).not.toContain(
       'https://app.example.com/articles/public-article',
     )
+  })
+
+  it('lists project case studies, and leaves the section off when none exist (#582)', async () => {
+    mocks.getAllArticles.mockResolvedValue([])
+    mocks.getCmsProjectCaseStudies.mockResolvedValue([
+      {
+        slug: 'corvus',
+        title: 'Corvus',
+        description: 'The assistant.',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    ])
+
+    const body = await (await GET()).text()
+    const lines = body.split('\n')
+
+    expect(lines).toContain('## Project Case Studies')
+    expect(lines).toContain('### Corvus')
+    expect(lines).toContain('- URL: https://example.com/projects/corvus')
+
+    mocks.getCmsProjectCaseStudies.mockResolvedValue([])
+    const empty = await (await GET()).text()
+    expect(empty).not.toContain('## Project Case Studies')
   })
 })

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
     }),
     getAllArticles: vi.fn(async (): Promise<unknown[]> => []),
     getPublishedPagePaths: vi.fn(async () => ['now']),
+    getCmsProjectCaseStudies: vi.fn(async (): Promise<unknown[]> => []),
     getSiteUrl: vi.fn(),
   }
 })
@@ -24,6 +25,10 @@ vi.mock('@/lib/articles', () => ({
 
 vi.mock('@/lib/cms/pagesRepo', () => ({
   getPublishedPagePaths: mocks.getPublishedPagePaths,
+}))
+
+vi.mock('@/lib/cms/projectsRepo', () => ({
+  getCmsProjectCaseStudies: mocks.getCmsProjectCaseStudies,
 }))
 
 vi.mock('@/lib/site', () => ({
@@ -347,5 +352,32 @@ describe('sitemap route mode and emission (#209)', () => {
 
     vi.setSystemTime(new Date('2026-08-01T00:00:00.000Z'))
     expect((await sitemap()).map((entry) => entry.url)).toContain(url)
+  })
+})
+
+describe('sitemap project case studies (#582)', () => {
+  it('lists each published project with a case study at /projects/<slug>', async () => {
+    mocks.getSiteUrl.mockReturnValue('https://example.com')
+    mocks.getAllArticles.mockResolvedValue([])
+    mocks.getCmsProjectCaseStudies.mockResolvedValue([
+      {
+        slug: 'corvus',
+        title: 'Corvus',
+        description: '',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    ])
+
+    const entries = await sitemap()
+    const entry = entries.find(
+      (item) => item.url === 'https://example.com/projects/corvus',
+    )
+
+    expect(entry).toBeDefined()
+    expect(entry?.lastModified).toEqual(new Date('2026-12-01T00:00:00.000Z'))
+    // The project list page stays listed once, beside its case studies.
+    expect(
+      entries.filter((item) => item.url === 'https://example.com/projects'),
+    ).toHaveLength(1)
   })
 })
