@@ -963,10 +963,14 @@ result — that run is the next real datapoint anyone will get.
   database.
 - **What a schema PR's preview can show:** PR previews share staging's
   database and no longer migrate it, so a preview runs the PR's code against
-  staging's current schema. Pages that never read the new fields work; any
-  page, admin view or hook that reads or writes them can error until the PR
-  merges and the `develop` deploy migrates staging. Review a schema change
-  through CI and a local database migrated from the branch, not its preview.
+  staging's current schema. Payload reads every column of a collection or
+  global, so any query of one whose table the PR changed can fail, not only
+  the new field's page, and the preview's build can fail too when static
+  generation reads it (`generateStaticParams` on the articles route). Until
+  the PR merges and the `develop` deploy migrates staging, a schema PR's
+  preview proves nothing about the changed collection: review the change
+  through CI's `Build · E2E` job and a local database migrated from the
+  branch. Previews of PRs without a migration are unaffected.
 - `scripts/migrate-notion-to-payload.ts` was the one-time Notion→Payload
   content migration (upsert-by-slug, drafts, covers→Blob). Keep for
   reference; DRY_RUN/ONLY_SLUG knobs. Note: `payload run` kills floating
