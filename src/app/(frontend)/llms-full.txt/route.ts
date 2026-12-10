@@ -1,4 +1,5 @@
 import { getAllArticles } from '@/lib/articles'
+import { getCmsProjectCaseStudies } from '@/lib/cms/projectsRepo'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 import {
   getPublicSortedArticles,
@@ -19,9 +20,10 @@ function formatOptionalList(label: string, values?: string[]) {
 
 export async function GET() {
   const siteUrl = getSiteUrl()
-  const [settings, allArticles] = await Promise.all([
+  const [settings, allArticles, caseStudies] = await Promise.all([
     getCmsSiteSettings(),
     getAllArticles(),
+    getCmsProjectCaseStudies(),
   ])
 
   const canonicalSiteUrl = (settings.canonicalUrl || siteUrl).replace(
@@ -69,6 +71,24 @@ export async function GET() {
     '',
     '## Content Corpus',
     ...articleBlocks,
+    // #582: each published project's case study, when any has one.
+    ...(caseStudies.length === 0
+      ? []
+      : [
+          '## Project Case Studies',
+          '',
+          ...caseStudies.flatMap((project) => [
+            `### ${sanitizeInlineMarkdown(project.title)}`,
+            `- URL: ${canonicalSiteUrl}${publicPathFor('projects', project)}`,
+            ...(project.updatedAt
+              ? [`- Updated: ${sanitizeInlineMarkdown(project.updatedAt)}`]
+              : []),
+            ...(project.description
+              ? [`- Summary: ${sanitizeInlineMarkdown(project.description)}`]
+              : []),
+            '',
+          ]),
+        ]),
     `Generated from live CMS data at ${canonicalSiteUrl}.`,
   ]
 

@@ -1,4 +1,5 @@
 import { getAllArticles } from '@/lib/articles'
+import { getCmsProjectCaseStudies } from '@/lib/cms/projectsRepo'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 import {
   getRecentlyPublishedArticles,
@@ -15,9 +16,10 @@ const MAX_ARTICLES = 50
 
 export async function GET() {
   const siteUrl = getSiteUrl()
-  const [settings, allArticles] = await Promise.all([
+  const [settings, allArticles, caseStudies] = await Promise.all([
     getCmsSiteSettings(),
     getAllArticles(),
+    getCmsProjectCaseStudies(),
   ])
 
   const canonicalSiteUrl = (settings.canonicalUrl || siteUrl).replace(
@@ -63,6 +65,21 @@ export async function GET() {
           return `- [${title}](${url}) - ${description}`
         })),
     '',
+    // #582: each published project's case study, when any has one.
+    ...(caseStudies.length === 0
+      ? []
+      : [
+          '## Project Case Studies',
+          ...caseStudies.map((project) => {
+            const title = sanitizeInlineMarkdown(project.title)
+            const description = sanitizeInlineMarkdown(project.description)
+            const url = `${canonicalSiteUrl}${publicPathFor('projects', project)}`
+            return description
+              ? `- [${title}](${url}) - ${description}`
+              : `- [${title}](${url})`
+          }),
+          '',
+        ]),
     `Generated from live CMS data at ${canonicalSiteUrl}.`,
   ]
 
