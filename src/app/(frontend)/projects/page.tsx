@@ -92,7 +92,10 @@ export default async function Projects() {
       '@type': 'ListItem',
       position: index + 1,
       name: item.name,
-      url: item.link?.href || `${normalizedSiteUrl}/projects`,
+      // A project with a case study is described by its own page (#582).
+      url: item.href
+        ? `${normalizedSiteUrl}${item.href}`
+        : item.link?.href || `${normalizedSiteUrl}/projects`,
     })),
   }
 

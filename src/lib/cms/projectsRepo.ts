@@ -2,9 +2,57 @@ import { cacheLife, cacheTag } from 'next/cache'
 import { getPayload } from 'payload'
 
 import configPromise from '@payload-config'
+import { publicPathFor } from '@/fields/slug/slugPaths'
+import { hasVisibleContent } from '@/lib/bpos/projection'
 import { CMS_TAGS } from '@/lib/cms/cache'
 import { mediaUrl } from '@/lib/cms/mediaUrl'
-import type { CmsEntityItem } from '@/lib/cms/types'
+import type {
+  CmsEntityItem,
+  CmsLinkItem,
+  CmsProjectCaseStudy,
+  CmsProjectSummary,
+} from '@/lib/cms/types'
+import type { Project } from '@/payload-types'
+
+/**
+ * Whether a project has a case study to serve at `/projects/<slug>` (#582).
+ *
+ * @remarks The bpOS projection's rule (`hasVisibleContent`, #568), so the
+ * site and bpOS agree on which projects have one: a case study holding no
+ * visible text is no case study, and the page for it 404s.
+ *
+ * @param project - Any projection carrying `slug` and `caseStudy`.
+ */
+export const hasCaseStudy = (
+  project: Pick<Project, 'caseStudy' | 'slug'>,
+): boolean =>
+  typeof project.slug === 'string' &&
+  project.slug.length > 0 &&
+  Boolean(project.caseStudy) &&
+  hasVisibleContent(project.caseStudy)
+
+/** The project's live link, labelled by its hostname unless an editor set one. */
+const projectLink = (
+  project: Pick<Project, 'link' | 'linkLabel'>,
+): CmsLinkItem | undefined =>
+  project.link
+    ? {
+        href: project.link,
+        label: project.linkLabel || new URL(project.link).hostname,
+      }
+    : undefined
+
+/** The names of a project's technologies, deduplicated, in stored order. */
+const techLabelsOf = (project: Pick<Project, 'tech'>): string[] =>
+  Array.from(
+    new Set(
+      project.tech?.flatMap((technology) =>
+        typeof technology === 'object' && technology?.name
+          ? [technology.name]
+          : [],
+      ),
+    ),
+  )
 
 /**
  * Projects from the Payload `projects` collection (was Notion in v3),
@@ -14,7 +62,9 @@ import type { CmsEntityItem } from '@/lib/cms/types'
  * serverless instance, not only the one that ran the hook (#118). A tech
  * rename or deletion also invalidates cached project labels. Published only
  * (#581): the access rule already limits an anonymous read to published
- * projects, and the `where` says so again at the read.
+ * projects, and the `where` says so again at the read. A project with a case
+ * study carries `href`, its `/projects/<slug>` page (#582), which its card
+ * links to instead of the live site.
  * @returns `null` when no project is published.
  */
 export const getCmsProjects = async (): Promise<CmsEntityItem[] | null> => {
@@ -37,19 +87,117 @@ export const getCmsProjects = async (): Promise<CmsEntityItem[] | null> => {
     name: p.title,
     description: p.description || '',
     logo: mediaUrl(p.logo),
-    link: p.link
-      ? { href: p.link, label: p.linkLabel || new URL(p.link).hostname }
-      : undefined,
-    techLabels: Array.from(
-      new Set(
-        p.tech?.flatMap((technology) =>
-          typeof technology === 'object' && technology?.name
-            ? [technology.name]
-            : [],
-        ),
-      ),
-    ),
+    link: projectLink(p),
+    ...(hasCaseStudy(p)
+      ? { href: publicPathFor('projects', p) ?? undefined }
+      : {}),
+    techLabels: techLabelsOf(p),
     order: index,
     updatedAt: p.updatedAt,
   }))
+}
+
+/**
+ * One published project's case study, for `/projects/<slug>` (#582).
+ *
+ * @param slug - The project's slug, from the URL.
+ * @returns The case study, or `null` when no published project has this slug
+ *   or the project has no case study. The route 404s on `null`.
+ *
+ * @remarks Cached like {@link getCmsProjects} and purged by the same tags, so
+ * an unpublish or an emptied case study drops the page on the next request
+ * (the project hooks also purge its path). The read is anonymous, so a draft
+ * project is never returned.
+ */
+export const getCmsProjectBySlug = async (
+  slug: string,
+): Promise<CmsProjectCaseStudy | null> => {
+  'use cache: remote'
+  cacheTag(CMS_TAGS.projects, CMS_TAGS.tech)
+  cacheLife('cmsContent')
+  if (!slug) return null
+  const payload = await getPayload({ config: configPromise })
+  const { docs } = await payload.find({
+    collection: 'projects',
+    depth: 1,
+    limit: 1,
+    overrideAccess: false,
+    pagination: false,
+    where: {
+      and: [{ slug: { equals: slug } }, { _status: { equals: 'published' } }],
+    },
+  })
+  const project = docs[0]
+  if (!project || !hasCaseStudy(project)) return null
+  const cover =
+    project.coverImage && typeof project.coverImage === 'object'
+      ? project.coverImage
+      : null
+  return {
+    slug: project.slug as string,
+    title: project.title,
+    description: project.description || '',
+    caseStudy: project.caseStudy,
+    ...(cover?.url
+      ? {
+          coverImage: {
+            url: cover.url,
+            alt: cover.alt,
+            width: cover.width ?? undefined,
+            height: cover.height ?? undefined,
+          },
+        }
+      : {}),
+    logo: mediaUrl(project.logo),
+    link: projectLink(project),
+    repository: project.repository || undefined,
+    techLabels: techLabelsOf(project),
+    year: project.year ?? undefined,
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+  }
+}
+
+/**
+ * Every published project with a case study, in `/projects` order, for the
+ * route's static params, the sitemap and `llms.txt` (#582).
+ *
+ * @returns The projects' slugs, titles, descriptions and dates; empty when
+ *   none has a case study.
+ */
+export const getCmsProjectCaseStudies = async (): Promise<
+  CmsProjectSummary[]
+> => {
+  'use cache: remote'
+  cacheTag(CMS_TAGS.projects)
+  cacheLife('cmsContent')
+  const payload = await getPayload({ config: configPromise })
+  const { docs } = await payload.find({
+    collection: 'projects',
+    depth: 0,
+    limit: 0,
+    overrideAccess: false,
+    pagination: false,
+    select: {
+      caseStudy: true,
+      description: true,
+      slug: true,
+      title: true,
+      updatedAt: true,
+    },
+    sort: 'sortOrder',
+    where: { _status: { equals: 'published' } },
+  })
+  return docs.flatMap((project) =>
+    hasCaseStudy(project)
+      ? [
+          {
+            slug: project.slug as string,
+            title: project.title,
+            description: project.description || '',
+            updatedAt: project.updatedAt,
+          },
+        ]
+      : [],
+  )
 }

@@ -358,12 +358,14 @@ describe('redirects purge ↔ reader tag pairing (#133)', () => {
       req: { payload: { logger: { info: vi.fn() } } },
     } as never)
 
-    // The reader also subscribes to `pages` and `posts`, the collections its
-    // reference join reads (#262); a redirect write purges its own tag only.
+    // The reader also subscribes to `pages`, `posts` and `projects`, the
+    // collections its reference join reads (#262, #582); a redirect write
+    // purges its own tag only.
     expect(readerTags).toEqual([
       CMS_TAGS.redirects,
       CMS_TAGS.pages,
       CMS_TAGS.articles,
+      CMS_TAGS.projects,
     ])
     expect(rec.purged).toEqual([CMS_TAGS.redirects])
   })
@@ -483,6 +485,8 @@ const EXPECTED_DIRECTIVE_KINDS: Record<string, DirectiveKind> = {
   'src/lib/cms/pagesRepo.ts#getPublishedPageByPath': 'remote',
   'src/lib/cms/pagesRepo.ts#getPublishedPagePaths': 'remote',
   'src/lib/cms/projectsRepo.ts#getCmsProjects': 'remote',
+  'src/lib/cms/projectsRepo.ts#getCmsProjectBySlug': 'remote',
+  'src/lib/cms/projectsRepo.ts#getCmsProjectCaseStudies': 'remote',
   'src/lib/cms/redirectsRepo.ts#getCmsRedirects': 'remote',
   'src/lib/cms/siteSettingsRepo.ts#getCmsSiteSettings': 'remote',
   'src/lib/cms/techRepo.ts#getCmsTech': 'remote',
