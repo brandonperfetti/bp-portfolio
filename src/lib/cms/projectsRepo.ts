@@ -12,8 +12,10 @@ import type { CmsEntityItem } from '@/lib/cms/types'
  *
  * @remarks `'use cache: remote'` so a `projects` tag purge reaches every
  * serverless instance, not only the one that ran the hook (#118). A tech
- * rename or deletion also invalidates cached project labels.
- * @returns `null` when the collection is empty.
+ * rename or deletion also invalidates cached project labels. Published only
+ * (#581): the access rule already limits an anonymous read to published
+ * projects, and the `where` says so again at the read.
+ * @returns `null` when no project is published.
  */
 export const getCmsProjects = async (): Promise<CmsEntityItem[] | null> => {
   'use cache: remote'
@@ -27,6 +29,7 @@ export const getCmsProjects = async (): Promise<CmsEntityItem[] | null> => {
     overrideAccess: false,
     pagination: false,
     sort: 'sortOrder',
+    where: { _status: { equals: 'published' } },
   })
   if (!docs.length) return null
   return docs.map((p, index) => ({

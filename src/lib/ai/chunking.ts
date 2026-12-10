@@ -31,6 +31,32 @@ export const CORVUS_EMBEDDED_COLLECTIONS = [
 export type CorvusCollectionSlug = (typeof CORVUS_EMBEDDED_COLLECTIONS)[number]
 
 /**
+ * The embedded collections with Payload drafts, whose `_status` decides
+ * whether a document belongs in the index. Projects joined Posts and Pages in
+ * #581.
+ */
+export const CORVUS_DRAFTED_COLLECTIONS = [
+  'posts',
+  'pages',
+  'projects',
+] as const
+
+/** An embedded collection with drafts. */
+export type CorvusDraftedCollectionSlug =
+  (typeof CORVUS_DRAFTED_COLLECTIONS)[number]
+
+/**
+ * Whether an embedded collection has drafts.
+ *
+ * @param collection - An embedded collection's slug.
+ * @returns `true` for Posts, Pages and Projects.
+ */
+export const hasCorvusDrafts = (
+  collection: CorvusCollectionSlug,
+): collection is CorvusDraftedCollectionSlug =>
+  (CORVUS_DRAFTED_COLLECTIONS as readonly string[]).includes(collection)
+
+/**
  * The non-CMS collection holding one document per public GitHub repo (#147).
  *
  * @remarks Deliberately NOT a member of {@link CORVUS_EMBEDDED_COLLECTIONS}.
@@ -1170,11 +1196,11 @@ export function chunkDocument(
 /**
  * Is this document eligible to be in the index at all?
  *
- * @remarks Posts and Pages are drafts-enabled with autosave, so only a
- * published `_status` is embeddable — every autosave tick writes a draft
- * version and must cost zero provider dollars, and a draft Page must never
- * become a passage an anonymous chat can quote (#208). The four flat
- * collections have no drafts, so they are always eligible.
+ * @remarks Posts, Pages and Projects are drafts-enabled, so only a published
+ * `_status` is embeddable: every autosave tick writes a draft version and must
+ * cost zero provider dollars, and a draft Page or an unpublished project must
+ * never become a passage an anonymous chat can quote (#208, #581). The three
+ * other flat collections have no drafts, so they are always eligible.
  *
  * Future-dated posts ARE embedded, and excluded at QUERY time by retrieval's
  * `published_at <= now()` predicate rather than here. That is deliberate and
@@ -1191,6 +1217,6 @@ export function isEmbeddable(
   collection: CorvusCollectionSlug,
   doc: SourceDoc,
 ): boolean {
-  if (collection !== 'posts' && collection !== 'pages') return true
+  if (!hasCorvusDrafts(collection)) return true
   return doc._status === 'published'
 }

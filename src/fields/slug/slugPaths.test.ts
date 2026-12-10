@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   ROOT_PAGE_SLUG,
+  isSlugFrozenCollection,
   isSlugRoutedCollection,
   publicPathFor,
   publicPathForSlug,
@@ -146,5 +147,22 @@ describe('isSlugRoutedCollection', () => {
     expect(isSlugRoutedCollection('pages')).toBe(true)
     expect(isSlugRoutedCollection('categories')).toBe(false)
     expect(isSlugRoutedCollection('toString')).toBe(false)
+  })
+})
+
+describe('isSlugFrozenCollection (#581)', () => {
+  it('freezes every routed collection plus Projects, ahead of their route', () => {
+    expect(isSlugFrozenCollection('posts')).toBe(true)
+    expect(isSlugFrozenCollection('pages')).toBe(true)
+    expect(isSlugFrozenCollection('projects')).toBe(true)
+    expect(isSlugFrozenCollection('categories')).toBe(false)
+    expect(isSlugFrozenCollection('toString')).toBe(false)
+  })
+
+  it('keeps Projects out of the routed set until #582 adds the route', () => {
+    // Routed membership also turns on rename redirects and preview paths,
+    // which would name a URL that 404s before #582.
+    expect(isSlugRoutedCollection('projects')).toBe(false)
+    expect(publicPathFor('projects', { slug: 'x' })).toBeNull()
   })
 })

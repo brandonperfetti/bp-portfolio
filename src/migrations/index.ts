@@ -56,6 +56,8 @@ import * as migration_20261128_224439_issue_489_user_roles from './20261128_2244
 import * as migration_20261130_173932_issue_489_retire_roles from './20261130_173932_issue_489_retire_roles'
 import * as migration_20261202_132644_issue_495_identity_job_title_default from './20261202_132644_issue_495_identity_job_title_default'
 import * as migration_20261208_195357_issue_566_certifications from './20261208_195357_issue_566_certifications'
+import * as migration_20261208_224352_issue_567_projects_case_study from './20261208_224352_issue_567_projects_case_study'
+import * as migration_20261209_185753_issue_581_projects_drafts from './20261209_185753_issue_581_projects_drafts'
 
 export const migrations = [
   {
@@ -347,5 +349,15 @@ export const migrations = [
     up: migration_20261208_195357_issue_566_certifications.up,
     down: migration_20261208_195357_issue_566_certifications.down,
     name: '20261208_195357_issue_566_certifications',
+  },
+  {
+    up: migration_20261208_224352_issue_567_projects_case_study.up,
+    down: migration_20261208_224352_issue_567_projects_case_study.down,
+    name: '20261208_224352_issue_567_projects_case_study',
+  },
+  {
+    up: migration_20261209_185753_issue_581_projects_drafts.up,
+    down: migration_20261209_185753_issue_581_projects_drafts.down,
+    name: '20261209_185753_issue_581_projects_drafts',
   },
 ]
