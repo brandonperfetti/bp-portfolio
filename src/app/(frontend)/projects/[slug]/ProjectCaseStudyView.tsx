@@ -96,7 +96,7 @@ function ProjectFacts({ project }: { project: CmsProjectCaseStudy }) {
               <a
                 href={project.link.href}
                 {...getExternalLinkProps(project.link.href)}
-                className="group flex items-center font-medium text-zinc-600 transition hover:text-teal-600 dark:text-zinc-300 dark:hover:text-teal-400"
+                className="group flex items-center font-medium text-zinc-600 transition hover:text-link-accent-hover dark:text-zinc-300"
               >
                 <LinkIcon className="h-6 w-6 flex-none fill-current" />
                 <span className="ml-2">{project.link.label}</span>
@@ -108,7 +108,7 @@ function ProjectFacts({ project }: { project: CmsProjectCaseStudy }) {
               <a
                 href={project.repository}
                 {...getExternalLinkProps(project.repository)}
-                className="group flex items-center font-medium text-zinc-600 transition hover:text-teal-600 dark:text-zinc-300 dark:hover:text-teal-400"
+                className="group flex items-center font-medium text-zinc-600 transition hover:text-link-accent-hover dark:text-zinc-300"
               >
                 <GitHubIcon className="h-5 w-5 flex-none fill-current" />
                 <span className="ml-2.5 wrap-anywhere">
