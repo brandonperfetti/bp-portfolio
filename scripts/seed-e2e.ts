@@ -202,6 +202,9 @@ const run = async () => {
         slugLock: true,
         description: project.description,
         sortOrder: project.sortOrder,
+        // Projects have drafts (#581), and a new document is a draft by
+        // default; the grid shows published projects only.
+        _status: 'published' as const,
       }
       if (found.docs[0]) {
         await payload.update({

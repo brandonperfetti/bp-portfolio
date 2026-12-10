@@ -91,9 +91,9 @@ jobs:
             exit 1
           fi
       # A Payload collection/global/field change with no committed migration
-      # slips through deploy-time `pnpm migrate` (nothing to apply) yet drifts
-      # a deployed environment, where vercel.json's build-time migrate then has
-      # nothing to reconcile. Regenerate non-interactively and fail if a
+      # slips through the staging and production deploys' `pnpm migrate`
+      # (nothing to apply) yet drifts that environment, where the build-time
+      # migrate (scripts/vercel-build-migrate.mjs) then has nothing to reconcile. Regenerate non-interactively and fail if a
       # migration appears, mirroring the two staleness gates above.
       # `migrate:create` runs with disableDBConnect — it diffs the Payload
       # config against the latest committed snapshot and never connects to a

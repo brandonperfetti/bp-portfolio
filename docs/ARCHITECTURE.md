@@ -91,6 +91,12 @@ What a reader or editor can do with it, and which tests prove it, is
   state" tag (option B) is the alternative if that ever shows up as load.
   `src/lib/cms/cacheTags.test.ts` pins both sides, so a new cross-collection
   reader gets added there.
+- The bpOS snapshot (`src/lib/bpos/snapshot.ts`, #568) caches under every
+  projected collection's tag, Identity, Site Settings and `pages` (post
+  bodies can link pages). Site Settings provides `identity.summary`. Each
+  post body is its own `'use cache: remote'` entry, because all bodies
+  together can pass the remote cache's 2 MB item limit. Certifications got
+  their `certifications` tag and purge hooks for it.
 - `/api/revalidate` (secret `CMS_REVALIDATE_SECRET`) is the manual escape
   hatch.
 - GitHub tech signals cache 6h under tag `tech-signals`

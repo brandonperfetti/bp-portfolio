@@ -1,8 +1,9 @@
 import { Feed } from 'feed'
 
 import { getAllArticles } from '@/lib/articles'
+import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 import { isFuturePublicationDate } from '@/lib/date'
-import { getSiteUrl, SITE_DESCRIPTION } from '@/lib/site'
+import { getSiteUrl } from '@/lib/site'
 import { publicPathFor } from '@/fields/slug/slugPaths'
 
 // #76 Piece 1: `export const revalidate = 3600` removed (incompatible with
@@ -19,7 +20,11 @@ import { publicPathFor } from '@/fields/slug/slugPaths'
  */
 export async function GET() {
   const siteUrl = getSiteUrl()
-  const articles = (await getAllArticles()).filter(
+  const [posts, settings] = await Promise.all([
+    getAllArticles(),
+    getCmsSiteSettings(),
+  ])
+  const articles = posts.filter(
     (article) => !article.noindex && !isFuturePublicationDate(article.date),
   )
 
@@ -30,7 +35,7 @@ export async function GET() {
 
   const feed = new Feed({
     title: author.name,
-    description: SITE_DESCRIPTION,
+    description: settings.siteDescription,
     author,
     id: siteUrl,
     link: siteUrl,

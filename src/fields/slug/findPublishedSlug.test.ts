@@ -124,6 +124,21 @@ describe('findPublishedSlug', () => {
     await expect(findPublishedSlug(req, 'posts', 7)).resolves.toBeNull()
   })
 
+  it('asks a frozen-but-unrouted Projects row for its slug alone (#581)', async () => {
+    // Projects have no stored `path`; the freeze needs only the live slug.
+    const { find, req } = makeReq([{ slug: 'eslint-plugin' }])
+
+    await expect(findPublishedSlug(req, 'projects', 4)).resolves.toBe(
+      'eslint-plugin',
+    )
+    const [args] = find.mock.calls[0]
+    expect(args.collection).toBe('projects')
+    expect(args.select).toEqual({ slug: true })
+    expect(args.where).toEqual({
+      and: [{ id: { equals: 4 } }, { _status: { equals: 'published' } }],
+    })
+  })
+
   it('treats a missing or empty slug as unpublished rather than returning it', async () => {
     await expect(
       findPublishedSlug(makeReq([{ slug: '' }]).req, 'posts', 7),

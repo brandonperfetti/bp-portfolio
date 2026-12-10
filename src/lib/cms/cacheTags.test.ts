@@ -463,6 +463,10 @@ function scanUseCacheDirectives(): Record<string, DirectiveKind> {
 const EXPECTED_DIRECTIVE_KINDS: Record<string, DirectiveKind> = {
   // The CMS reader layer: small, tag-purged, must cross instances (#118).
   'src/lib/articles.ts#getListedArticles': 'remote',
+  // bpOS snapshot (#568): post bodies are cached one per entry so no single
+  // item nears the 2 MB ceiling; the rest of the snapshot carries no post bodies.
+  'src/lib/bpos/snapshot.ts#getPublicPostContent': 'remote',
+  'src/lib/bpos/snapshot.ts#getSnapshotWithoutBodies': 'remote',
   'src/lib/cms/articlesRepo.ts#getPostRollupByCategory': 'remote',
   'src/lib/cms/articlesRepo.ts#getPostRollupByPlacement': 'remote',
   'src/lib/cms/articlesRepo.ts#getTopicSectionPaths': 'remote',

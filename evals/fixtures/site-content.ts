@@ -104,12 +104,18 @@ const WORK_HISTORY: SiteFixtureDoc[] = [
   },
 ]
 
-/** Project records — `/api/projects`, corroborated by `/projects`. */
+/**
+ * Project records — `/api/projects`, corroborated by `/projects`.
+ *
+ * @remarks `_status: 'published'` since #581 gave Projects drafts: it is what
+ * `isEmbeddable` gates on, and all seven are live on `/projects`.
+ */
 const PROJECTS: SiteFixtureDoc[] = [
   {
     collection: 'projects',
     doc: {
       id: 11,
+      _status: 'published',
       title: "Brandon Perfetti's Portfolio",
       description: 'Source code for my personal site and content platform.',
       link: 'https://github.com/brandonperfetti/bp-portfolio',
@@ -119,6 +125,7 @@ const PROJECTS: SiteFixtureDoc[] = [
     collection: 'projects',
     doc: {
       id: 12,
+      _status: 'published',
       title: 'Top Timelines',
       description: 'Event timelines made simple for teams and organizations.',
       link: 'https://toptimelines.com/',
@@ -128,6 +135,7 @@ const PROJECTS: SiteFixtureDoc[] = [
     collection: 'projects',
     doc: {
       id: 13,
+      _status: 'published',
       title: 'macOS Portfolio',
       description:
         'Interactive macOS-inspired portfolio experience built with React, TypeScript, GSAP, Zustand, and Tailwind CSS.',
@@ -138,6 +146,7 @@ const PROJECTS: SiteFixtureDoc[] = [
     collection: 'projects',
     doc: {
       id: 14,
+      _status: 'published',
       title: 'Sans Faux Studios',
       description: 'A web studio focused on modern product websites and apps.',
       link: 'https://sansfaux.com/',
@@ -147,6 +156,7 @@ const PROJECTS: SiteFixtureDoc[] = [
     collection: 'projects',
     doc: {
       id: 15,
+      _status: 'published',
       title: 'Dev Flow',
       description: 'A Stack Overflow style question-and-answer platform.',
       link: 'https://devflow-coral2.vercel.app/',
@@ -156,6 +166,7 @@ const PROJECTS: SiteFixtureDoc[] = [
     collection: 'projects',
     doc: {
       id: 16,
+      _status: 'published',
       title: 'Filmpire',
       description: 'A media experience for exploring and tracking movies.',
       link: 'https://filmpire-beta.vercel.app/',
@@ -165,6 +176,7 @@ const PROJECTS: SiteFixtureDoc[] = [
     collection: 'projects',
     doc: {
       id: 17,
+      _status: 'published',
       title: 'EMP Consultants',
       description: 'A modernized web presence for a forensic engineering firm.',
       link: 'https://empconsultants.com/',

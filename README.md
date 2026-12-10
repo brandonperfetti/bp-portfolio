@@ -219,9 +219,10 @@ targeting `develop`/`master`; feature-branch pushes run the quality job only
 GitFlow: `master` → production ([brandonperfetti.com](https://brandonperfetti.com));
 `develop` → integration and staging at
 [staging.brandonperfetti.com](https://staging.brandonperfetti.com). Vercel
-builds with corepack-pinned pnpm; migrations run on deploy (`pnpm migrate &&
-pnpm build` — the committed chain is idempotent and tracked in
-`payload_migrations`, so re-runs no-op). The staging and production databases
+builds with corepack-pinned pnpm; the staging and production deploys run the
+migrations before the build, and PR previews skip them (#588,
+`docs/PAYLOAD.md` § Migrations). The committed chain is idempotent and tracked
+in `payload_migrations`, so re-runs no-op. The staging and production databases
 each get nightly encrypted `pg_dump` backups via GitHub Actions, stored in a
 private Cloudflare R2 bucket.
 

@@ -1,6 +1,9 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 
-import { visibilityOf } from '@/lib/ai/chunking'
+import {
+  type CorvusDraftedCollectionSlug,
+  visibilityOf,
+} from '@/lib/ai/chunking'
 import type { CorvusEmbeddingsDb } from '@/lib/ai/embeddingsStore'
 
 /**
@@ -10,17 +13,28 @@ import type { CorvusEmbeddingsDb } from '@/lib/ai/embeddingsStore'
  * lock is released between statements, so provider calls never hold it.
  * Unpublishing either wins before the check or follows a completed embedding
  * statement and removes its rows through the normal hook.
+ *
+ * @remarks Pages and Posts use it after a commit; the backfill uses it for
+ * every drafted collection, Projects included (#581), because its documents
+ * come from one read with no row revision to compare. The snapshot is the
+ * published collection row, and `_status` with `updated_at` is what an
+ * unpublish moves. A missing status is compared as one, so a withdrawn row
+ * with no status still reaches the store's delete. Projects have no
+ * `published_at` column, so the publication-date clause applies to Pages and
+ * Posts only. The hooks guard a project by `xmin` instead
+ * (`guardFlatEmbeddingSource`), which also separates two writes that share
+ * a millisecond.
  */
 export function guardEmbeddingSource(
   db: PostgresAdapter['drizzle'],
-  collection: 'pages' | 'posts',
+  collection: CorvusDraftedCollectionSlug,
   doc: Record<string, unknown>,
 ): CorvusEmbeddingsDb {
   const { id, updatedAt, _status: status } = doc
   if (
     !Number.isSafeInteger(id) ||
     typeof updatedAt !== 'string' ||
-    (status !== 'published' && status !== 'draft')
+    (status !== 'published' && status !== 'draft' && status != null)
   ) {
     throw new Error(
       `Cannot verify the embedding snapshot for ${collection}#${id}`,
@@ -32,6 +46,10 @@ export function guardEmbeddingSource(
     typeof doc.publishedAt === 'string' && doc.publishedAt
       ? doc.publishedAt
       : null
+  const publishedAtCheck =
+    collection === 'projects'
+      ? sql.empty()
+      : sql`AND "published_at" IS NOT DISTINCT FROM ${publishedAt}::timestamptz`
   const visibilityCheck =
     collection === 'posts'
       ? sql`AND COALESCE("access_visibility"::text, 'public') = ${visibilityOf(doc)}`
@@ -42,9 +60,9 @@ export function guardEmbeddingSource(
         const result = await tx.execute(sql`
           SELECT "id" FROM ${sql.identifier(collection)}
           WHERE "id" = ${id}
-            AND "_status"::text = ${status}
+            AND "_status"::text IS NOT DISTINCT FROM ${status ?? null}
             AND "updated_at" = ${updatedAt}::timestamptz
-            AND "published_at" IS NOT DISTINCT FROM ${publishedAt}::timestamptz
+            ${publishedAtCheck}
             ${visibilityCheck}
           FOR SHARE
         `)
@@ -59,6 +77,25 @@ export function guardEmbeddingSource(
 }
 
 type Drizzle = PostgresAdapter['drizzle']
+
+/**
+ * Thrown by a flat guard when its row has a newer revision than the one it
+ * captured: a later write owns the document's embeddings, so the statement is
+ * not run.
+ *
+ * @remarks A distinct class lets a caller tell "a newer save took over" from a
+ * failed database call; the no-transaction cleanup in `corvusEmbeddings` steps
+ * aside on the first and reports the second (#581).
+ */
+export class EmbeddingSourceChangedError extends Error {
+  /**
+   * @param collection - The collection whose row moved.
+   */
+  constructor(collection: string) {
+    super(`${collection} changed during Corvus refresh`)
+    this.name = 'EmbeddingSourceChangedError'
+  }
+}
 
 const flatSourceTables = {
   projects: 'projects',
@@ -92,7 +129,7 @@ export async function guardFlatEmbeddingSource(
           FOR SHARE
         `)
         if (current.rows.length !== 1)
-          throw new Error(`${collection} changed during Corvus refresh`)
+          throw new EmbeddingSourceChangedError(collection)
         return tx.execute(statement as ReturnType<typeof sql>)
       }),
   }

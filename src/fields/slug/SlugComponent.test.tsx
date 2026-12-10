@@ -166,6 +166,50 @@ describe('slugFieldDescription for a collection no route resolves (#566)', () =>
   )
 })
 
+describe('slugFieldDescription for a published, unfrozen, unrouted document (#581 review)', () => {
+  it('says the slug is kept, because the title no longer derives it', () => {
+    const description = slugFieldDescription(true, true, false, false)
+    expect(description).toMatch(/Kept since publish/)
+    expect(description).not.toMatch(/Generated from the title/)
+  })
+
+  it('still says a draft derives its slug from the title', () => {
+    expect(slugFieldDescription(false, true, false, false)).toMatch(
+      /Generated from the title/,
+    )
+  })
+})
+
+describe('slugFieldDescription for a frozen, unrouted collection (#581)', () => {
+  it('says a published, locked project slug is held, not derived', () => {
+    const description = slugFieldDescription(true, true, false, true)
+    expect(description).toMatch(/Locked since publish/)
+    expect(description).not.toMatch(/Generated from the title/)
+    expect(description).toMatch(/nothing redirects/)
+  })
+
+  it('says a draft project derives its slug until first publish', () => {
+    expect(slugFieldDescription(false, true, false, true)).toMatch(
+      /until first publish, then locked/,
+    )
+  })
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    'promises no URL and no redirect (published %s, locked %s)',
+    (published, locked) => {
+      const description = slugFieldDescription(published, locked, false, true)
+      expect(description).toMatch(/not yet a URL|nothing redirects/)
+      expect(description).toMatch(/nothing redirects/)
+      expect(description).not.toMatch(/published URL|automatic redirect/)
+    },
+  )
+})
+
 describe('SlugComponent required and error state (#566)', () => {
   beforeEach(() => {
     mocks.showError.value = false
@@ -383,6 +427,17 @@ describe('SlugComponent', () => {
 
     expect(screen.getByRole('textbox')).toHaveAttribute('readonly')
     expect(screen.getByRole('button')).toHaveTextContent('Unlock')
+  })
+
+  it('tells a published project’s editor its slug is locked (#581)', () => {
+    // Through the component, so the frozen flag it passes is what is tested.
+    mocks.collectionSlug.value = 'projects'
+    mocks.hasPublishedDoc.value = true
+
+    renderSlug()
+
+    expect(screen.getByText(/Locked since publish/)).toBeInTheDocument()
+    expect(screen.queryByText(/Served at/)).not.toBeInTheDocument()
   })
 
   it('shows the frozen-URL explanation on a published document', () => {
