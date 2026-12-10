@@ -38,6 +38,7 @@ import {
   releaseOnFailedBegin,
   stopOnLostConnection,
 } from './lib/db/poolWaits'
+import { bposDeployTask } from './lib/jobs/bposDeploy'
 import { mediaBlobStorage } from './lib/storage/mediaBlobStorage'
 import { plugins } from './plugins'
 
@@ -123,6 +124,9 @@ export default buildConfig({
       queue: ({ req }) => isStaff(req.user),
       run: ({ req }) => isStaff(req.user),
     },
+    // Queued by a published change, run by the scheduled-publishes clock
+    // (#569).
+    tasks: [bposDeployTask],
   },
   // Plain node-postgres adapter (migrated from @payloadcms/db-vercel-postgres
   // 2026-08-10 with the Neon → Supabase move): the Vercel adapter rides

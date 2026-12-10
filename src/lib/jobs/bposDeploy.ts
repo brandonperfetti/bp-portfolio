@@ -1,0 +1,194 @@
+import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
+import type { Payload, TaskConfig } from 'payload'
+
+/**
+ * The Payload task that asks bpOS to rebuild its static snapshot (#569).
+ *
+ * @remarks bpOS (the macOS-style portfolio) reads this site's published
+ * Projects, Posts, Certifications and Identity at build time, so an edit
+ * reaches it only on its next deploy. A publish queues this task; the
+ * scheduled-publishes clock runs it (`/api/scheduled-publishes`).
+ */
+export const BPOS_DEPLOY_TASK = 'deployBpos'
+
+/**
+ * How many times a failed deploy call is tried again before the job is left
+ * failed: three, so four calls at most, one per run of the clock.
+ *
+ * @remarks Payload counts a failure with tries left as pending again
+ * (`hasError: false`), so the next run of the clock tries it. A job left
+ * failed for good no longer debounces, and the next publish queues a new one.
+ */
+export const BPOS_DEPLOY_RETRIES = 3
+
+/** How long one deploy call may take before it counts as failed. */
+export const BPOS_DEPLOY_TIMEOUT_MS = 15_000
+
+/**
+ * The advisory lock that makes "is one pending? if not, queue one" a single
+ * step, so two publishes at once cannot both queue.
+ */
+const QUEUE_LOCK = sql`pg_advisory_xact_lock(569, 0)`
+
+/**
+ * bpOS's deploy hook, or `null` while it is not configured.
+ *
+ * @remarks The URL is a secret: anyone holding it can start bpOS builds. It is
+ * read here and passed to `fetch` only, and nothing in this module puts it in
+ * a log line, an error or a response. An empty or blank value counts as unset.
+ */
+export const bposDeployHookUrl = (): null | string => {
+  const value = process.env.BPOS_DEPLOY_HOOK_URL?.trim()
+  return value ? value : null
+}
+
+/** Why a deploy call failed, stored on the job. Never carries the URL. */
+export class BposDeployError extends Error {
+  /** @param message - What failed, in words that never name the URL. */
+  constructor(message: string) {
+    super(message)
+    this.name = 'BposDeployError'
+  }
+}
+
+/**
+ * Call bpOS's deploy hook once.
+ *
+ * @param url - The hook, from {@link bposDeployHookUrl}.
+ * @param fetchImpl - `fetch`, for tests.
+ * @throws {@link BposDeployError} when the call is not answered with a 2xx.
+ *   Its message says only the status or the kind of failure: a network error
+ *   from `fetch` can name the host or the address, so it is never passed on.
+ *
+ * @remarks Redirects are not followed, so the call goes to no other origin.
+ */
+export const callBposDeployHook = async (
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> => {
+  let response: Response
+  try {
+    response = await fetchImpl(url, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(BPOS_DEPLOY_TIMEOUT_MS),
+    })
+  } catch (error) {
+    // A DOMException is not an Error in every runtime, so read the name.
+    const name = (error as { name?: unknown } | null)?.name
+    const timedOut = name === 'TimeoutError' || name === 'AbortError'
+    throw new BposDeployError(
+      timedOut
+        ? `The bpOS deploy hook did not answer within ${BPOS_DEPLOY_TIMEOUT_MS} ms.`
+        : 'The bpOS deploy hook could not be reached.',
+    )
+  }
+  // The body is not needed; reading it frees the connection.
+  await response.body?.cancel().catch(() => undefined)
+  if (!response.ok) {
+    throw new BposDeployError(
+      `The bpOS deploy hook answered ${response.status}.`,
+    )
+  }
+}
+
+/**
+ * The task as Payload registers it.
+ *
+ * @remarks With the hook unset by the time the job runs, it completes without
+ * a call, saying so in its output: bpOS was turned off, and there is nothing to
+ * retry. Payload stores a thrown {@link BposDeployError} on the job and retries
+ * it {@link BPOS_DEPLOY_RETRIES} times.
+ */
+export const bposDeployTask: TaskConfig<{
+  input: Record<string, never>
+  output: { sent: boolean }
+}> = {
+  slug: BPOS_DEPLOY_TASK,
+  label: 'Deploy bpOS',
+  retries: BPOS_DEPLOY_RETRIES,
+  outputSchema: [{ name: 'sent', type: 'checkbox', required: true }],
+  handler: async () => {
+    const url = bposDeployHookUrl()
+    if (!url) return { output: { sent: false } }
+    await callBposDeployHook(url)
+    return { output: { sent: true } }
+  },
+}
+
+/**
+ * Queue one bpOS deploy, unless one is already waiting (#569).
+ *
+ * @param payload - The Payload instance.
+ * @returns `true` when this call queued the job; `false` when the hook is
+ *   unset or a job was already waiting.
+ *
+ * @remarks **The debounce.** Waiting means not done, not failed for good and
+ * not running. Every publish until the clock next runs finds the one job and
+ * adds nothing, so a batch of edits makes one build. A job that is running
+ * does not count: it may already have called bpOS, so a change made now needs
+ * a call of its own. A job between retries does count, since its next try
+ * deploys the change too.
+ *
+ * **On its own transaction, not the save's.** The lock and the check need one
+ * transaction, and the save's is not reachable from a hook without Payload's
+ * internals. The cost is that a save that is rolled back after this may leave
+ * a job behind, which makes one needless build. A job written before the save
+ * commits could also run before it, but only if the clock runs in that
+ * moment; the next publish would deploy the change.
+ *
+ * The row is written as the schedule runner writes its own
+ * (`scheduledPublishes.ts`): Payload's `jobs.queue` cannot take part in this
+ * transaction.
+ */
+export const queueBposDeploy = async (payload: Payload): Promise<boolean> => {
+  if (!bposDeployHookUrl()) return false
+  const db = (payload.db as unknown as PostgresAdapter).drizzle
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT ${QUEUE_LOCK}`)
+    const { rows: waiting } = await tx.execute(sql`
+      SELECT 1 FROM payload_jobs
+       WHERE task_slug = ${BPOS_DEPLOY_TASK}
+         AND completed_at IS NULL
+         AND has_error IS NOT TRUE
+         AND processing IS NOT TRUE
+       LIMIT 1`)
+    if (waiting.length > 0) return false
+    await tx.execute(sql`
+      INSERT INTO payload_jobs (input, task_slug, queue)
+      VALUES ('{}'::jsonb, ${BPOS_DEPLOY_TASK}, 'default')`)
+    return true
+  })
+}
+
+/** What one run of the deploy did, in counts: the caller's log is public. */
+export type DeploySummary = {
+  /** The call failed; the reason is on the job. */
+  failed: number
+  /** bpOS was asked to rebuild, or the job ended with the hook unset. */
+  succeeded: number
+}
+
+/**
+ * Run the bpOS deploy job, if one is due.
+ *
+ * @param payload - The Payload instance.
+ * @returns Counts only. Throws when the queue itself cannot be worked.
+ *
+ * @remarks At most one job, through Payload's own runner, which claims it
+ * atomically, so two runs at once never call bpOS twice for one job.
+ */
+export const runBposDeploy = async (
+  payload: Payload,
+): Promise<DeploySummary> => {
+  const { jobStatus } = await payload.jobs.run({
+    allQueues: true,
+    limit: 1,
+    where: { taskSlug: { equals: BPOS_DEPLOY_TASK } },
+  })
+  const statuses = Object.values(jobStatus ?? {}).map(({ status }) => status)
+  return {
+    failed: statuses.filter((status) => status !== 'success').length,
+    succeeded: statuses.filter((status) => status === 'success').length,
+  }
+}

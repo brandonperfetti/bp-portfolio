@@ -9,6 +9,11 @@ import { authenticated } from '@/access/authenticated'
 import { authenticatedOrPublished } from '@/access/authenticatedOrPublished'
 import { slugField } from '@/fields/slug'
 import {
+  captureServedForBpos,
+  queueBposDeployOnChange,
+  queueBposDeployOnDelete,
+} from '@/hooks/queueBposDeployHook'
+import {
   revalidateCollectionTag,
   revalidateCollectionTagDelete,
 } from '@/hooks/revalidateCollection'
@@ -234,8 +239,15 @@ export const Certifications: CollectionConfig = {
   // publish, unpublish or delete reaches its next response. No site page
   // renders certifications yet, hence no paths.
   hooks: {
-    afterChange: [revalidateCollectionTag('certifications')],
-    afterDelete: [revalidateCollectionTagDelete('certifications')],
+    beforeChange: [captureServedForBpos],
+    afterChange: [
+      revalidateCollectionTag('certifications'),
+      queueBposDeployOnChange,
+    ],
+    afterDelete: [
+      revalidateCollectionTagDelete('certifications'),
+      queueBposDeployOnDelete,
+    ],
   },
   versions: {
     drafts: {

@@ -13,6 +13,11 @@ import {
   refreshCorvusEmbeddings,
 } from '@/hooks/corvusEmbeddings'
 import { refuseDraftWithoutTransaction } from '@/hooks/refuseDraftWithoutTransaction'
+import {
+  captureServedForBpos,
+  queueBposDeployOnChange,
+  queueBposDeployOnDelete,
+} from '@/hooks/queueBposDeployHook'
 
 /**
  * A GitHub repository address: `https://github.com/<owner>/<repo>`, exactly.
@@ -281,14 +286,16 @@ export const Projects: CollectionConfig = {
     }),
   ],
   hooks: {
-    beforeChange: [refuseDraftWithoutTransaction],
+    beforeChange: [refuseDraftWithoutTransaction, captureServedForBpos],
     afterChange: [
       revalidateCollectionTag('projects', ['/projects']),
       refreshCorvusEmbeddings('projects'),
+      queueBposDeployOnChange,
     ],
     afterDelete: [
       revalidateCollectionTagDelete('projects', ['/projects']),
       deleteCorvusEmbeddings('projects'),
+      queueBposDeployOnDelete,
     ],
   },
   versions: {
