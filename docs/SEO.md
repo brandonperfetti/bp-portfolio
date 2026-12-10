@@ -148,6 +148,11 @@ JSON-LD (identity from the `Identity` global), serialized via `toSafeJsonLd`
   summaries — what they must never carry: `docs/SECURITY.md` § End-user
   authorization (Clerk).
 
+Edit the shared description in Payload under Site Settings → Default SEO →
+Description. The root metadata default, RSS channel, both llms introductions
+and the bpOS snapshot’s `identity.summary` read that value. Payload Identity
+supplies the snapshot’s name and job title.
+
 ## Paginated list views (`?page=N`)
 
 `/articles`, `/projects`, `/tech` and `/uses` share one URL contract (#88):
