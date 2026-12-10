@@ -12,14 +12,14 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
-## v2026.12.09.1
+## v2026.12.10
 
 Projects can be drafted and unpublished, certifications become CMS content,
 and bpOS gets one read-only snapshot of the site's public data. Corvus can
 explain two engineering accounts Brandon approved.
 
 Release PR [#590](https://github.com/brandonperfetti/bp-portfolio/pull/590) ·
-[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.09.1).
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.10).
 
 **Visitors**
 
