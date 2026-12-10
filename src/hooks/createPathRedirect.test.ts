@@ -753,3 +753,122 @@ describe('createPathRedirect', () => {
     expect(harness.logger.error).toHaveBeenCalled()
   })
 })
+
+/**
+ * #582 acceptance: a published project's path change always leaves a
+ * redirect from the old `/projects/<slug>`, including through an unpublish and
+ * a republish under a new slug.
+ */
+describe('createPathRedirect for Projects (#582)', () => {
+  beforeEach(() => {
+    mocks.revalidatePath.mockReset()
+  })
+
+  it('redirects the old /projects/<slug> on a published rename', async () => {
+    const { create } = await publish({
+      collectionSlug: 'projects',
+      data: { _status: 'published', slug: 'corvus-ai', slugLock: false },
+      doc: { id: 9, _status: 'published', slug: 'corvus-ai' },
+      originalDoc: { id: 9, _status: 'published', slug: 'corvus' },
+      publishedSlug: 'corvus',
+    })
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collection: 'redirects',
+        data: {
+          from: '/projects/corvus',
+          // A project has no subtree.
+          matchDescendants: false,
+          to: {
+            type: 'reference',
+            reference: { relationTo: 'projects', value: 9 },
+          },
+          toPathAtCapture: '/projects/corvus-ai',
+          toCollectionAtCapture: 'projects',
+          toIdAtCapture: '9',
+          type: '301',
+        },
+      }),
+    )
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/projects/corvus')
+  })
+
+  it('redirects the last published slug on an unpublish → republish rename', async () => {
+    // Unpublished, then renamed and republished: there is no published row,
+    // so the old URL comes from `lastPublishedSlug`.
+    const { create } = await publish({
+      collectionSlug: 'projects',
+      data: { _status: 'published', slug: 'corvus-ai', slugLock: false },
+      doc: { id: 9, _status: 'published', slug: 'corvus-ai' },
+      originalDoc: {
+        id: 9,
+        _status: 'draft',
+        lastPublishedSlug: 'corvus',
+        slug: 'corvus-ai',
+      },
+      publishedSlug: null,
+    })
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          from: '/projects/corvus',
+          to: {
+            type: 'reference',
+            reference: { relationTo: 'projects', value: 9 },
+          },
+        }),
+      }),
+    )
+  })
+
+  it('writes nothing when a republish keeps the slug', async () => {
+    const { create, update } = await publish({
+      collectionSlug: 'projects',
+      data: { _status: 'published', slug: 'corvus' },
+      doc: { id: 9, _status: 'published', slug: 'corvus' },
+      originalDoc: {
+        id: 9,
+        _status: 'draft',
+        lastPublishedSlug: 'corvus',
+        slug: 'corvus',
+      },
+      publishedSlug: null,
+    })
+
+    expect(create).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('writes nothing on the first publish of a project', async () => {
+    const { create } = await publish({
+      collectionSlug: 'projects',
+      data: { _status: 'published', slug: 'new' },
+      doc: { id: 10, _status: 'published', slug: 'new' },
+      originalDoc: { id: 10, _status: 'draft', slug: 'new' },
+      publishedSlug: null,
+    })
+
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('writes nothing while the project stays unpublished', async () => {
+    const { create } = await publish({
+      collectionSlug: 'projects',
+      data: { _status: 'draft', slug: 'corvus-ai' },
+      doc: { id: 9, _status: 'draft', slug: 'corvus-ai' },
+      originalDoc: {
+        id: 9,
+        _status: 'draft',
+        lastPublishedSlug: 'corvus',
+        slug: 'corvus',
+      },
+      publishedSlug: null,
+    })
+
+    expect(create).not.toHaveBeenCalled()
+  })
+})

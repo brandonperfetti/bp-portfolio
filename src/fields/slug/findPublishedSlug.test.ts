@@ -124,7 +124,7 @@ describe('findPublishedSlug', () => {
     await expect(findPublishedSlug(req, 'posts', 7)).resolves.toBeNull()
   })
 
-  it('asks a frozen-but-unrouted Projects row for its slug alone (#581)', async () => {
+  it('asks a Projects row for its slug alone: Projects store no path (#582)', async () => {
     // Projects have no stored `path`; the freeze needs only the live slug.
     const { find, req } = makeReq([{ slug: 'eslint-plugin' }])
 

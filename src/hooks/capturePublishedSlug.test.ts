@@ -526,3 +526,84 @@ describe('readPreviousPublishedPath', () => {
     expect(readPreviousPublishedPath(context, 'posts', 2)).toBeUndefined()
   })
 })
+
+describe('capturePublishedSlug for Projects (#582)', () => {
+  it('captures a published project’s served path, /projects/<slug>', async () => {
+    const { liveContext, result } = run({
+      collection: { slug: 'projects' },
+      data: { _status: 'published', slug: 'corvus-2' },
+      originalDoc: { id: 9, _status: 'published', slug: 'corvus' },
+    })
+
+    await result
+    expect(readPreviousPublishedSlug(liveContext(), 'projects', 9)).toBe(
+      'corvus',
+    )
+    expect(readPreviousPublishedPath(liveContext(), 'projects', 9)).toBe(
+      '/projects/corvus',
+    )
+  })
+
+  it('falls back to lastPublishedSlug after a full unpublish', async () => {
+    // Unpublished, renamed, now republished: no published row exists, but the
+    // URL was served at the last published slug and links to it remain.
+    const { liveContext, result } = run(
+      {
+        collection: { slug: 'projects' },
+        data: { _status: 'published', slug: 'corvus-ai' },
+        originalDoc: {
+          id: 9,
+          _status: 'draft',
+          lastPublishedSlug: 'corvus',
+          slug: 'corvus-ai',
+        },
+      },
+      null,
+      { mainRow: { slug: 'corvus-ai' } },
+    )
+
+    await result
+    expect(readPreviousPublishedSlug(liveContext(), 'projects', 9)).toBe(
+      'corvus',
+    )
+    expect(readPreviousPublishedPath(liveContext(), 'projects', 9)).toBe(
+      '/projects/corvus',
+    )
+  })
+
+  it('prefers the published row over lastPublishedSlug', async () => {
+    const { liveContext, result } = run(
+      {
+        collection: { slug: 'projects' },
+        data: { _status: 'published', slug: 'c' },
+        originalDoc: {
+          id: 9,
+          _status: 'draft',
+          lastPublishedSlug: 'stale',
+          slug: 'c',
+        },
+      },
+      'b',
+    )
+
+    await result
+    expect(readPreviousPublishedSlug(liveContext(), 'projects', 9)).toBe('b')
+  })
+
+  it('captures nothing for a never-published project', async () => {
+    const { liveContext, result } = run(
+      {
+        collection: { slug: 'projects' },
+        data: { _status: 'published', slug: 'new' },
+        originalDoc: { id: 9, _status: 'draft', slug: 'new' },
+      },
+      null,
+      { mainRow: { slug: 'new' } },
+    )
+
+    await result
+    expect(
+      readPreviousPublishedSlug(liveContext(), 'projects', 9),
+    ).toBeUndefined()
+  })
+})
