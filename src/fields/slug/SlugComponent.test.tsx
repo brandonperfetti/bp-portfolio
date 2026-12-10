@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   formFields: {} as Record<string, { value: unknown }>,
   hasPublishedDoc: { value: false },
   setValue: vi.fn(),
+  showError: { value: false },
   value: { current: '' as string },
 }))
 
@@ -30,33 +31,59 @@ vi.mock('@payloadcms/ui', () => ({
       {children}
     </button>
   ),
-  FieldLabel: ({ label }: { label: string }) => <span>{label}</span>,
+  FieldLabel: ({ label, required }: { label: string; required?: boolean }) => (
+    <span>
+      {label}
+      {required ? ' (required)' : ''}
+    </span>
+  ),
   // `htmlAttributes` is spread onto the `<input>`, and spread LAST, because
-  // that is what the pinned `@payloadcms/ui@3.86.0` dist does
+  // that is what the pinned `@payloadcms/ui@3.94.2` dist does
   // (`dist/fields/Text/Input.js`: `...(htmlAttributes ?? {})` after every
   // built-in attribute). A mock that dropped it would let the a11y assertion
   // below pass against a component that never wired anything up.
+  // Payload's FieldError renders the message only while the error shows, and
+  // with no id of its own (`dist/fields/FieldError/index.js`).
+  // It looks the message up by `path`, so the mock echoes the path it was
+  // given: a wrong path shows in the text the tests assert.
+  FieldError: ({ path, showError }: { path: string; showError?: boolean }) =>
+    showError ? <span>{`${path} is required.`}</span> : null,
   TextInput: ({
+    Error,
     htmlAttributes,
     readOnly,
+    showError,
     value,
   }: {
+    Error?: React.ReactNode
     htmlAttributes?: Record<string, string>
     readOnly?: boolean
+    showError?: boolean
     value?: string
   }) => (
-    <input
-      readOnly={readOnly}
-      value={value ?? ''}
-      onChange={() => {}}
-      {...(htmlAttributes ?? {})}
-    />
+    <>
+      {/* The real TextInput renders a custom `Error` in place of FieldError. */}
+      {Error}
+      <input
+        // A probe of the prop, not Payload's markup: the real input uses
+        // `showError` for its error styling and `FieldError`, not an attribute.
+        data-show-error={showError ? 'true' : undefined}
+        readOnly={readOnly}
+        value={value ?? ''}
+        onChange={() => {}}
+        {...(htmlAttributes ?? {})}
+      />
+    </>
   ),
   useDocumentInfo: () => ({
     collectionSlug: mocks.collectionSlug.value,
     hasPublishedDoc: mocks.hasPublishedDoc.value,
   }),
-  useField: () => ({ setValue: mocks.setValue, value: mocks.value.current }),
+  useField: () => ({
+    setValue: mocks.setValue,
+    showError: mocks.showError.value,
+    value: mocks.value.current,
+  }),
   useForm: () => ({ dispatchFields: mocks.dispatchFields }),
   useFormFields: (
     selector: (state: [Record<string, { value: unknown }>]) => unknown,
@@ -119,6 +146,154 @@ describe('slugFieldDescription', () => {
     // the old URL redirects.
     expect(description).toMatch(/redirect/)
     expect(slugFieldDescription(true, false)).toMatch(/redirect/)
+  })
+})
+
+describe('slugFieldDescription for a collection no route resolves (#566)', () => {
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    'promises no URL and no redirect (published %s, locked %s)',
+    (published, locked) => {
+      const description = slugFieldDescription(published, locked, false)
+      expect(description).toMatch(/addressing key, not a URL/)
+      expect(description).toMatch(/nothing redirects/)
+      expect(description).not.toMatch(/published URL|automatic redirect/)
+    },
+  )
+})
+
+describe('slugFieldDescription for a published, unfrozen, unrouted document (#581 review)', () => {
+  it('says the slug is kept, because the title no longer derives it', () => {
+    const description = slugFieldDescription(true, true, false, false)
+    expect(description).toMatch(/Kept since publish/)
+    expect(description).not.toMatch(/Generated from the title/)
+  })
+
+  it('still says a draft derives its slug from the title', () => {
+    expect(slugFieldDescription(false, true, false, false)).toMatch(
+      /Generated from the title/,
+    )
+  })
+})
+
+describe('slugFieldDescription for a frozen, unrouted collection (#581)', () => {
+  it('says a published, locked project slug is held, not derived', () => {
+    const description = slugFieldDescription(true, true, false, true)
+    expect(description).toMatch(/Locked since publish/)
+    expect(description).not.toMatch(/Generated from the title/)
+    expect(description).toMatch(/nothing redirects/)
+  })
+
+  it('says a draft project derives its slug until first publish', () => {
+    expect(slugFieldDescription(false, true, false, true)).toMatch(
+      /until first publish, then locked/,
+    )
+  })
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    'promises no URL and no redirect (published %s, locked %s)',
+    (published, locked) => {
+      const description = slugFieldDescription(published, locked, false, true)
+      expect(description).toMatch(/not yet a URL|nothing redirects/)
+      expect(description).toMatch(/nothing redirects/)
+      expect(description).not.toMatch(/published URL|automatic redirect/)
+    },
+  )
+})
+
+describe('SlugComponent required and error state (#566)', () => {
+  beforeEach(() => {
+    mocks.showError.value = false
+  })
+
+  it('passes the required flag to the label and showError to the input', () => {
+    mocks.showError.value = true
+    renderSlug({
+      field: { name: 'slug', type: 'text', label: 'Slug', required: true },
+    } as never)
+    expect(screen.getByText('Slug (required)')).toBeTruthy()
+    expect(screen.getByRole('textbox').getAttribute('data-show-error')).toBe(
+      'true',
+    )
+    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBe(
+      'true',
+    )
+    // The guidance stays linked while the editor corrects the field, and the
+    // error text is linked beside it.
+    const ids = (
+      screen.getByRole('textbox').getAttribute('aria-describedby') ?? ''
+    ).split(' ')
+    expect(ids).toHaveLength(2)
+    expect(document.getElementById(ids[0])?.className).toBe(
+      'slug-field-description',
+    )
+    expect(document.getElementById(ids[1])?.textContent).toBe(
+      'slug is required.',
+    )
+    expect(screen.getByRole('textbox').getAttribute('aria-required')).toBe(
+      'true',
+    )
+  })
+
+  it('does not mark a required slug invalid before Payload shows an error', () => {
+    renderSlug({
+      field: { name: 'slug', type: 'text', label: 'Slug', required: true },
+    } as never)
+    expect(screen.getByText('Slug (required)')).toBeTruthy()
+    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBeNull()
+    expect(screen.getByRole('textbox').getAttribute('aria-required')).toBe(
+      'true',
+    )
+    // No error shown, so only the guidance describes the input.
+    expect(
+      screen.getByRole('textbox').getAttribute('aria-describedby'),
+    ).not.toContain(' ')
+  })
+
+  it('gives each mounted slug field its own description and error ids', () => {
+    // A Post editor and a Page opened in its Parent drawer: two forms, both
+    // with a top-level `slug`, mounted at once.
+    mocks.showError.value = true
+    render(
+      <>
+        <SlugComponent
+          {...slugProps}
+          field={{ name: 'slug', type: 'text', label: 'Slug' } as never}
+        />
+        <SlugComponent
+          {...slugProps}
+          field={{ name: 'slug', type: 'text', label: 'Slug' } as never}
+        />
+      </>,
+    )
+    const [first, second] = screen.getAllByRole('textbox')
+    const firstIds = (first.getAttribute('aria-describedby') ?? '').split(' ')
+    const secondIds = (second.getAttribute('aria-describedby') ?? '').split(' ')
+    expect(firstIds).toHaveLength(2)
+    expect(secondIds).toHaveLength(2)
+    for (const id of [...firstIds, ...secondIds]) {
+      expect(document.querySelectorAll(`[id="${id}"]`)).toHaveLength(1)
+    }
+    expect(firstIds.some((id) => secondIds.includes(id))).toBe(false)
+  })
+
+  it('passes neither for an optional slug with no error', () => {
+    renderSlug()
+    expect(screen.queryByText('Slug (required)')).toBeNull()
+    expect(
+      screen.getByRole('textbox').getAttribute('data-show-error'),
+    ).toBeNull()
+    expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBeNull()
+    expect(screen.getByRole('textbox').getAttribute('aria-required')).toBeNull()
   })
 })
 
@@ -254,6 +429,17 @@ describe('SlugComponent', () => {
     expect(screen.getByRole('button')).toHaveTextContent('Unlock')
   })
 
+  it('tells a published project’s editor its slug is locked (#581)', () => {
+    // Through the component, so the frozen flag it passes is what is tested.
+    mocks.collectionSlug.value = 'projects'
+    mocks.hasPublishedDoc.value = true
+
+    renderSlug()
+
+    expect(screen.getByText(/Locked since publish/)).toBeInTheDocument()
+    expect(screen.queryByText(/Served at/)).not.toBeInTheDocument()
+  })
+
   it('shows the frozen-URL explanation on a published document', () => {
     mocks.hasPublishedDoc.value = true
 
@@ -295,7 +481,10 @@ describe('SlugComponent', () => {
     const describedBy = screen
       .getByRole('textbox')
       .getAttribute('aria-describedby')
-    expect(describedBy).toBe('field-meta__slug-description')
-    expect(document.getElementById('field-meta__slug-description')).toBeTruthy()
+    // The path, then a per-instance suffix (see the two-form test above).
+    expect(describedBy).toMatch(/^field-meta__slug-[A-Za-z0-9]+-description$/)
+    expect(document.querySelector(`#${describedBy}`)?.className).toBe(
+      'slug-field-description',
+    )
   })
 })

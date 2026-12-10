@@ -1149,6 +1149,8 @@ describe.skipIf(!connectionString)(
         expect(visitor.sort()).toEqual([
           'read authors',
           'read categories',
+          // #566: published certifications only, like pages and posts.
+          `read certifications ${published}`,
           'read cookie-consent',
           'read footer',
           'read identity',
@@ -1156,7 +1158,8 @@ describe.skipIf(!connectionString)(
           'read navigation',
           `read pages ${published}`,
           `read posts ${published}`,
-          'read projects',
+          // #581: published projects only, like certifications.
+          `read projects ${published}`,
           'read redirects',
           'read search',
           'read site-settings',

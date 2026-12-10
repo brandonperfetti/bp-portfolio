@@ -205,7 +205,11 @@ export const plugins: Plugin[] = [
           'Articles (drafts + published) served at /articles/[slug].',
       },
       pages: { enabled: true, description: 'Layout-builder pages.' },
-      projects: { enabled: true },
+      projects: {
+        enabled: true,
+        description:
+          'Portfolio projects (drafts + published) shown on /projects. A new project is a draft until published.',
+      },
       'tech-stack': { enabled: true },
       uses: { enabled: true },
       categories: { enabled: true },

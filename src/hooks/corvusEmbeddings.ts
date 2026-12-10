@@ -8,7 +8,12 @@ import {
   corvusTransaction,
   queueCorvusAfterCommit,
 } from '@/hooks/corvusAfterCommit'
-import { type CorvusCollectionSlug, visibilityOf } from '@/lib/ai/chunking'
+import {
+  type CorvusCollectionSlug,
+  type CorvusDraftedCollectionSlug,
+  hasCorvusDrafts,
+  visibilityOf,
+} from '@/lib/ai/chunking'
 import {
   type CorvusEmbeddingsDb,
   deleteDocumentEmbeddings,
@@ -16,6 +21,7 @@ import {
   tightenEmbeddingAccess,
 } from '@/lib/ai/embeddingsStore'
 import {
+  EmbeddingSourceChangedError,
   guardEmbeddingSource,
   guardTechStackSummary,
   guardFlatEmbeddingSource,
@@ -30,10 +36,14 @@ import {
 /**
  * Makes a restrictive publish-state change atomic with the source update.
  * The committed source is reloaded for the separate, potentially slow refresh.
+ *
+ * @remarks A project has no `access` or `publishedAt` (#581): its rows are
+ * always public and undated, so only its publish state is read, and there is
+ * nothing to tighten.
  */
 async function protectChangedDocument(
   req: PayloadRequest,
-  collection: 'pages' | 'posts',
+  collection: CorvusDraftedCollectionSlug,
   id: number,
   isDraftOutput: boolean,
 ): Promise<boolean> {
@@ -43,7 +53,10 @@ async function protectChangedDocument(
   const published = (await req.payload.db.findOne({
     collection,
     where: { id: { equals: id } },
-    select: { _status: true, access: true, publishedAt: true },
+    select:
+      collection === 'projects'
+        ? { _status: true }
+        : { _status: true, access: true, publishedAt: true },
     req,
   })) as HookDoc | null
   if (!published || !isPublished(published)) {
@@ -51,6 +64,7 @@ async function protectChangedDocument(
     return true
   }
   if (isDraftOutput) return false
+  if (collection === 'projects') return true
   const date = published.publishedAt
   await tightenEmbeddingAccess(
     db,
@@ -87,6 +101,17 @@ type HookDoc = Record<string, unknown> & { id?: unknown; _status?: unknown }
 
 const isPublished = (doc: HookDoc | null | undefined): boolean =>
   doc?._status === 'published'
+
+/**
+ * The embedded collections whose drafts autosave (`versions.drafts.autosave`).
+ *
+ * @remarks Pinned against the collection configs by test, so a collection
+ * that gains or loses autosave cannot drift from it.
+ */
+export const AUTOSAVE_COLLECTIONS: ReadonlySet<CorvusCollectionSlug> = new Set([
+  'pages',
+  'posts',
+])
 
 /**
  * Is this save an autosave tick?
@@ -237,7 +262,9 @@ function failOpen(
  *
  * - **`context.disableRevalidate` is honoured**, exactly as the revalidation
  *   hooks beside this one do. The e2e seed and any bulk import set it, so a
- *   seed run spends no provider dollars and takes no provider latency.
+ *   seed run spends no provider dollars and takes no provider latency. A
+ *   project's withdrawal is the exception (#581): it still deletes the rows,
+ *   because the index must follow the stored publish state.
  * - **Drafts, unpublished docs, and autosave ticks are skipped.** Without
  *   this, a 100ms autosave interval would embed on every keystroke batch. The
  *   autosave guard runs BEFORE the unpublish branch: an autosave on a
@@ -251,11 +278,20 @@ function failOpen(
  *   per-row and are what retrieval filters on, so the store repairs them with a
  *   plain UPDATE (still no provider call) and reports `metadataUpdated`, which
  *   is logged distinctly below.
- * - **A published → draft transition DELETES the document's rows**, detected
- *   the same way `revalidatePost` detects it — a previously published doc
- *   arriving with a non-published `_status`. Unpublishing must remove
+ * - **An unpublish DELETES the document's rows.** Unpublishing must remove
  *   content from retrieval, not merely stop refreshing it — otherwise
- *   unpublishing an article leaves Corvus still quoting it.
+ *   unpublishing an article leaves Corvus still quoting it. Inside a
+ *   transaction, `protectChangedDocument` reads the stored collection row and
+ *   deletes the rows of a Page, Post or Project that is no longer published,
+ *   in that same transaction, so a failed delete fails the unpublish. The
+ *   `previousDoc` → `doc` transition below (published → not published, as
+ *   `revalidatePost` detects it) is the delete for a write with no
+ *   transaction; Projects refuse such an unpublish outright
+ *   (`refuseDraftWithoutTransaction`, #581). Every after-commit refresh, and
+ *   a project's refresh with no transaction, checks its source row before
+ *   each statement (`guardEmbeddingSource` for Pages and Posts, the row's
+ *   `xmin` for the rest), so a concurrent unpublish wins. Only Posts and Pages
+ *   autosave, so only there does `?autosave=true` skip the hook.
  * - **A provider outage does not fail a content save.** Refresh failures are
  *   logged and the backfill can repair stale rows. Transaction checks and
  *   access restrictions can fail the save when its index safety cannot be
@@ -306,6 +342,11 @@ function failOpen(
 export const refreshCorvusEmbeddings = (
   collection: CorvusCollectionSlug,
 ): CollectionAfterChangeHook => {
+  // Only a collection that autosaves can produce an autosave tick. Projects
+  // do not (#581), so a request flagged `?autosave=true` is an ordinary save
+  // there and still reaches the unpublish delete.
+  const isAutosaveTick = (req: unknown) =>
+    AUTOSAVE_COLLECTIONS.has(collection) && isAutosaveRequest(req)
   const refresh = async (
     { doc, previousDoc, req }: Parameters<CollectionAfterChangeHook>[0],
     afterCommit = false,
@@ -320,10 +361,13 @@ export const refreshCorvusEmbeddings = (
     let deadline: Deadline | null = null
     try {
       const current = doc as HookDoc
+      // A row-guarded handle wins; otherwise a committed Page or Post write
+      // checks its source row's publish state before each statement.
       const db =
-        afterCommit && (collection === 'pages' || collection === 'posts')
+        guardedDb ??
+        (afterCommit && (collection === 'pages' || collection === 'posts')
           ? guardEmbeddingSource(payload.db.drizzle, collection, current)
-          : (guardedDb ?? drizzleOf(payload))
+          : drizzleOf(payload))
       if (!db) return doc
 
       const previous = previousDoc as HookDoc | undefined
@@ -338,7 +382,7 @@ export const refreshCorvusEmbeddings = (
       // post ran the delete branch below and wiped the live document's
       // embeddings while the published version was still serving them. The
       // ordering is the fix, so it is load-bearing: do not move this back.
-      if (isAutosaveRequest(req)) return doc
+      if (isAutosaveTick(req)) return doc
 
       // A draft saved over a still-published document changes nothing a
       // reader can see, so it must not reach the unpublish branch or the
@@ -458,14 +502,16 @@ export const refreshCorvusEmbeddings = (
    * runs, so `doc` holds only the fields the caller asked for. Chunked as it
    * is, a Page without `layout` or a Post without `content` yields no chunks,
    * and the store deletes the rows of a document that is still published. So
-   * every path reads the document back in full first; Pages and Posts read the
-   * published view (`draft: false`), the collection row a reader is served.
+   * every path reads the document back in full first; Pages, Posts and
+   * Projects read the published view (`draft: false`), the collection row a
+   * reader is served.
    * A document that is gone is deleted from the index, as an afterDelete would.
    *
    * @param args - The hook's arguments, `req` already the one to refresh under.
    * @param id - The saved document's id, already checked to be a number.
    * @param afterCommit - Whether the content transaction has committed.
-   * @param guardedDb - A flat collection's row-guarded handle, after a commit.
+   * @param guardedDb - A row-guarded handle: a flat collection's or a
+   * project's, after a commit or with no transaction.
    */
   const refreshStored = async (
     args: Parameters<CollectionAfterChangeHook>[0],
@@ -480,9 +526,7 @@ export const refreshCorvusEmbeddings = (
       depth: 1,
       overrideAccess: true,
       disableErrors: true,
-      ...(collection === 'pages' || collection === 'posts'
-        ? { draft: false }
-        : {}),
+      ...(hasCorvusDrafts(collection) ? { draft: false } : {}),
     })
     if (!current) {
       await deleteCorvusEmbeddings(collection)({
@@ -500,28 +544,73 @@ export const refreshCorvusEmbeddings = (
   /**
    * The refresh of a write with no transaction to wait for.
    *
-   * @remarks A failed read never fails the save. For Pages and Posts it fails
-   * closed: the save may have unpublished the document or dated it into the
-   * future, and only the read could show it, so the document's rows are
+   * @remarks A failed read never fails the save. For Pages, Posts and Projects
+   * it fails closed: the save may have unpublished the document or dated it
+   * into the future, and only the read could show it, so the document's rows are
    * removed rather than left publicly eligible (the transactional path makes
    * those changes inside the transaction for the same reason). The next save
    * or the backfill restores them. A draft-free collection has no such state
    * and keeps its rows. With no transaction there is none for the read to
    * kill. The hook returns Payload's own `doc`, so the response keeps the
    * caller's projection.
+   *
+   * **A project's row is guarded here (#581).** Both callers reach here with
+   * no transaction: `req.transactionID` absent, or a promise that resolves to
+   * none, which is the only case in which `queueCorvusAfterCommit` declines
+   * (an inactive session throws instead). The write has committed, so a
+   * project's revision (`xmin`) is captured before the read and checked before
+   * each statement, as after a commit, and a concurrent unpublish wins;
+   * Projects also refuse a withdrawal without a transaction
+   * (`refuseDraftWithoutTransaction`). Pages and Posts keep their pre-#581
+   * unguarded write here: the Postgres retrieval tier drives this path with
+   * synthetic posts that have no source row, and moving them is its own
+   * change.
+   *
+   * The fail-closed cleanup after a failed read runs under the same guard
+   * when one was captured. If a later save has moved the project's row, that
+   * save owns its embeddings and may already have refreshed them, so the
+   * cleanup steps aside instead of deleting its rows. When the revision
+   * itself could not be read there is no guard to run under, so a project's
+   * rows are left as they are rather than deleted unguarded (#591): a save
+   * on this path never carries a withdrawal, since one without a transaction
+   * is refused, so the rows can be stale but never newly withdrawn.
+   *
+   * @param args - The hook's arguments.
    */
   const refreshNow = async (args: Parameters<CollectionAfterChangeHook>[0]) => {
     const { doc, req } = args
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc
+    let guardedDb: CorvusEmbeddingsDb | undefined
+    let revisionUnread = false
     try {
-      await refreshStored(args, id, false)
+      // A row that is already gone yields no guard; the read below then finds
+      // nothing and deletes the rows.
+      if (collection === 'projects') {
+        try {
+          guardedDb =
+            (await guardFlatEmbeddingSource(
+              req.payload.db.drizzle,
+              collection,
+              id,
+            )) ?? undefined
+        } catch (error) {
+          revisionUnread = true
+          throw error
+        }
+      }
+      await refreshStored(args, id, false, guardedDb)
     } catch (error) {
-      if (
-        !(error instanceof DraftLookupError) &&
-        (collection === 'pages' || collection === 'posts')
-      ) {
-        const db = drizzleOf(req.payload)
+      if (revisionUnread) {
+        req.payload.logger.error(
+          `[corvus] could not read ${collection}#${id}'s revision after its ` +
+            `save; its embeddings were left in place, since an unguarded ` +
+            `cleanup could remove a later save's rows (payload run scripts/backfill-corvus-embeddings.ts refreshes them): ${String(error)}`,
+        )
+        return doc
+      }
+      if (!(error instanceof DraftLookupError) && hasCorvusDrafts(collection)) {
+        const db = guardedDb ?? drizzleOf(req.payload)
         if (!db) return doc
         try {
           await deleteDocumentEmbeddings(db, collection, id)
@@ -530,6 +619,13 @@ export const refreshCorvusEmbeddings = (
               `embeddings were removed (payload run scripts/backfill-corvus-embeddings.ts restores them): ${String(error)}`,
           )
         } catch (deleteError) {
+          if (deleteError instanceof EmbeddingSourceChangedError) {
+            req.payload.logger.warn(
+              `[corvus] could not refresh ${collection}#${id} after its save; a ` +
+                `later save owns its embeddings, so they were left in place: ${String(error)}`,
+            )
+            return doc
+          }
           req.payload.logger.error(
             `[corvus] could not read ${collection}#${id} after its save, nor ` +
               `remove its embeddings; rows that may now be withdrawn remain ` +
@@ -544,14 +640,43 @@ export const refreshCorvusEmbeddings = (
     return doc
   }
 
+  /**
+   * A project's withdrawal, kept under `context.disableRevalidate` (#581).
+   *
+   * @remarks The flag lets trusted server code skip refresh work, but a
+   * project's Corvus rows must follow its stored publish state whatever the
+   * caller suppresses. Inside a transaction the stored row decides, as on the
+   * ordinary path (`protectChangedDocument`, which also keeps a draft saved
+   * over a live project). With none there is nothing to withdraw: Projects
+   * refuse any status but `published` without a transaction
+   * (`refuseDraftWithoutTransaction`), and the hook's `doc` cannot say
+   * otherwise, since a `select` projection may have dropped its `_status`.
+   *
+   * @param args - The hook's arguments.
+   */
+  const withdrawSuppressed = async (
+    args: Parameters<CollectionAfterChangeHook>[0],
+  ) => {
+    const { doc, req } = args
+    const id = Number(doc?.id)
+    if (!Number.isFinite(id)) return
+    if (await corvusTransaction(req)) {
+      await protectChangedDocument(req, 'projects', id, true)
+    }
+  }
+
   return async (args) => {
     const { doc, req } = args
-    if (req.context?.disableRevalidate || isAutosaveRequest(req)) return doc
+    if (req.context?.disableRevalidate) {
+      if (collection === 'projects') await withdrawSuppressed(args)
+      return doc
+    }
+    if (isAutosaveTick(req)) return doc
     if (!req.transactionID) return refreshNow(args)
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc
     if (
-      (collection === 'pages' || collection === 'posts') &&
+      hasCorvusDrafts(collection) &&
       !(await protectChangedDocument(
         req,
         collection,
@@ -569,6 +694,9 @@ export const refreshCorvusEmbeddings = (
       req,
       `${collection}:${id}`,
       async () => {
+        // Pages and Posts take the publish-state guard inside `refresh`; the
+        // rest, Projects included (#581), guard their row's revision: any
+        // write moves `xmin`, publish state included.
         const guardedDb =
           collection === 'pages' || collection === 'posts'
             ? undefined
@@ -607,12 +735,17 @@ export const refreshCorvusEmbeddings = (
 export const deleteCorvusEmbeddings = (
   collection: CorvusCollectionSlug,
 ): CollectionAfterDeleteHook => {
+  // A deleted project's rows go whatever the caller suppresses (#581): the
+  // flag skips refresh work, and a project's index must follow its stored
+  // state. Its delete is one indexed statement with no provider call.
+  const suppressed = (req: PayloadRequest) =>
+    Boolean(req.context?.disableRevalidate) && collection !== 'projects'
   const remove = async (
     { doc, req }: Parameters<CollectionAfterDeleteHook>[0],
     afterCommit = false,
   ) => {
-    const { payload, context } = req
-    if (context?.disableRevalidate) return doc
+    const { payload } = req
+    if (suppressed(req)) return doc
 
     let deadline: Deadline | null = null
     try {
@@ -675,7 +808,7 @@ export const deleteCorvusEmbeddings = (
 
   return async (args) => {
     const { doc, req } = args
-    if (req.context?.disableRevalidate) return doc
+    if (suppressed(req)) return doc
     if (!req.transactionID) return remove(args)
     const id = Number(doc?.id)
     if (!Number.isFinite(id)) return doc
