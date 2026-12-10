@@ -24,6 +24,11 @@
   (`feat(scope): …`, `fix(scope): …`) with `Refs #n`, one PR into `develop`
   (CodeRabbit + full CI), staging QA, then a develop→master release PR
   worked to review-clean before merge.
+- Migrations run only in the staging deploy from `develop` and the production
+  deploy (#588). A PR preview shares staging's database but never migrates
+  it, so a schema-changing PR's preview can error on its new fields until it
+  merges; CI's `Build · E2E` job proves its migrations on a throwaway
+  database (`docs/PAYLOAD.md` § Migrations).
 
 ## Releases
 
