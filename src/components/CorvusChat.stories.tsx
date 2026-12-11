@@ -348,7 +348,13 @@ export const BuildActivityFormats: Story = {
             controller.enqueue({
               type: 'tool-output-available',
               toolCallId,
-              output: { status: 'ok', presentation, chart },
+              output: {
+                status: 'ok',
+                presentation,
+                chart,
+                sourceUrl:
+                  'https://build.brandonperfetti.com/dashboard/activity?range=365',
+              },
             })
             controller.enqueue({ type: 'finish' })
             controller.close()
@@ -386,11 +392,13 @@ export const BuildActivityFormats: Story = {
       const confirmation = await screen.findByRole('dialog', {
         name: 'Open external link?',
       })
-      await expect(confirmation).toHaveTextContent('build.brandonperfetti.com')
+      await expect(confirmation).toHaveTextContent(
+        'https://build.brandonperfetti.com/dashboard/activity?range=365',
+      )
       await userEvent.click(
         within(confirmation).getByRole('button', { name: 'Cancel' }),
       )
-      await expect(source).toHaveFocus()
+      await waitFor(() => expect(source).toHaveFocus())
 
       await userEvent.type(
         canvas.getByPlaceholderText('Ask Corvus...'),

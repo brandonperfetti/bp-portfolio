@@ -716,10 +716,12 @@ export default function CorvusChat({
               }
             />
           )}
-          {messages.map((message) => {
+          {messages.map((message, index) => {
             const text = messageText(message)
             const isAssistant = message.role === 'assistant'
             const from = isAssistant ? 'assistant' : 'user'
+            const isActiveReply =
+              status === 'streaming' && index === messages.length - 1
             const buildParts = isAssistant
               ? message.parts.filter(
                   (part) =>
@@ -776,7 +778,7 @@ export default function CorvusChat({
                       part.state === 'input-streaming' ||
                       part.state === 'input-available'
                     ) {
-                      return (
+                      return isActiveReply ? (
                         <div
                           key={part.toolCallId}
                           role="status"
@@ -784,7 +786,7 @@ export default function CorvusChat({
                         >
                           Checking Build…
                         </div>
-                      )
+                      ) : null
                     }
                     if (
                       part.type === 'tool-build_shipping_activity' &&
@@ -798,7 +800,7 @@ export default function CorvusChat({
                           presentation={part.output.presentation}
                           sourceLink={
                             <CorvusReplyLink
-                              href="https://build.brandonperfetti.com/dashboard/activity"
+                              href={part.output.sourceUrl}
                               className="inline-block min-h-6 py-1 font-medium"
                             >
                               View source on Build

@@ -18,7 +18,8 @@ import {
 } from './corvus-helpers'
 import { createGuardedScorer } from './empty-output'
 
-const sourceUrl = 'https://build.brandonperfetti.com/dashboard/activity'
+const sourceUrl =
+  'https://build.brandonperfetti.com/dashboard/activity?range=365'
 const fixtureUnavailable = { status: 'unavailable', reason: 'unreadable' }
 const barRequest =
   'Show the same period as bars, with the same counts and source.'
