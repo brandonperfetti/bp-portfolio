@@ -143,16 +143,43 @@ export type E2eProject = {
   title: string
   description: string
   sortOrder: number
+  /** Live link; the case-study page shows it as a fact link. */
+  link?: string
+  /** Source repository; the case-study page shows it as a fact link. */
+  repository?: string
+  /** Case-study paragraphs; a project with them is served at `/projects/<slug>` (#582). */
+  caseStudy?: string[]
 }
 
 /**
- * Projects: 48, so `/projects` holds two full pages of 24, giving the anchor
- * spec's page step a full page to land on. No spec reads a project by name, so
- * every row is filler.
+ * The one project with a case study, which `e2e/project-case-study.spec.ts`
+ * and the axe sweep read by slug (#582). First in the grid (`sortOrder: 0`),
+ * so its card is on page 1.
  */
-export const E2E_PROJECTS: E2eProject[] = fill(48, (n) => ({
-  slug: `e2e-pagination-project-${pad(n)}`,
-  title: `Pagination filler project ${pad(n)}`,
-  description: `Filler project ${pad(n)} the e2e seed writes so the grid runs past one page.`,
-  sortOrder: n,
-}))
+export const CASE_STUDY_PROJECT: E2eProject = {
+  slug: 'e2e-case-study-project',
+  title: 'Case study fixture project',
+  description: 'The e2e seed’s one project with a case study.',
+  sortOrder: 0,
+  link: 'https://example.com/case-study-fixture',
+  repository: 'https://github.com/brandonperfetti/bp-portfolio',
+  caseStudy: [
+    'What the fixture shipped, in a paragraph long enough to wrap at every width the spec checks, including the narrowest phone.',
+    'A second paragraph, so the body renders as more than one block.',
+  ],
+}
+
+/**
+ * Projects: the case-study project plus 48 fillers, so `/projects` holds two
+ * full pages of 24, giving the anchor spec's page step a full page to land on.
+ * Only the case-study spec reads a project by name.
+ */
+export const E2E_PROJECTS: E2eProject[] = [
+  CASE_STUDY_PROJECT,
+  ...fill(48, (n) => ({
+    slug: `e2e-pagination-project-${pad(n)}`,
+    title: `Pagination filler project ${pad(n)}`,
+    description: `Filler project ${pad(n)} the e2e seed writes so the grid runs past one page.`,
+    sortOrder: n,
+  })),
+]

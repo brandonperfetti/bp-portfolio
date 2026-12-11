@@ -1503,8 +1503,9 @@ export interface Project {
   /**
    * The project’s address: /projects/<slug> on this site, and bpOS’s link to it. Derived from the title until the project is published, then fixed unless you unlock it. One project per slug.
    */
-  slug?: string | null;
+  slug: string;
   slugLock?: boolean | null;
+  lastPublishedSlug?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -1647,6 +1648,10 @@ export interface Redirect {
       | ({
           relationTo: 'posts';
           value: number | Post;
+        } | null)
+      | ({
+          relationTo: 'projects';
+          value: number | Project;
         } | null);
     url?: string | null;
   };
@@ -2749,6 +2754,7 @@ export interface ProjectsSelect<T extends boolean = true> {
   sortOrder?: T;
   slug?: T;
   slugLock?: T;
+  lastPublishedSlug?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;

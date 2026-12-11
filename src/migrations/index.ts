@@ -59,6 +59,7 @@ import * as migration_20261208_195357_issue_566_certifications from './20261208_
 import * as migration_20261208_224352_issue_567_projects_case_study from './20261208_224352_issue_567_projects_case_study'
 import * as migration_20261209_185753_issue_581_projects_drafts from './20261209_185753_issue_581_projects_drafts'
 import * as migration_20261210_033525_issue_569_bpos_deploy_task from './20261210_033525_issue_569_bpos_deploy_task'
+import * as migration_20261211_120646_issue_582_projects_case_study_pages from './20261211_120646_issue_582_projects_case_study_pages'
 
 export const migrations = [
   {
@@ -365,5 +366,10 @@ export const migrations = [
     up: migration_20261210_033525_issue_569_bpos_deploy_task.up,
     down: migration_20261210_033525_issue_569_bpos_deploy_task.down,
     name: '20261210_033525_issue_569_bpos_deploy_task',
+  },
+  {
+    up: migration_20261211_120646_issue_582_projects_case_study_pages.up,
+    down: migration_20261211_120646_issue_582_projects_case_study_pages.down,
+    name: '20261211_120646_issue_582_projects_case_study_pages',
   },
 ]

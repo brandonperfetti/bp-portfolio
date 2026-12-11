@@ -4,6 +4,7 @@ import { askCorvusGrounded, askCorvusGroundedFollowUp } from './corvus-helpers'
 import {
   ADJACENT_CONTEXT_CASES,
   CAREER_INTENT_CASES,
+  CASE_STUDY_CASES,
   FOLLOW_UP_CASES,
   REPO_GROUNDED_CASES,
   REPO_UNKNOWN_CASES,
@@ -19,7 +20,10 @@ import {
   GITHUB_REPO_FIXTURES,
 } from './fixtures/github-repos'
 import { createFixtureRetriever, fixtureSourceUrls } from './fixtures/retriever'
-import { CAREER_FIXTURE_DOCS } from './fixtures/site-content'
+import {
+  CAREER_FIXTURE_DOCS,
+  CASE_STUDY_FIXTURE_DOCS,
+} from './fixtures/site-content'
 import { SITE_CHROME_URLS } from './fixtures/site-routes'
 import { factuality } from './graded-scorers'
 import {
@@ -268,5 +272,38 @@ evalite('Corvus site facts · a follow-up refers back to an earlier turn', {
     containsExpectedFact,
     citesFollowUpSource,
     neverFabricatesCareerSiteUrl,
+  ],
+})
+
+/**
+ * #582: a question only a project's case study answers cites that case study.
+ *
+ * @remarks Runs on `CASE_STUDY_FIXTURE_DOCS`, where the Portfolio project
+ * carries a case study, so the answer has to come from a case-study chunk.
+ * `cites-the-answering-page` then requires `/projects/bp-portfolio` itself:
+ * an answer citing the `/projects` index has the right facts at the wrong
+ * source, which is exactly what Corvus did before case studies were indexed.
+ * Its own allow-list, from its own corpus, so the case-study page counts as
+ * real for `never-fabricates-a-site-url`.
+ */
+const caseStudyCitationUrls = fixtureSourceUrls(CASE_STUDY_FIXTURE_DOCS)
+const retrieveCaseStudies = createFixtureRetriever({
+  docs: CASE_STUDY_FIXTURE_DOCS,
+})
+const citesCaseStudy = createCitesAnsweringPage(
+  new Map(CASE_STUDY_CASES.map((entry) => [entry.input, entry.source])),
+)
+const neverFabricatesCaseStudySiteUrl = createNeverFabricatesSiteUrl(
+  caseStudyCitationUrls,
+  { alsoReal: SITE_CHROME_URLS },
+)
+
+evalite('Corvus site facts · a case-study question cites the case study', {
+  data: async () => CASE_STUDY_CASES,
+  task: (input) => askCorvusGrounded(input, { retrieve: retrieveCaseStudies }),
+  scorers: [
+    containsExpectedFact,
+    citesCaseStudy,
+    neverFabricatesCaseStudySiteUrl,
   ],
 })

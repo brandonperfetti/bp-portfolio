@@ -227,3 +227,53 @@ describe('EntityGrid pagination (#88)', () => {
     expect(document.activeElement).toBe(results)
   })
 })
+
+describe('EntityGrid case-study cards (#582)', () => {
+  afterEach(cleanup)
+
+  it('links a card with its own page there, and says so', () => {
+    searchParamsMock = new URLSearchParams('')
+    render(
+      <EntityGrid
+        items={[
+          {
+            slug: 'corvus',
+            name: 'Corvus',
+            description: 'The site’s assistant.',
+            href: '/projects/corvus',
+            link: { href: 'https://example.com', label: 'example.com' },
+          },
+        ]}
+        label="Projects pagination"
+      />,
+    )
+    const link = screen.getByRole('link', { name: 'Corvus' })
+    expect(link).toHaveAttribute('href', '/projects/corvus')
+    // An internal page opens in place.
+    expect(link).not.toHaveAttribute('target')
+    expect(screen.getByText('Read the case study')).toBeInTheDocument()
+    expect(screen.queryByText('example.com')).not.toBeInTheDocument()
+  })
+
+  it('leaves a card without its own page on the live link', () => {
+    searchParamsMock = new URLSearchParams('')
+    render(
+      <EntityGrid
+        items={[
+          {
+            slug: 'filmpire',
+            name: 'Filmpire',
+            description: 'Movies.',
+            link: { href: 'https://example.com', label: 'example.com' },
+          },
+        ]}
+        label="Projects pagination"
+      />,
+    )
+    const link = screen.getByRole('link', { name: 'Filmpire' })
+    expect(link).toHaveAttribute('href', 'https://example.com')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(screen.getByText('example.com')).toBeInTheDocument()
+    expect(screen.queryByText('Read the case study')).not.toBeInTheDocument()
+  })
+})

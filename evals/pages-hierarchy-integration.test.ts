@@ -651,6 +651,59 @@ describe.skipIf(!connectionString)(
     }, 180_000)
 
     /**
+     * A section rename made with `select` still moves the subtree (#582
+     * review).
+     *
+     * @remarks Payload 3.94 projects the document before `afterChange`, so a
+     * `payload.update({ select: { title: true } })` hands the redirect writer
+     * and the cascade a page with no `path`. The redirect writer reads the
+     * stored row then (`readServedDoc`); without the same read the cascade
+     * would return early, leaving the prefix redirect pointing at a subtree
+     * that never moved.
+     */
+    it('moves the subtree for a rename whose response is projected with select', async () => {
+      const created: { id: number | string }[] = []
+      try {
+        const section = await mkPage(`${MARKER}-sel`)
+        created.unshift(section)
+        const child = await mkPage(`${MARKER}-sel-child`, section.id)
+        created.unshift(child)
+
+        await payload.update({
+          collection: 'pages',
+          id: section.id,
+          overrideAccess: true,
+          select: { title: true },
+          data: { slug: `${MARKER}-sel2`, slugLock: false },
+        })
+
+        const moved = await payload.findByID({
+          collection: 'pages',
+          id: child.id,
+          overrideAccess: true,
+        })
+        expect(moved.path).toBe(`${MARKER}-sel2/${MARKER}-sel-child`)
+        const own = await payload.find({
+          collection: 'redirects',
+          depth: 0,
+          overrideAccess: true,
+          pagination: false,
+          where: { from: { equals: `/${MARKER}-sel` } },
+        })
+        expect(own.totalDocs).toBe(1)
+        expect(own.docs[0].matchDescendants).toBe(true)
+      } finally {
+        for (const row of created) {
+          await payload.delete({
+            collection: 'pages',
+            where: { id: { equals: row.id } },
+            overrideAccess: true,
+          })
+        }
+      }
+    }, 180_000)
+
+    /**
      * The cascade must also fire when the parent's move lands on its FIRST
      * publish (CodeRabbit on #179).
      *

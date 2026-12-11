@@ -6,6 +6,7 @@ import {
   PATH_MAX_DEPTH,
   assertPathFreeInCollection,
   assertPathShapeServable,
+  isInProjectsNamespace,
   parentIdOf,
   placementOf,
   postSlugCollidingWith,
@@ -173,5 +174,26 @@ describe('assertPathFreeInCollection', () => {
     ).rejects.toThrow(
       /Another article already serves \/work\/a. Change this article’s slug or its parent page/,
     )
+  })
+})
+
+describe('the /projects/<slug> namespace (#582)', () => {
+  it('recognises exactly the projects prefix plus one segment', () => {
+    expect(isInProjectsNamespace('projects/corvus')).toBe(true)
+    expect(isInProjectsNamespace('projects')).toBe(false)
+    expect(isInProjectsNamespace('projects/a/b')).toBe(false)
+    expect(isInProjectsNamespace('work/projects')).toBe(false)
+    expect(isInProjectsNamespace('projects/')).toBe(false)
+  })
+
+  it('refuses a page or post path the case-study route would shadow', () => {
+    expect(() => assertPathShapeServable('projects/corvus')).toThrow(
+      /project’s case study is served/,
+    )
+  })
+
+  it('still accepts the /projects page itself and deeper paths', () => {
+    expect(() => assertPathShapeServable('projects')).not.toThrow()
+    expect(() => assertPathShapeServable('projects/a/b')).not.toThrow()
   })
 })

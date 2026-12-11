@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 
 import { publicPathFor, type PathableDoc } from '@/fields/slug/slugPaths'
 import { flattenBlockText } from '@/lib/content/flattenBlockText'
+import { hasCaseStudy } from '@/lib/content/hasVisibleContent'
 import { lexicalToBlocks } from '@/lib/content/lexicalToBlocks'
 
 /**
@@ -285,15 +286,18 @@ export function hashChunkContent(content: string): string {
  * when placed, `path`); a bare slug string is accepted and read as unplaced. For
  * `work-history`, the document or slug naming the role's Page under `/work`
  * (#137) — a row without one still cites `/`. For `github-repos`, the repo's
- * `owner/name` full name. Unused by the remaining three flat collections, which
- * cite the single index page that renders them.
+ * `owner/name` full name. For `projects`, the document carrying `slug` and
+ * `caseStudy`: one with a case study cites `/projects/<slug>` (#582), any
+ * other the index. Unused by `uses` and `tech-stack`, which cite the single
+ * index page that renders them.
  * @returns A URL for the chunk to cite, or `null` when none applies.
  */
 export function sourceUrlFor(
   collection: CorvusChunkCollection,
-  ref?: string | PathableDoc | null,
+  ref?: string | (PathableDoc & { caseStudy?: unknown }) | null,
 ): string | null {
-  const doc: PathableDoc = typeof ref === 'string' ? { slug: ref } : (ref ?? {})
+  const doc: PathableDoc & { caseStudy?: unknown } =
+    typeof ref === 'string' ? { slug: ref } : (ref ?? {})
   switch (collection) {
     case 'posts':
       // Through the one path seam (#153): a PLACED post is cited at its section
@@ -314,7 +318,16 @@ export function sourceUrlFor(
       // described above, not a re-embed.
       return publicPathFor('pages', doc)
     case 'projects':
-      return '/projects'
+      // #582: a project with a case study is cited at its own page, by the
+      // same rule that decides whether that page exists, so Corvus never
+      // links a `/projects/<slug>` that 404s. Every other project is still a
+      // row on the index.
+      return hasCaseStudy({
+        slug: typeof doc.slug === 'string' ? doc.slug : '',
+        caseStudy: (doc.caseStudy ?? null) as never,
+      })
+        ? publicPathFor('projects', doc)
+        : '/projects'
     case 'uses':
       return '/uses'
     case 'tech-stack':
@@ -1084,9 +1097,14 @@ export function chunkTechStackSummary(
  * Corvus currently paraphrases from the persona prompt ("where has Brandon
  * worked", "what's in his stack").
  *
+ * A project with a case study (#582) is the one exception to "one chunk": its
+ * record stays chunk 0, and the case study follows as article-style chunks,
+ * all citing `/projects/<slug>`.
+ *
  * @param collection - One of the four flat collections.
  * @param doc - The document.
- * @returns A single-element chunk array, or `[]` when the record is empty.
+ * @returns The record chunk (plus a project's case-study chunks), or `[]`
+ * when the record is empty.
  */
 export function chunkFlatRecord(
   collection: Exclude<CorvusCollectionSlug, 'posts'>,
@@ -1153,6 +1171,12 @@ export function chunkFlatRecord(
   const content = lines.filter(Boolean).join('\n')
   if (!content) return []
 
+  const sourceUrl = sourceUrlFor(collection, {
+    slug: typeof doc.slug === 'string' ? doc.slug : undefined,
+    caseStudy: doc.caseStudy,
+  })
+  const visibility = visibilityOf(doc)
+
   return [
     {
       collection,
@@ -1162,19 +1186,63 @@ export function chunkFlatRecord(
       content,
       contentHash: hashChunkContent(content),
       // The document, not nothing: `work-history` composes `/work/<slug>` from
-      // it (#137). The other three flat collections cite a fixed index page
-      // and ignore the argument entirely, so passing it is free.
-      sourceUrl: sourceUrlFor(collection, {
-        slug: typeof doc.slug === 'string' ? doc.slug : undefined,
-      }),
+      // it (#137), and a project with a case study cites `/projects/<slug>`
+      // (#582). `uses` and `tech-stack` cite a fixed index page and ignore
+      // the argument entirely, so passing it is free.
+      sourceUrl,
       // These four collections carry no access group — they render on public
-      // index pages, so they are public by construction. Reading through
+      // pages, so they are public by construction. Reading through
       // `visibilityOf` anyway means a future access group on any of them is
       // honoured the day it is added, instead of silently embedding as public.
-      visibility: visibilityOf(doc),
+      visibility,
       publishedAt: null,
     },
+    ...(collection === 'projects'
+      ? caseStudyChunks(doc, title, sourceUrl, visibility)
+      : []),
   ]
+}
+
+/**
+ * A project's case study as chunks after its record chunk (#582).
+ *
+ * @remarks Chunked like an article body (`packSegments`), because a case
+ * study is prose of any length, not a labelled row. Each chunk opens with
+ * the project's title so a retrieved passage still says which project it is
+ * about. Only a case study that would be served counts ({@link hasCaseStudy});
+ * one with no visible text adds nothing, so the record chunk at index 0 stays
+ * byte-identical for every project without one and their stored rows are not
+ * re-embedded.
+ */
+function caseStudyChunks(
+  doc: SourceDoc,
+  title: string | null,
+  sourceUrl: string | null,
+  visibility: CorvusChunk['visibility'],
+): CorvusChunk[] {
+  if (
+    !hasCaseStudy({
+      slug: typeof doc.slug === 'string' ? doc.slug : '',
+      caseStudy: (doc.caseStudy ?? null) as never,
+    })
+  ) {
+    return []
+  }
+  const prefix = title ? `${title} — case study` : 'Case study'
+  return packSegments(richTextSegments(doc.caseStudy)).map((body, index) => {
+    const content = `${prefix}\n\n${body}`
+    return {
+      collection: 'projects',
+      docId: Number(doc.id),
+      chunkIndex: index + 1,
+      title,
+      content,
+      contentHash: hashChunkContent(content),
+      sourceUrl,
+      visibility,
+      publishedAt: null,
+    }
+  })
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   findMainTableRow,
   findPublishedRow,
   findPublishedSlug,
+  readServedDoc,
 } from '@/fields/slug/findPublishedSlug'
 
 /**
@@ -124,7 +125,7 @@ describe('findPublishedSlug', () => {
     await expect(findPublishedSlug(req, 'posts', 7)).resolves.toBeNull()
   })
 
-  it('asks a frozen-but-unrouted Projects row for its slug alone (#581)', async () => {
+  it('asks a Projects row for its slug alone: Projects store no path (#582)', async () => {
     // Projects have no stored `path`; the freeze needs only the live slug.
     const { find, req } = makeReq([{ slug: 'eslint-plugin' }])
 
@@ -146,5 +147,59 @@ describe('findPublishedSlug', () => {
     await expect(
       findPublishedSlug(makeReq([{ path: 'work/a' }]).req, 'posts', 7),
     ).resolves.toBeNull()
+  })
+})
+
+describe('readServedDoc (#582 review)', () => {
+  const reqWith = (stored: unknown) => {
+    const findByID = vi.fn(async (args: Record<string, unknown>) => {
+      void args
+      return stored
+    })
+    return { findByID, req: { payload: { findByID } } as never }
+  }
+
+  it('returns an unprojected document as it is, with no read', async () => {
+    const { findByID, req } = reqWith(null)
+    const doc = { id: 1, _status: 'published', slug: 'a' }
+    expect(await readServedDoc(req, 'projects', doc)).toBe(doc)
+    const page = { id: 2, _status: 'published', path: 'work/a' }
+    expect(await readServedDoc(req, 'pages', page)).toBe(page)
+    expect(findByID).not.toHaveBeenCalled()
+  })
+
+  it('reads only the URL columns of a projected document, in the write’s transaction', async () => {
+    const { findByID, req } = reqWith({
+      id: 1,
+      _status: 'published',
+      path: null,
+      slug: 'b',
+    })
+    const served = await readServedDoc(req, 'posts', { id: 1, title: 'T' })
+    expect(served).toMatchObject({
+      _status: 'published',
+      slug: 'b',
+      title: 'T',
+    })
+    expect(findByID).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 1,
+        depth: 0,
+        req,
+        select: { _status: true, path: true, slug: true },
+      }),
+    )
+  })
+
+  it('takes the write’s own _status over the row’s, so a draft save is not a publish', async () => {
+    // A draft save writes only a version: the main row still says published.
+    const { req } = reqWith({ id: 1, _status: 'published', slug: 'a' })
+    const served: Record<string, unknown> = await readServedDoc(
+      req,
+      'projects',
+      { id: 1, title: 'T' } as Record<string, unknown>,
+      { _status: 'draft', slug: 'b' },
+    )
+    expect(served._status).toBe('draft')
   })
 })
