@@ -68,7 +68,9 @@ export const WithCaseStudy: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const caseStudy = await canvas.findByRole('link', { name: 'Recipe Search' })
-    const live = canvas.getByRole('link', { name: 'Recipe Journal' })
+    // Each card leaves the accessibility tree until its reveal reaches it, so
+    // wait for this one too rather than reading it straight after the first.
+    const live = await canvas.findByRole('link', { name: 'Recipe Journal' })
 
     await expect(caseStudy).toHaveAttribute('href', '/projects/recipe-search')
     await expect(canvas.getByText('Read the case study')).toBeVisible()
