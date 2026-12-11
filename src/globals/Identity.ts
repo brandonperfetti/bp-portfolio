@@ -2,6 +2,7 @@ import type { GlobalConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
 import { authenticated } from '@/access/authenticated'
+import { queueBposDeployOnGlobalChange } from '@/hooks/queueBposDeployHook'
 import { revalidateGlobal } from '@/hooks/revalidateGlobal'
 
 /**
@@ -67,6 +68,6 @@ export const Identity: GlobalConfig = {
     },
   ],
   hooks: {
-    afterChange: [revalidateGlobal('identity')],
+    afterChange: [revalidateGlobal('identity'), queueBposDeployOnGlobalChange],
   },
 }

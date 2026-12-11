@@ -41,6 +41,12 @@ import {
   refreshCorvusEmbeddings,
 } from '@/hooks/corvusEmbeddings'
 import { lockPostUpdate, markPostDelete } from '@/access/postWrites'
+import {
+  captureServedBeforeDelete,
+  captureServedForBpos,
+  queueBposDeployOnChange,
+  queueBposDeployOnDelete,
+} from '@/hooks/queueBposDeployHook'
 import { revalidateDelete, revalidatePost } from './hooks/revalidatePost'
 import { computePostPath, validatePostPlacement } from './hooks/postPlacement'
 import { ROOT_PAGE_SLUG } from '@/fields/slug/slugPaths'
@@ -432,15 +438,25 @@ export const Posts: CollectionConfig = {
     // row, which is the only place the currently-served slug survives an
     // autosaved draft (see createPathRedirect).
     // `lockPostUpdate` runs first: it holds the row for the rest of the write.
-    beforeChange: [lockPostUpdate, capturePublishedSlug, computePostPath],
+    beforeChange: [
+      lockPostUpdate,
+      capturePublishedSlug,
+      computePostPath,
+      captureServedForBpos,
+    ],
     afterChange: [
       revalidatePost,
       createPathRedirect,
       refreshCorvusEmbeddings('posts'),
+      queueBposDeployOnChange,
     ],
     afterRead: [populateAuthors],
-    beforeDelete: [markPostDelete],
-    afterDelete: [revalidateDelete, deleteCorvusEmbeddings('posts')],
+    beforeDelete: [markPostDelete, captureServedBeforeDelete],
+    afterDelete: [
+      revalidateDelete,
+      deleteCorvusEmbeddings('posts'),
+      queueBposDeployOnDelete,
+    ],
   },
   versions: {
     drafts: {

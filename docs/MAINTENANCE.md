@@ -612,6 +612,54 @@ deployment from before the rotation: it was built with the old value.
 and the jobs wait. Disable the workflow and let its last run end first, or each
 run is red with a 404.
 
+## bpOS deploy (#569)
+
+A published change to a project, post, certification, the Identity global or
+Site Settings queues one `deployBpos` job, unless one is already waiting. A job
+is written in the save's own transaction, so no run sees it before that save
+commits and a rolled-back save leaves none. It runs no earlier than a minute
+after the last change that queued or found it, so a quick run of edits shares
+a build. The scheduled-publishes run calls bpOS's Vercel deploy hook with it
+once no schedule is due, and reports the call under `deploys` in its answer.
+What counts as a change is in `docs/FEATURES.md` § bpOS snapshot.
+
+**Turning it on**, the owner's, once bpOS has a production project and the
+scheduled publishes run:
+
+1. Create the deploy hook in bpOS's Vercel project (Settings → Git → Deploy
+   Hooks, on its production branch).
+2. Set it as `BPOS_DEPLOY_HOOK_URL` in this project's Vercel settings, for
+   **Production only**, and redeploy. Optional: while it is unset, saves
+   queue nothing and the run sends nothing.
+
+**What is stored:**
+
+```sql
+select id, created_at, total_tried, has_error, processing, error->>'message' as error
+  from payload_jobs where task_slug = 'deployBpos' and completed_at is null;
+```
+
+A finished call deletes its job. A failed one is tried again on each of the next
+three runs, and then kept with `has_error` true and the reason in `error`: the
+status the hook answered, or that it did not answer. The reason never holds the
+URL, and Sentry's spans and breadcrumbs carry the hook's path redacted. The
+next published change queues a new job. A job still claimed
+(`processing`) thirty minutes after its run began is a run that died: the next
+run releases it and calls bpOS again. A red scheduled-publishes run is never a
+failed deploy: the workflow reads only the schedules' counts.
+
+**Stopping it:** remove the variable in Vercel and redeploy. Saves stop
+queueing, and a job still waiting ends without a call.
+
+**Rotating:** create a new hook in bpOS, set it here, redeploy, then delete the
+old hook in bpOS.
+
+**Rolling back** the code: the migration
+`20261210_033525_issue_569_bpos_deploy_task` adds the `deployBpos` value to
+both job enums. Its down deletes the `deployBpos` jobs and log rows, then
+recreates both enums without the value; proven on scratch Postgres, with such
+rows present.
+
 ## Watchpoints
 
 - **List-surface cache staleness (open, measured 2026-08-10)**: on Vercel,

@@ -2,6 +2,7 @@ import type { GlobalConfig } from 'payload'
 
 import { anyone } from '@/access/anyone'
 import { authenticated } from '@/access/authenticated'
+import { queueBposDeployOnGlobalChange } from '@/hooks/queueBposDeployHook'
 import { revalidateGlobal } from '@/hooks/revalidateGlobal'
 import { SHARE_TARGET_IDS, SHARE_TARGET_OPTIONS } from '@/lib/share/vocabulary'
 
@@ -113,6 +114,11 @@ export const SiteSettings: GlobalConfig = {
     },
   ],
   hooks: {
-    afterChange: [revalidateGlobal('site-settings')],
+    // bpOS's identity summary is the default SEO description (#595), so a
+    // save here can change what bpOS serves (#569).
+    afterChange: [
+      revalidateGlobal('site-settings'),
+      queueBposDeployOnGlobalChange,
+    ],
   },
 }
