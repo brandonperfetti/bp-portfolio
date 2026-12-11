@@ -1,3 +1,5 @@
+import { connection } from 'next/server'
+
 import { getAllArticles } from '@/lib/articles'
 import { getCmsProjectCaseStudies } from '@/lib/cms/projectsRepo'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
@@ -23,7 +25,9 @@ export async function GET() {
   const [settings, allArticles, caseStudies] = await Promise.all([
     getCmsSiteSettings(),
     getAllArticles(),
-    getCmsProjectCaseStudies().catch(() => {
+    getCmsProjectCaseStudies().catch(async () => {
+      // Do not prerender an incomplete index if the optional read fails.
+      await connection()
       console.error('[llms-full.txt] Could not read project case studies.')
       return null
     }),

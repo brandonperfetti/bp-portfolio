@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  connection: vi.fn(),
   getAllArticles: vi.fn(),
   getCmsSiteSettings: vi.fn(),
   getCmsProjectCaseStudies: vi.fn(),
   getSiteUrl: vi.fn(),
+}))
+
+vi.mock('next/server', () => ({
+  connection: mocks.connection,
 }))
 
 vi.mock('@/lib/articles', () => ({
@@ -54,6 +59,7 @@ describe('GET /llms.txt', () => {
     const body = await response.text()
 
     expect(response.status).toBe(200)
+    expect(mocks.connection).not.toHaveBeenCalled()
     expect(response.headers.get('content-type')).toContain('text/plain')
     expect(body).toContain('# Example Site')
     expect(body).toContain('Sitemap: https://example.com/sitemap.xml')
@@ -118,6 +124,7 @@ describe('GET /llms.txt', () => {
 
       expect(response.status).toBe(200)
       expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(mocks.connection).toHaveBeenCalledOnce()
       expect(body).toContain('https://example.com/articles/public-article')
       expect(body).not.toContain('## Project Case Studies')
       expect(logged).toHaveBeenCalledTimes(1)
