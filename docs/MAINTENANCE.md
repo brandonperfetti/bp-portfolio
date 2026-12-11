@@ -640,14 +640,13 @@ select id, created_at, total_tried, has_error, processing, error->>'message' as 
   from payload_jobs where task_slug = 'deployBpos' and completed_at is null;
 ```
 
-A finished call deletes its job. A failed one is tried again on each of the next
-three runs, and then kept with `has_error` true and the reason in `error`: the
-status the hook answered, or that it did not answer. The reason never holds the
-URL, and Sentry's spans and breadcrumbs carry the hook's path redacted. The
-next published change queues a new job. A job still claimed
-(`processing`) thirty minutes after its run began is a run that died: the next
-run releases it and calls bpOS again. A red scheduled-publishes run is never a
-failed deploy: the workflow reads only the schedules' counts.
+A finished call deletes its job. A failed one gets up to three retry attempts.
+If they all fail, the job is kept with `has_error` true and the reason in
+`error`. The reason is the HTTP status or that the hook did not answer. Sentry
+redacts the hook's path from spans and breadcrumbs. The next published change
+queues a new job. The runner also recovers claims older than thirty minutes.
+Retries and claim recovery run once no schedule remains due. The workflow
+reports schedule results independently of deploy failures.
 
 **Stopping it:** remove the variable in Vercel and redeploy. Saves stop
 queueing, and a job still waiting ends without a call.

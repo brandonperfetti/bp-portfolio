@@ -67,6 +67,36 @@ describe('GET /llms-full.txt', () => {
     expect(body).toContain('Tech: TypeScript')
   })
 
+  it('serves the article index without caching it when case studies cannot be read', async () => {
+    mocks.getAllArticles.mockResolvedValue([
+      {
+        slug: 'public-article',
+        title: 'Public Article',
+        description: 'Should remain.',
+        date: '2025-01-10',
+        noindex: false,
+      },
+    ])
+    mocks.getCmsProjectCaseStudies.mockRejectedValueOnce(
+      new Error('query failed'),
+    )
+    const logged = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    try {
+      const response = await GET()
+      const body = await response.text()
+
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(body).toContain('https://example.com/articles/public-article')
+      expect(body).not.toContain('## Project Case Studies')
+      expect(logged).toHaveBeenCalledTimes(1)
+    } finally {
+      logged.mockRestore()
+    }
+  })
+
   it('excludes noindex and future-dated articles from full corpus', async () => {
     mocks.getAllArticles.mockResolvedValue([
       {
