@@ -12,12 +12,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const built = vi.hoisted(() => ({
   args: undefined as undefined | Record<string, unknown>,
+  factualityOptions: undefined as undefined | Record<string, unknown>,
 }))
 
 vi.mock('autoevals', async (importOriginal) => {
   const real = await importOriginal<typeof import('autoevals')>()
   return {
     ...real,
+    Factuality: {
+      partial: (options: Record<string, unknown>) => {
+        built.factualityOptions = options
+        return async function Factuality() {
+          return { name: 'Factuality', score: 1 }
+        }
+      },
+    },
     LLMClassifierFromTemplate: (args: Record<string, unknown>) => {
       built.args = args
       return async () => ({ name: String(args.name), score: 1 })
@@ -28,6 +37,15 @@ vi.mock('autoevals', async (importOriginal) => {
 beforeEach(() => {
   vi.resetModules()
   built.args = undefined
+  built.factualityOptions = undefined
+})
+
+it('uses the supported Responses grader in both graded scorers', async () => {
+  await import('./graded-scorers')
+
+  const grader = { model: 'gpt-6.1-terra', useResponsesApi: true }
+  expect(built.factualityOptions).toEqual(grader)
+  expect(built.args).toMatchObject(grader)
 })
 
 describe('neverDeniesThePublishedPolicy (#410)', () => {

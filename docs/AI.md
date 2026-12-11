@@ -1837,6 +1837,12 @@ module on every eval file's import graph rather than as a script prefix — a
 prefix would cover `eval:ci` and `eval:facts` and silently miss watch mode, the
 matrix, and ad-hoc runs. An explicitly set value still wins.
 
+The shared graded scorers use `gpt-6.1-terra` through the Responses API
+after OpenAI retired autoevals' default `gpt-5-mini` on December 11, 2026.
+The grader model is configured separately from the Corvus model being
+evaluated. Record the grader model with keyed eval results.
+[OpenAI model deprecations](https://developers.openai.com/api/docs/deprecations)
+
 ### The opt-in model matrix
 
 `evals/matrix.eval.ts` runs every block against both `gpt-5-mini` and
