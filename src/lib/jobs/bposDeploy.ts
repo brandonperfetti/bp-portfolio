@@ -1,5 +1,5 @@
 import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
-import type { Payload, TaskConfig } from 'payload'
+import type { Payload, PayloadRequest, TaskConfig } from 'payload'
 
 /**
  * The Payload task that asks bpOS to rebuild its static snapshot (#569).
@@ -35,11 +35,11 @@ export const BPOS_INTERRUPTED_MS = 30 * 60 * 1000
  * How long after the last change that queued or found a job it may run: one
  * minute.
  *
- * @remarks The job is written on its own transaction, before the save that
- * asked for it commits (see {@link queueBposDeploy}). Were it runnable at
- * once, a run in that moment could start a build that reads the content as it
- * was. A minute is far longer than any save takes to commit, and far shorter
- * than the clock's quarter hour, so it costs no latency.
+ * @remarks Not what keeps a build behind its save: the job is written in the
+ * save's transaction (see {@link queueBposDeploy}), so no run sees it before
+ * the save commits. The minute keeps a quick run of edits on one build when
+ * the clock happens to fire between them. It is far shorter than the clock's
+ * quarter hour, so it costs no latency.
  */
 export const BPOS_DEPLOY_SETTLE_MS = 60_000
 
@@ -142,6 +142,7 @@ export const bposDeployTask: TaskConfig<{
  * Queue one bpOS deploy, unless one is already waiting (#569).
  *
  * @param payload - The Payload instance.
+ * @param req - The save's request, whose transaction the job joins.
  * @returns `true` when this call queued the job; `false` when the hook is
  *   unset or a job was already waiting.
  *
@@ -152,26 +153,40 @@ export const bposDeployTask: TaskConfig<{
  * a call of its own. A job between retries does count, since its next try
  * deploys the change too.
  *
- * **On its own transaction, not the save's.** The lock and the check need one
- * transaction, and the save's is not reachable from a hook without Payload's
- * internals. The cost is that a save that is rolled back after this may leave
- * a job behind, which makes one needless build. A job written before the save
- * commits could run before it and start a build of the old content, so no job
- * may run until {@link BPOS_DEPLOY_SETTLE_MS} after the last change that
- * queued or found it.
+ * **In the save's transaction.** The job, or the later start of a waiting
+ * one, is written in the transaction of the save that asked for it, so no run
+ * can see it until that save commits, however long the save takes, and a save
+ * that is rolled back takes it with it. A run that finds a waiting job held by
+ * an open save waits for that save's row lock. The write sits in a savepoint,
+ * so a failure here is caught by the hook and leaves the save's transaction
+ * usable. The lock is the transaction's, so concurrent saves queue one after
+ * another here until each commits: the owner's saves are few. A save with no
+ * transaction has already committed by the time its hook runs, and the job
+ * gets a transaction of its own.
  *
  * The row is written as the schedule runner writes its own
  * (`scheduledPublishes.ts`): Payload's `jobs.queue` cannot take part in this
  * transaction.
  */
-export const queueBposDeploy = async (payload: Payload): Promise<boolean> => {
+export const queueBposDeploy = async (
+  payload: Payload,
+  req?: Pick<PayloadRequest, 'transactionID'>,
+): Promise<boolean> => {
   if (!bposDeployHookUrl()) return false
-  const db = (payload.db as unknown as PostgresAdapter).drizzle
+  const adapter = payload.db as unknown as PostgresAdapter
+  const id = req?.transactionID ? await req.transactionID : undefined
+  // The save's open session, as `reportFailedCommits` reads it; nested, its
+  // `transaction` is a savepoint.
+  const session = id == null ? undefined : adapter.sessions[id]?.db
+  const db = (session ?? adapter.drizzle) as Pick<
+    PostgresAdapter['drizzle'],
+    'transaction'
+  >
   const settled = sql`now() + make_interval(secs => ${BPOS_DEPLOY_SETTLE_MS / 1000})`
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT ${QUEUE_LOCK}`)
-    // A waiting job covers this change too, once this save has committed: it
-    // may not run before then, as a new one may not.
+    // A waiting job covers this change too: the later start, like a new job,
+    // is seen only once this save commits.
     const { rows: waiting } = await tx.execute(sql`
       UPDATE payload_jobs
          SET wait_until = greatest(coalesce(wait_until, now()), ${settled}),

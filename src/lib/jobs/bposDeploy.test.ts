@@ -119,4 +119,46 @@ describe('queueBposDeploy', () => {
     expect(await queueBposDeploy(payload as never)).toBe(false)
     expect(transaction).not.toHaveBeenCalled()
   })
+
+  describe('picks the transaction the job is written in', () => {
+    const setUp = () => {
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', 'https://example.test/hook')
+      const tx = {
+        execute: vi.fn(async () => ({ rows: [{ id: 1 }] })),
+      }
+      const run = async (fn: (t: typeof tx) => unknown) => fn(tx)
+      const own = vi.fn(run)
+      const save = vi.fn(run)
+      const payload = {
+        db: {
+          drizzle: { transaction: own },
+          sessions: { s1: { db: { transaction: save } } },
+        },
+      }
+      return { own, payload, save }
+    }
+
+    it("joins the save's open transaction, as a savepoint", async () => {
+      const { own, payload, save } = setUp()
+
+      await queueBposDeploy(payload as never, {
+        transactionID: Promise.resolve('s1'),
+      })
+
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(own).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['no transaction', undefined],
+      ['a transaction that has ended', 'gone'],
+    ])('uses one of its own for a save with %s', async (_, id) => {
+      const { own, payload, save } = setUp()
+
+      await queueBposDeploy(payload as never, { transactionID: id })
+
+      expect(own).toHaveBeenCalledTimes(1)
+      expect(save).not.toHaveBeenCalled()
+    })
+  })
 })

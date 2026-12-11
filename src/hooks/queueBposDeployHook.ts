@@ -5,7 +5,6 @@ import type {
   CollectionBeforeDeleteHook,
   CollectionSlug,
   GlobalAfterChangeHook,
-  Payload,
   PayloadRequest,
 } from 'payload'
 
@@ -46,11 +45,14 @@ const readServed = async (
  * @remarks The error is logged by name only: nothing that could carry the
  * hook's URL is written out.
  */
-const queueSafely = async (payload: Payload, what: string): Promise<void> => {
+const queueSafely = async (
+  req: PayloadRequest,
+  what: string,
+): Promise<void> => {
   try {
-    await queueBposDeploy(payload)
+    await queueBposDeploy(req.payload, req)
   } catch (error) {
-    payload.logger.error(
+    req.payload.logger.error(
       `[bpos] could not queue the deploy after ${what} (${error instanceof Error ? error.name : 'unknown error'}); the next published change will queue it`,
     )
   }
@@ -133,7 +135,7 @@ export const queueBposDeployOnChange: CollectionAfterChangeHook = async ({
   const published =
     before?._status === 'published' || after._status === 'published'
   if (wroteServedRow && published) {
-    await queueSafely(req.payload, `${collection.slug} ${String(id)}`)
+    await queueSafely(req, `${collection.slug} ${String(id)}`)
   }
   return doc
 }
@@ -184,7 +186,7 @@ export const queueBposDeployOnDelete: CollectionAfterDeleteHook = async ({
   const before = servedBefore.get(req)?.get(key) ?? (doc as ServedRow)
   servedBefore.get(req)?.delete(key)
   if (before._status === 'published') {
-    await queueSafely(req.payload, `deleting ${collection.slug} ${String(id)}`)
+    await queueSafely(req, `deleting ${collection.slug} ${String(id)}`)
   }
   return doc
 }
@@ -204,6 +206,6 @@ export const queueBposDeployOnGlobalChange: GlobalAfterChangeHook = async ({
 }) => {
   if (!bposDeployHookUrl()) return doc
   if ((doc as ServedRow)._status === 'draft') return doc
-  await queueSafely(req.payload, `saving ${global.slug}`)
+  await queueSafely(req, `saving ${global.slug}`)
   return doc
 }
