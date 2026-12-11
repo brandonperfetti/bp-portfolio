@@ -54,7 +54,8 @@ visitor is on, so "this page" and "this article" have a referent.
 **Sent.** Each chat turn sends the provider the server-built system prompt
 (with any retrieval snippets, and the host page's title and path when the chat
 is a page-builder block), the visitor's conversation — the most recent
-`maxMessages`, earlier replies included — and the reasoning-effort cap. The
+`maxMessages`, earlier replies included — and the reasoning-effort cap. When a
+turn uses Build, the validated showcase result also goes to the chat model. The
 retrieval query also goes to OpenAI embeddings (`src/lib/ai/embeddings.ts`),
 whatever the chat provider. The site keeps no copy: the chat route writes
 nothing to the database and `CorvusChat` uses no browser storage.

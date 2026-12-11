@@ -16,12 +16,15 @@ it('returns the bounded shipment fixture with its original provenance', async ()
   )
   expect(
     await tools.build_recent_shipments.execute?.({ rangeDays: 30 }, context),
-  ).toEqual(shipped)
+  ).toEqual({
+    ...shipped,
+    sourceUrl: 'https://build.brandonperfetti.com/dashboard?range=30',
+  })
 })
 
-it('sends only chartable weekly shipping data for an activity lookup', async () => {
+it('returns only the chartable series and cites the staging window', async () => {
   const tools = createBuildTools(
-    createBuildReader('production', 'fixture-token', async () =>
+    createBuildReader('staging', 'fixture-token', async () =>
       Response.json(activity),
     ),
   )
@@ -32,6 +35,8 @@ it('sends only chartable weekly shipping data for an activity lookup', async () 
   expect(output).toMatchObject({
     status: 'ok',
     presentation: 'line',
+    sourceUrl:
+      'https://staging.build.brandonperfetti.com/dashboard/activity?range=365',
     chart: { window: activity.window, rows: expect.any(Array) },
   })
   expect(output).not.toHaveProperty('series.contributions')
@@ -67,7 +72,10 @@ it('shares the outbound read cap across tools even when calls race', async () =>
     tools.build_recent_shipments.execute?.({ rangeDays: 30 }, context),
     tools.build_shipping_activity.execute?.({ rangeDays: 365 }, context),
   ])
-  expect(first).toEqual(shipped)
+  expect(first).toEqual({
+    ...shipped,
+    sourceUrl: 'https://build.brandonperfetti.com/dashboard?range=30',
+  })
   expect(second).toEqual({ status: 'unavailable', reason: 'lookup-limit' })
   expect(fetcher).toHaveBeenCalledTimes(1)
 })

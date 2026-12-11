@@ -18,6 +18,7 @@ type ActivityPart = {
         status: 'ok'
         presentation: 'table'
         chart: ReturnType<typeof projectWeeklyShipping>
+        sourceUrl: string
       }
     }
 )
@@ -182,12 +183,23 @@ describe('CorvusChat', () => {
     expect(screen.getByText('Checking Build…')).toBeInTheDocument()
     expect(screen.queryByRole('table')).toBeNull()
 
+    chatState.status = 'error'
+    rerender(<CorvusChat />)
+    expect(screen.queryByText('Checking Build…')).toBeNull()
+
+    chatState.status = 'streaming'
     chatState.messages[0].parts = [
       {
         type: 'tool-build_shipping_activity',
         toolCallId: 'build-activity',
         state: 'output-available',
-        output: { status: 'ok', presentation: 'table', chart },
+        output: {
+          status: 'ok',
+          presentation: 'table',
+          chart,
+          sourceUrl:
+            'https://build.brandonperfetti.com/dashboard/activity?range=365',
+        },
       },
     ]
     rerender(<CorvusChat />)

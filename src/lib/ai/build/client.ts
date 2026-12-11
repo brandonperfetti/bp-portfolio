@@ -115,6 +115,8 @@ export function createBuildReader(
   }
 
   return {
+    sourceUrl: (view: 'shipped' | 'activity', range: number) =>
+      `${buildOrigins[target]}${view === 'activity' ? '/dashboard/activity' : '/dashboard'}?range=${range}`,
     shipped: (range: number, signal?: AbortSignal) =>
       read('shipped', range, shippedRange, shippedResponse, signal),
     activity: (range: number, signal?: AbortSignal) =>
