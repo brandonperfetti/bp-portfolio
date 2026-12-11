@@ -101,6 +101,18 @@ describe.skipIf(!connectionString)(
         )
       ).rows
 
+    const recordInterruptedSuccess = async () => {
+      const [job] = await jobs()
+      // Payload wrote the standalone task's success log before recovery.
+      await client.query(
+        `INSERT INTO payload_jobs_log
+             (_order, _parent_id, id, executed_at, completed_at, task_slug,
+              task_i_d, output, state)
+         VALUES (1, $1, $2, now(), now(), $3, '1', '{"sent":true}', 'succeeded')`,
+        [job.id, randomUUID(), BPOS_DEPLOY_TASK],
+      )
+    }
+
     /** Run as the clock would once the settle minute has passed. */
     const runDue = async () => {
       await client.query(
@@ -588,16 +600,7 @@ describe.skipIf(!connectionString)(
 
     it('deploys a change that joins a recovered job with a saved success log', async () => {
       await project('published')
-      const [job] = await jobs()
-      // Payload wrote the success log for its standalone task (id '1')
-      // before the runner stopped. The stale claim has since been released.
-      await client.query(
-        `INSERT INTO payload_jobs_log
-             (_order, _parent_id, id, executed_at, completed_at, task_slug,
-              task_i_d, output, state)
-         VALUES (1, $1, $2, now(), now(), $3, '1', '{"sent":true}', 'succeeded')`,
-        [job.id, randomUUID(), BPOS_DEPLOY_TASK],
-      )
+      await recordInterruptedSuccess()
 
       await project('published')
       expect(await jobs()).toHaveLength(1)
@@ -607,8 +610,41 @@ describe.skipIf(!connectionString)(
       expect(await jobs()).toEqual([])
     })
 
+    it.each([false, true])(
+      'stops retrying after recovery when the deploy keeps failing (expired claim: %s)',
+      async (processing) => {
+        await project('published')
+        await recordInterruptedSuccess()
+        await client.query(
+          `UPDATE payload_jobs
+              SET processing = $2, updated_at = now() - interval '31 minutes'
+            WHERE task_slug = $1`,
+          [BPOS_DEPLOY_TASK, processing],
+        )
+        fetchMock.mockImplementation(
+          async () => new Response('', { status: 500 }),
+        )
+
+        for (let run = 0; run < BPOS_DEPLOY_RETRIES + 3; run += 1) {
+          await runDue()
+        }
+
+        expect(fetchMock).toHaveBeenCalledTimes(BPOS_DEPLOY_RETRIES + 1)
+        expect(await jobs()).toMatchObject([{ has_error: true }])
+        const { rows } = await client.query(
+          `SELECT task_i_d, output FROM payload_jobs_log WHERE state = 'succeeded'`,
+        )
+        expect(rows).toEqual([
+          { task_i_d: 'interrupted:1', output: { sent: true } },
+        ])
+        await project('published')
+        expect(await jobs()).toHaveLength(2)
+      },
+    )
+
     it('leaves a claim younger than the interrupted mark alone', async () => {
       await project('published')
+      await recordInterruptedSuccess()
       await client.query(
         `UPDATE payload_jobs SET processing = true,
                 updated_at = now() - make_interval(secs => $2::double precision / 1000)
@@ -619,6 +655,10 @@ describe.skipIf(!connectionString)(
       expect(await runDue()).toEqual({ failed: 0, succeeded: 0 })
       expect(fetchMock).not.toHaveBeenCalled()
       expect(await jobs()).toMatchObject([{ processing: true }])
+      const { rows } = await client.query(
+        `SELECT task_i_d FROM payload_jobs_log WHERE state = 'succeeded'`,
+      )
+      expect(rows).toEqual([{ task_i_d: '1' }])
     })
 
     it('waits for a job between retries instead of queueing another', async () => {

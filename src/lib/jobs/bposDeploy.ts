@@ -126,9 +126,7 @@ export const bposDeployTask: TaskConfig<{
 }> = {
   slug: BPOS_DEPLOY_TASK,
   label: 'Deploy bpOS',
-  // A stale claim can be released after its success log was written. A
-  // later save can join that waiting job, so recovery must call bpOS again.
-  retries: { attempts: BPOS_DEPLOY_RETRIES, shouldRestore: false },
+  retries: BPOS_DEPLOY_RETRIES,
   outputSchema: [{ name: 'sent', type: 'checkbox', required: true }],
   handler: async () => {
     const url = bposDeployHookUrl()
@@ -234,12 +232,45 @@ export const runBposDeploy = async (
 ): Promise<DeploySummary> => {
   const db = (payload.db as unknown as PostgresAdapter).drizzle
   const claimedBefore = new Date(now.getTime() - BPOS_INTERRUPTED_MS)
-  await db.execute(sql`
-    UPDATE payload_jobs SET processing = false, updated_at = now()
-     WHERE task_slug = ${BPOS_DEPLOY_TASK}
-       AND processing IS TRUE
-       AND completed_at IS NULL
-       AND updated_at < ${claimedBefore.toISOString()}::timestamptz`)
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT ${QUEUE_LOCK}`)
+    // Payload treats a saved success for standalone task '1' as complete,
+    // even if a later attempt fails. Keep that log entry under a historical
+    // task id so the next run calls bpOS and Payload still counts failures.
+    // Hold the job row until the log move and claim release both commit.
+    await tx.execute(sql`
+      WITH recovering AS (
+        SELECT job.id
+          FROM payload_jobs AS job
+         WHERE job.task_slug = ${BPOS_DEPLOY_TASK}
+           AND job.completed_at IS NULL
+           AND job.has_error IS NOT TRUE
+           AND (
+             (job.processing IS TRUE
+                AND job.updated_at < ${claimedBefore.toISOString()}::timestamptz)
+             OR (job.processing IS NOT TRUE AND EXISTS (
+               SELECT 1 FROM payload_jobs_log AS log
+                WHERE log._parent_id = job.id
+                  AND log.task_slug = ${BPOS_DEPLOY_TASK}
+                  AND log.task_i_d = '1'
+                  AND log.state = 'succeeded'
+             ))
+           )
+         ORDER BY job.id
+         FOR NO KEY UPDATE
+      ), archived AS (
+        UPDATE payload_jobs_log AS log
+           SET task_i_d = 'interrupted:1'
+          FROM recovering
+         WHERE log._parent_id = recovering.id
+           AND log.task_slug = ${BPOS_DEPLOY_TASK}
+           AND log.task_i_d = '1'
+           AND log.state = 'succeeded'
+      )
+      UPDATE payload_jobs AS job SET processing = false, updated_at = now()
+        FROM recovering
+       WHERE job.id = recovering.id AND job.processing IS TRUE`)
+  })
   const { jobStatus } = await payload.jobs.run({
     allQueues: true,
     limit: 1,
