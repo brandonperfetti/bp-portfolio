@@ -29,10 +29,10 @@
   `ArticleBody`, with the description as a lead, then the live link,
   repository and tech badges. Every other slug 404s. A slug the project used
   to have redirects to the current one through the `redirects` collection.
-- "Has a case study" is one rule (`hasCaseStudy`,
-  `src/lib/content/hasVisibleContent.ts`): a slug and a case study with
-  visible text. The page, the `/projects` cards, the sitemap, `llms.txt`,
-  Corvus's citations and the bpOS snapshot all ask it.
+- The case-study page, project cards, sitemap, LLM indexes and Corvus
+  citations require a slug and visible case-study text (`hasCaseStudy`).
+  A published project can include `caseStudy` in the bpOS snapshot whenever
+  it has visible text, even if its slug is empty.
 - On `/projects`, a card links to its case study ("Read the case study") only
   when there is one; otherwise it still links out to the live site.
 - Metadata: canonical, Open Graph article and Twitter card, plus CreativeWork

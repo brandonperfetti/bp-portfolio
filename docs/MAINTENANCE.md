@@ -617,9 +617,10 @@ run is red with a 404.
 A published change to a project, post, certification, the Identity global or
 Site Settings queues one `deployBpos` job, unless one is already waiting. A job
 is written in the save's own transaction, so no run sees it before that save
-commits and a rolled-back save leaves none. It runs no earlier than a minute
-after the last change that queued or found it, so a quick run of edits shares
-a build. The scheduled-publishes run calls bpOS's Vercel deploy hook with it
+commits and a rolled-back save leaves none. Each save extends the job's
+deadline to at least one minute after its transaction starts. A slow save can
+use up that minute before commit. Nearby edits can share a build. The
+scheduled-publishes run calls bpOS's Vercel deploy hook with it
 once no schedule is due, and reports the call under `deploys` in its answer.
 What counts as a change is in `docs/FEATURES.md` § bpOS snapshot.
 

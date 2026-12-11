@@ -171,6 +171,27 @@ describe('ProjectCaseStudyPage', () => {
     })
   })
 
+  it.each(['/demo', 'https://'])(
+    'keeps a CMS link out of sameAs when it is not an absolute HTTP URL (%s)',
+    async (href) => {
+      getCmsProjectBySlug.mockResolvedValue(
+        project({ link: { href, label: 'Demo' } }),
+      )
+
+      const { container } = await renderPage('corvus')
+
+      const work = JSON.parse(
+        container.querySelector('script[type="application/ld+json"]')
+          ?.textContent ?? '{}',
+      )
+      expect(work.sameAs).toEqual(['https://github.com/brandonperfetti/corvus'])
+      expect(screen.getByRole('link', { name: 'Demo' })).toHaveAttribute(
+        'href',
+        href,
+      )
+    },
+  )
+
   it('404s for a draft, a project with no case study, or an unknown slug', async () => {
     // The repo returns null for all three: it reads anonymously and drops a
     // project whose case study holds no visible text.

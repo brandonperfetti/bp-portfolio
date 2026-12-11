@@ -128,7 +128,9 @@ export const bposDeployTask: TaskConfig<{
 }> = {
   slug: BPOS_DEPLOY_TASK,
   label: 'Deploy bpOS',
-  retries: BPOS_DEPLOY_RETRIES,
+  // A stale claim can be released after its success log was written. A
+  // later save can join that waiting job, so recovery must call bpOS again.
+  retries: { attempts: BPOS_DEPLOY_RETRIES, shouldRestore: false },
   outputSchema: [{ name: 'sent', type: 'checkbox', required: true }],
   handler: async () => {
     const url = bposDeployHookUrl()

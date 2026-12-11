@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -315,6 +316,72 @@ describe.skipIf(!connectionString)(
         data: { lastPublishedSlug: 'forged', _status: 'published' } as never,
       })
       expect((await stored()).lastPublishedSlug).toBe(FIFTH)
+    }, 120_000)
+    it('keeps the latest published slug when an unpublish overlaps a rename', async () => {
+      const {
+        commitTransaction,
+        createLocalReq,
+        initTransaction,
+        killTransaction,
+      } = await import('payload')
+      const { transactionDb } = await import('../src/access/transactionDb')
+      const adapter = payload.db as unknown as PostgresAdapter
+      const req = await createLocalReq({}, payload)
+      await initTransaction(req)
+      const renamed = `${MARKER}-concurrent`
+      const republished = `${MARKER}-republished`
+      let pending: Promise<unknown> | undefined
+      let open = true
+      try {
+        await payload.update({
+          collection: 'projects',
+          id: id as number,
+          req,
+          overrideAccess: true,
+          data: { slug: renamed, slugLock: false, _status: 'published' },
+        })
+        const tx = await transactionDb(req)
+        const holder = await tx.execute(sql`SELECT pg_backend_pid() AS pid`)
+        const pid = Number(holder.rows[0].pid)
+
+        pending = payload.update({
+          collection: 'projects',
+          id: id as number,
+          overrideAccess: true,
+          data: { _status: 'draft' },
+        })
+        // Wait for the actual row contention before letting the rename commit.
+        await vi.waitFor(
+          async () => {
+            const waiting = await adapter.drizzle.execute(
+              sql`SELECT pid FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))`,
+            )
+            expect(waiting.rows).not.toHaveLength(0)
+          },
+          { timeout: 10_000, interval: 50 },
+        )
+        await commitTransaction(req)
+        open = false
+        await pending
+
+        expect(await stored()).toMatchObject({
+          _status: 'draft',
+          lastPublishedSlug: renamed,
+        })
+        await payload.update({
+          collection: 'projects',
+          id: id as number,
+          overrideAccess: true,
+          data: { slug: republished, slugLock: false, _status: 'published' },
+        })
+        expect(await resolve(`/projects/${renamed}`)).toEqual({
+          destination: `/projects/${republished}`,
+          permanent: true,
+        })
+      } finally {
+        if (open) await killTransaction(req)
+        await pending?.catch(() => undefined)
+      }
     }, 120_000)
   },
 )

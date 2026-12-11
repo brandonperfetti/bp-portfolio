@@ -163,7 +163,8 @@ export function ProjectCaseStudyView({
   const canonical = canonicalUrlOf(project, settings)
   const image = socialImageOf(project, settings)
   const sameAs = [project.link?.href, project.repository].filter(
-    (url): url is string => Boolean(url),
+    (url): url is string =>
+      typeof url === 'string' && /^https?:\/\//i.test(url) && URL.canParse(url),
   )
   const workSchema = {
     '@context': 'https://schema.org',
