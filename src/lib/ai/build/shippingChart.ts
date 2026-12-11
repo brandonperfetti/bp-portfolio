@@ -16,8 +16,13 @@ export function projectWeeklyShipping(activity: Activity) {
         ? releases.weeks
         : []
   const sources = [pullRequests, releases] as const
+  const definitions = {
+    mergedPullRequests: activity.metrics.pullRequests.merged,
+    publishedReleases: activity.metrics.releases,
+  }
   return {
     window: activity.window,
+    definitions,
     series: sources.map((source, index) => {
       const metric = metrics[index]
       return source.status === 'ok'

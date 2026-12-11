@@ -379,12 +379,18 @@ export const BuildActivityFormats: Story = {
       await expect(
         within(first).getByText(/2025-12-11 to 2026-12-10/),
       ).toBeVisible()
-      await expect(
-        within(first).getByRole('link', { name: 'View source on Build' }),
-      ).toHaveAttribute(
-        'href',
-        'https://build.brandonperfetti.com/dashboard/activity',
+      const source = within(first).getByRole('button', {
+        name: 'View source on Build',
+      })
+      await userEvent.click(source)
+      const confirmation = await screen.findByRole('dialog', {
+        name: 'Open external link?',
+      })
+      await expect(confirmation).toHaveTextContent('build.brandonperfetti.com')
+      await userEvent.click(
+        within(confirmation).getByRole('button', { name: 'Cancel' }),
       )
+      await expect(source).toHaveFocus()
 
       await userEvent.type(
         canvas.getByPlaceholderText('Ask Corvus...'),

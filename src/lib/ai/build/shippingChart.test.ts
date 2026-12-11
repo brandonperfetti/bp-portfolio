@@ -14,6 +14,10 @@ function projectFixture(fixture: unknown) {
 it('projects the full year of dated PR and release values for the chart and table', () => {
   const projection = projectFixture(activity)
   expect(projection.window).toEqual(activity.window)
+  expect(projection.definitions).toEqual({
+    mergedPullRequests: activity.metrics.pullRequests.merged,
+    publishedReleases: activity.metrics.releases,
+  })
   expect(projection.rows).toEqual(
     activity.series.pullRequests.weeks.map(
       ({ start, end, complete, current, merged }, index) => ({

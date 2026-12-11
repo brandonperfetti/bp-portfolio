@@ -15,6 +15,7 @@ import type { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
 
 type ShippingChart = ReturnType<typeof projectWeeklyShipping>
 
+/** Draws the weekly shipping values as a line or bar chart. */
 export default function BuildShippingPlot({
   chart,
   presentation,
@@ -48,6 +49,7 @@ export default function BuildShippingPlot({
           />
           <Tooltip
             isAnimationActive={false}
+            itemStyle={{ color: 'inherit' }}
             contentStyle={{
               backgroundColor: 'var(--color-zinc-50)',
               color: 'var(--color-zinc-900)',

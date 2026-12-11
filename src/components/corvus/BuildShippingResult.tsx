@@ -1,6 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
+import type { ReactNode } from 'react'
 
 import type { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
 
@@ -13,12 +14,15 @@ const metricName = {
   publishedReleases: 'Published releases',
 }
 
+/** Shows a validated Build snapshot with a chart, data table, and source. */
 export function BuildShippingResult({
   chart,
   presentation,
+  sourceLink,
 }: {
   chart: ReturnType<typeof projectWeeklyShipping>
   presentation: 'line' | 'bar' | 'table'
+  sourceLink: ReactNode
 }) {
   const { start, end, timezone } = chart.window
 
@@ -38,8 +42,11 @@ export function BuildShippingResult({
           <li key={series.metric}>
             {metricName[series.metric]}{' '}
             {series.status === 'ok'
-              ? `· Snapshot ${series.asOf.slice(0, 16).replace('T', ' ')} UTC${series.refreshFailed ? ' · refresh failed' : ''}`
+              ? `· Snapshot ${new Date(series.asOf).toISOString().slice(0, 16).replace('T', ' ')} UTC${series.refreshFailed ? ' · refresh failed' : ''}`
               : '· unavailable'}
+            {series.status === 'ok' && (
+              <div>{chart.definitions[series.metric]}</div>
+            )}
           </li>
         ))}
       </ul>
@@ -87,12 +94,7 @@ export function BuildShippingResult({
           </table>
         </div>
       </details>
-      <a
-        href="https://build.brandonperfetti.com/dashboard/activity"
-        className="inline-block min-h-6 py-1 font-medium underline"
-      >
-        View source on Build
-      </a>
+      {sourceLink}
     </figure>
   )
 }
