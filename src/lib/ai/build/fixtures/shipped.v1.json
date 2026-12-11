@@ -1,0 +1,36 @@
+{
+  "status": "ok",
+  "window": {
+    "rangeDays": 30,
+    "start": "2026-11-11",
+    "end": "2026-12-10",
+    "timezone": "America/Los_Angeles"
+  },
+  "asOf": "2026-12-10T20:30:00Z",
+  "limit": 10,
+  "items": [
+    {
+      "kind": "release",
+      "at": "2026-12-10T18:00:00Z",
+      "title": "Version 2.1",
+      "tag": "v2.1.0",
+      "prerelease": false,
+      "repository": {
+        "name": "corvus-fixture-public",
+        "visibility": "public",
+        "fullName": "example-org/corvus-fixture-public"
+      },
+      "url": "https://github.com/example-org/corvus-fixture-public/releases/tag/v2.1.0"
+    },
+    {
+      "kind": "pull-request",
+      "at": "2026-12-09T19:00:00Z",
+      "number": 42,
+      "title": "Add the snapshot viewer",
+      "repository": {
+        "name": "corvus-fixture-private",
+        "visibility": "private"
+      }
+    }
+  ]
+}

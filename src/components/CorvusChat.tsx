@@ -1,7 +1,7 @@
 'use client'
 
 import { useChat } from '@ai-sdk/react'
-import { DefaultChatTransport } from 'ai'
+import { DefaultChatTransport, type InferUITools, type UIMessage } from 'ai'
 import { useRouter } from 'next/navigation'
 import {
   useCallback,
@@ -27,8 +27,11 @@ import { useSpeechInput } from '@/lib/corvus/useSpeechInput'
 import { reportSpeechRecognitionError } from '@/lib/observability/clientTelemetry'
 import { useTurnstileToken } from '@/lib/security/useTurnstileToken'
 import { useMounted } from '@/lib/useMounted'
+import { cn } from '@/lib/utils'
 import type { BlockHostDocument } from '@/blocks/hostContext'
+import type { createBuildTools } from '@/lib/ai/build/tools'
 import { useViewerFirstName } from '@/components/auth/ViewerFirstName'
+import { BuildShippingResult } from '@/components/corvus/BuildShippingResult'
 import { RavenMark } from '@/components/corvus/RavenMark'
 import { Button } from '@/components/ui/button'
 import {
@@ -60,6 +63,12 @@ import { ShimmeringText } from '@/components/ui/shimmering-text'
  * request actually fires.
  */
 const corvusChatFetch = createCorvusChatFetch()
+
+type CorvusMessage = UIMessage<
+  unknown,
+  Record<string, never>,
+  InferUITools<ReturnType<typeof createBuildTools>>
+>
 
 function isSignInRequiredError(error: Error | undefined): boolean {
   return Boolean(error?.message?.includes(SIGN_IN_REQUIRED_CODE))
@@ -502,7 +511,7 @@ export default function CorvusChat({
   const hostId = pageContext?.id
   const transport = useMemo(
     () =>
-      new DefaultChatTransport({
+      new DefaultChatTransport<CorvusMessage>({
         api: '/api/ai/chat',
         fetch: corvusChatFetch,
         ...(hostCollection && hostId
@@ -711,6 +720,19 @@ export default function CorvusChat({
             const text = messageText(message)
             const isAssistant = message.role === 'assistant'
             const from = isAssistant ? 'assistant' : 'user'
+            const buildParts = isAssistant
+              ? message.parts.filter(
+                  (part) =>
+                    part.type === 'tool-build_shipping_activity' ||
+                    part.type === 'tool-build_recent_shipments',
+                )
+              : []
+            const hasChart = buildParts.some(
+              (part) =>
+                part.type === 'tool-build_shipping_activity' &&
+                part.state === 'output-available' &&
+                part.output.status === 'ok',
+            )
             return (
               <Message key={message.id} from={from}>
                 {isAssistant && (
@@ -725,23 +747,60 @@ export default function CorvusChat({
                     />
                   </div>
                 )}
-                <div className="mx-1 flex max-w-[92%] flex-col items-start gap-1.5 lg:max-w-[80%]">
-                  <MessageContent from={from}>
-                    {isAssistant ? (
-                      <div className="corvus-markdown max-w-none">
-                        {/* #158: `components.a` — NOT `linkSafety`. See
+                <div
+                  className={cn(
+                    'mx-1 flex max-w-[92%] min-w-0 flex-col items-start gap-1.5 lg:max-w-[80%]',
+                    hasChart && 'flex-1',
+                  )}
+                >
+                  {(text || !buildParts.length) && (
+                    <MessageContent from={from}>
+                      {isAssistant ? (
+                        <div className="corvus-markdown max-w-none">
+                          {/* #158: `components.a` — NOT `linkSafety`. See
                             {@link CorvusReplyLink}: streamdown's guarded link
                             is a `<button>` in every branch, so an internal
                             citation could not be a real anchor until its link
                             component was replaced outright. */}
-                        <Streamdown components={CORVUS_MARKDOWN_COMPONENTS}>
-                          {text}
-                        </Streamdown>
-                      </div>
-                    ) : (
-                      <span className="whitespace-pre-wrap">{text}</span>
-                    )}
-                  </MessageContent>
+                          <Streamdown components={CORVUS_MARKDOWN_COMPONENTS}>
+                            {text}
+                          </Streamdown>
+                        </div>
+                      ) : (
+                        <span className="whitespace-pre-wrap">{text}</span>
+                      )}
+                    </MessageContent>
+                  )}
+                  {buildParts.map((part) => {
+                    if (
+                      part.state === 'input-streaming' ||
+                      part.state === 'input-available'
+                    ) {
+                      return (
+                        <div
+                          key={part.toolCallId}
+                          role="status"
+                          className="text-xs text-zinc-600 dark:text-zinc-300"
+                        >
+                          Checking Build…
+                        </div>
+                      )
+                    }
+                    if (
+                      part.type === 'tool-build_shipping_activity' &&
+                      part.state === 'output-available' &&
+                      part.output.status === 'ok'
+                    ) {
+                      return (
+                        <BuildShippingResult
+                          key={part.toolCallId}
+                          chart={part.output.chart}
+                          presentation={part.output.presentation}
+                        />
+                      )
+                    }
+                    return null
+                  })}
                   {isAssistant && text && (
                     <button
                       type="button"

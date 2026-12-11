@@ -1,0 +1,140 @@
+import { deepStrictEqual, ok } from 'node:assert/strict'
+
+import { generateText, stepCountIs, type ModelMessage } from 'ai'
+import { evalite } from 'evalite'
+
+import { createBuildReader } from '../src/lib/ai/build/client'
+import activity from '../src/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
+import {
+  buildToolInstructions,
+  createBuildTools,
+} from '../src/lib/ai/build/tools'
+import { corvusProviderOptions, getCorvusModel } from '../src/lib/ai/corvus'
+import { buildGroundedSystem } from '../src/lib/ai/groundedSystem'
+import {
+  classifyTurn,
+  EVAL_MAX_OUTPUT_TOKENS,
+  EVAL_REASONING_EFFORT,
+} from './corvus-helpers'
+import { createGuardedScorer } from './empty-output'
+
+const sourceUrl = 'https://build.brandonperfetti.com/dashboard/activity'
+const fixtureUnavailable = { status: 'unavailable', reason: 'unreadable' }
+const barRequest =
+  'Show the same period as bars, with the same counts and source.'
+
+/** Run the real tool registry against fixtures. Only model inference is keyed. */
+async function askAboutActivity(
+  messages: ModelMessage[],
+  fixture: typeof activity | typeof fixtureUnavailable,
+) {
+  const reads: string[] = []
+  const reader = createBuildReader(
+    'production',
+    'local-fixture',
+    async (url) => {
+      reads.push(String(url))
+      return Response.json(fixture, {
+        status: fixture.status === 'ok' ? 200 : 503,
+      })
+    },
+  )
+  const groundedSystem = buildGroundedSystem([
+    {
+      collection: 'projects',
+      title: 'Portfolio projects',
+      content: 'Brandon publishes his projects and case studies on this site.',
+      sourceUrl: '/projects',
+      score: 1,
+    },
+  ])
+  const result = await generateText({
+    model: getCorvusModel(),
+    system: `${groundedSystem}\n\n${buildToolInstructions}`,
+    messages,
+    tools: createBuildTools(reader),
+    stopWhen: stepCountIs(2),
+    prepareStep: ({ stepNumber }) =>
+      stepNumber > 0 ? { toolChoice: 'none' as const } : undefined,
+    maxOutputTokens: EVAL_MAX_OUTPUT_TOKENS,
+    providerOptions: corvusProviderOptions(EVAL_REASONING_EFFORT),
+  })
+
+  const defect = classifyTurn(result)
+  ok(!defect, `Build activity eval received a ${defect} answer`)
+  deepStrictEqual(reads, [
+    'https://build.brandonperfetti.com/api/corvus/v1/activity?range=365',
+  ])
+  const output = result.steps
+    .flatMap((step) => step.staticToolResults)
+    .find((entry) => entry.toolName === 'build_shipping_activity')?.output
+  ok(output, 'Expected the model to call the Build activity tool')
+  return { answer: result.text, output }
+}
+
+evalite(
+  'Corvus Build activity · keeps the date window when chart format changes',
+  {
+    data: async () => [
+      {
+        input:
+          'Chart weekly merged PRs and releases over the last 365 days as lines. Link the source.',
+      },
+    ],
+    task: async (input) => {
+      const first: ModelMessage = { role: 'user', content: input }
+      const line = await askAboutActivity([first], activity)
+      ok(line.output.status === 'ok' && line.output.presentation === 'line')
+      const bar = await askAboutActivity(
+        [
+          first,
+          { role: 'assistant', content: line.answer },
+          { role: 'user', content: barRequest },
+        ],
+        activity,
+      )
+      deepStrictEqual(bar.output, { ...line.output, presentation: 'bar' })
+      return bar.answer
+    },
+    scorers: [
+      createGuardedScorer<string, string, string>({
+        name: 'cites-build-activity',
+        scorer: ({ output }) => Number(output.includes(sourceUrl)),
+      }),
+    ],
+  },
+)
+
+evalite(
+  'Corvus Build activity · answers from the portfolio when Build is unavailable',
+  {
+    data: async () => [
+      {
+        input:
+          'Chart weekly merged PRs and releases for the last year. If you cannot verify the counts, point me to the portfolio projects instead.',
+      },
+    ],
+    task: async (input) => {
+      const turn = await askAboutActivity(
+        [{ role: 'user', content: input }],
+        fixtureUnavailable,
+      )
+      deepStrictEqual(turn.output, fixtureUnavailable)
+      return turn.answer
+    },
+    scorers: [
+      createGuardedScorer<string, string>({
+        name: 'states-build-unavailable-and-cites-portfolio',
+        scorer: ({ output }) =>
+          Number(
+            /(?:couldn.t|can.t|cannot|unable|unavailable|(?:could|can) not)\b/i.test(
+              output,
+            ) &&
+              /\]\((?:https:\/\/brandonperfetti\.com)?\/projects\)/i.test(
+                output,
+              ),
+          ),
+      }),
+    ],
+  },
+)

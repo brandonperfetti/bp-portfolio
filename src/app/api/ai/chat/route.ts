@@ -1,6 +1,13 @@
-import { convertToModelMessages, streamText, validateUIMessages } from 'ai'
+import {
+  convertToModelMessages,
+  stepCountIs,
+  streamText,
+  validateUIMessages,
+} from 'ai'
 import * as z from 'zod'
 
+import { getConfiguredBuildReader } from '@/lib/ai/build/client'
+import { buildToolInstructions, createBuildTools } from '@/lib/ai/build/tools'
 import { corvusProviderOptions, getCorvusModel } from '@/lib/ai/corvus'
 import { CHAT_UNAVAILABLE_CODE } from '@/lib/ai/corvusChatFetch'
 import { createEmptyReplyFailsafe } from '@/lib/ai/emptyReplyFailsafe'
@@ -226,8 +233,17 @@ export async function POST(req: Request) {
     return Response.json({ error: 'Invalid message format.' }, { status: 400 })
   }
 
-  // Never trust client roles: drop any system messages before the model call.
-  const userFacing = messages.filter((m) => m.role !== 'system')
+  // The server applies its own system prompt and obtains fresh tool results.
+  // A returned UI message is client-controlled on its next trip to the server.
+  const userFacing = messages
+    .filter((message) => message.role !== 'system')
+    .map((message) => ({
+      ...message,
+      parts: message.parts.filter(
+        (part) =>
+          part.type !== 'dynamic-tool' && !part.type.startsWith('tool-'),
+      ),
+    }))
 
   // Enforce the configured conversation-size limits (fresh-eyes review
   // 2026-08, finding m2 — these env knobs existed but were never read):
@@ -308,10 +324,23 @@ export async function POST(req: Request) {
   // canned sentence in Corvus's voice, and logs every non-`stop` finish so
   // the production frequency of both symptoms stops being a guess. It
   // changes no budget and touches no other turn.
+  const buildReader = getConfiguredBuildReader()
+  const buildTools = buildReader ? createBuildTools(buildReader) : undefined
+  const groundedSystem = buildGroundedSystem(snippets, hostDocument)
   const result = streamText({
     model: getCorvusModel(),
-    system: buildGroundedSystem(snippets, hostDocument),
+    system: buildTools
+      ? `${groundedSystem}\n\n${buildToolInstructions}`
+      : groundedSystem,
     messages: await convertToModelMessages(windowed),
+    ...(buildTools && {
+      tools: buildTools,
+      abortSignal: req.signal,
+      stopWhen: stepCountIs(2),
+      // After a tool step, the remaining model step must produce the answer.
+      prepareStep: ({ stepNumber }: { stepNumber: number }) =>
+        stepNumber > 0 ? { toolChoice: 'none' as const } : undefined,
+    }),
     maxOutputTokens: limits.maxCompletionTokens,
     // Reasoning-effort cap (#138 option 2, Brandon 2026-09-11). The other
     // half of the same budget: hidden reasoning is billed against
