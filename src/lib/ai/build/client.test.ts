@@ -95,6 +95,25 @@ describe('Build showcase reader', () => {
     })
   })
 
+  it('accepts Build release links with case differences and namespaced tags', async () => {
+    const namespacedTag = structuredClone(shipped)
+    namespacedTag.items[0].tag = 'stable/v2.1.0'
+    namespacedTag.items[0].url =
+      'https://github.com/Example-Org/Corvus-Fixture-Public/releases/tag/stable/v2.1.0'
+    expect(await readFrom(namespacedTag).shipped(30)).toEqual(namespacedTag)
+  })
+
+  it('rejects a release link that normalizes out of the matching path', async () => {
+    const wrongPath = structuredClone(shipped)
+    wrongPath.items[0].tag = 'stable/../v2.1.0'
+    wrongPath.items[0].url =
+      'https://github.com/example-org/corvus-fixture-public/releases/tag/stable/../v2.1.0'
+    expect(await readFrom(wrongPath).shipped(30)).toEqual({
+      status: 'unavailable',
+      reason: 'unreadable',
+    })
+  })
+
   it('rejects private-row identifiers and unrelated public links', async () => {
     const privateLink = structuredClone(shipped)
     privateLink.items[1].url =

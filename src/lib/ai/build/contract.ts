@@ -102,11 +102,16 @@ const shippedItem = z
     if (!('url' in item) || item.url === undefined) return true
     if (item.repository.visibility !== 'public') return false
     const prefix = `https://github.com/${item.repository.fullName}/`
-    if (!item.url.startsWith(prefix)) return false
+    if (!item.url.toLowerCase().startsWith(prefix.toLowerCase())) return false
     const path = item.url.slice(prefix.length)
     if (item.kind === 'pull-request') return path === `pull/${item.number}`
-    const match = /^releases\/tag\/([^\s?#/\\]+)$/.exec(path)
-    if (!match || /^(\.|%2e){1,2}$/i.test(match[1])) return false
+    const match = /^releases\/tag\/([^\s?#\\]+)$/.exec(path)
+    if (
+      !match ||
+      match[1].split('/').some((segment) => /^(\.|%2e){1,2}$/i.test(segment))
+    ) {
+      return false
+    }
     try {
       return decodeURIComponent(match[1]) === item.tag
     } catch {

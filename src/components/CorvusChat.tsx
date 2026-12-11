@@ -796,6 +796,14 @@ export default function CorvusChat({
                           key={part.toolCallId}
                           chart={part.output.chart}
                           presentation={part.output.presentation}
+                          sourceLink={
+                            <CorvusReplyLink
+                              href="https://build.brandonperfetti.com/dashboard/activity"
+                              className="inline-block min-h-6 py-1 font-medium"
+                            >
+                              View source on Build
+                            </CorvusReplyLink>
+                          }
                         />
                       )
                     }

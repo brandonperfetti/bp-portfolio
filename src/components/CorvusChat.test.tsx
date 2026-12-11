@@ -201,11 +201,9 @@ describe('CorvusChat', () => {
       chart.rows.length,
     )
     expect(
-      screen.getByRole('link', { name: 'View source on Build' }),
-    ).toHaveAttribute(
-      'href',
-      'https://build.brandonperfetti.com/dashboard/activity',
-    )
+      screen.getByRole('button', { name: 'View source on Build' }),
+    ).toHaveAttribute('data-corvus-link', 'external')
+    expect(screen.getByText(chart.definitions.mergedPullRequests)).toBeVisible()
   })
 
   it('shows the generic error state as an alert', () => {
