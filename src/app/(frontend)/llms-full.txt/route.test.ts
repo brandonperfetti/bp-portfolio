@@ -63,7 +63,12 @@ describe('GET /llms-full.txt', () => {
     const body = await response.text()
 
     expect(response.status).toBe(200)
-    expect(mocks.connection).not.toHaveBeenCalled()
+    expect(mocks.connection).toHaveBeenCalledBefore(
+      mocks.getCmsProjectCaseStudies,
+    )
+    expect(response.headers.get('cache-control')).toBe(
+      's-maxage=3600, stale-while-revalidate=86400',
+    )
     expect(response.headers.get('content-type')).toContain('text/plain')
     expect(body).toContain('Primary index: https://example.com/llms.txt')
     expect(body).toContain('## Public Article')
