@@ -29,8 +29,9 @@
   `ArticleBody`, with the description as a lead, then the live link,
   repository and tech badges. Every other slug 404s. A slug the project used
   to have redirects to the current one through the `redirects` collection.
-- The case-study page, project cards, sitemap, LLM indexes and Corvus
-  citations require a slug and visible case-study text (`hasCaseStudy`).
+- The case-study page, its project-card link, sitemap and LLM index entries,
+  and Corvus citations require a slug and visible case-study text
+  (`hasCaseStudy`).
   A published project can include `caseStudy` in the bpOS snapshot whenever
   it has visible text, even if its slug is empty.
 - On `/projects`, a card links to its case study ("Read the case study") only

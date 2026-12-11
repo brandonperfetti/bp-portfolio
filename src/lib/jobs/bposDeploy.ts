@@ -32,14 +32,12 @@ export const BPOS_DEPLOY_RETRIES = 3
 export const BPOS_INTERRUPTED_MS = 30 * 60 * 1000
 
 /**
- * How long after the last change that queued or found a job it may run: one
- * minute.
+ * The one-minute settle window starts with the transaction that queues
+ * or extends the job.
  *
- * @remarks Not what keeps a build behind its save: the job is written in the
- * save's transaction (see {@link queueBposDeploy}), so no run sees it before
- * the save commits. The minute keeps a quick run of edits on one build when
- * the clock happens to fire between them. It is far shorter than the clock's
- * quarter hour, so it costs no latency.
+ * @remarks The job becomes visible at commit (see {@link queueBposDeploy}).
+ * A slow save can use up the settle minute before then. The window lets
+ * nearby edits share a build when the scheduler runs between them.
  */
 export const BPOS_DEPLOY_SETTLE_MS = 60_000
 
