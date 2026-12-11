@@ -405,6 +405,13 @@ describe.skipIf(!connectionString)(
       })
       return {
         commit: () => db.commitTransaction(key),
+        // The save's own deadline passes while the save is still open: the
+        // job is made due inside the save's transaction, where it was written.
+        makeDue: () =>
+          db.sessions[key].db.execute(
+            `UPDATE payload_jobs SET wait_until = now() - interval '1 second'
+              WHERE task_slug = '${BPOS_DEPLOY_TASK}'`,
+          ),
         rollBack: () => db.rollbackTransaction(key),
       }
     }
@@ -414,14 +421,15 @@ describe.skipIf(!connectionString)(
       const id = await project('published')
       vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
       const save = await holdSave(id)
+      await save.makeDue()
 
       expect(await jobs()).toEqual([])
-      expect(await runDue()).toEqual({ failed: 0, succeeded: 0 })
+      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 0 })
       expect(fetchMock).not.toHaveBeenCalled()
 
       await save.commit()
       expect(await jobs()).toHaveLength(1)
-      expect(await runDue()).toEqual({ failed: 0, succeeded: 1 })
+      expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 1 })
       expect(fetchMock).toHaveBeenCalledTimes(1)
     })
 
@@ -444,8 +452,29 @@ describe.skipIf(!connectionString)(
         [BPOS_DEPLOY_TASK],
       )
       const save = await holdSave(id)
-      // Its deadline then passes while the save is still open. The row the
-      // save holds is skipped, so this moves only a job the save left alone.
+      await save.makeDue()
+
+      const running = runBposDeploy(payload)
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      await save.commit()
+      await running
+      await runDue()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(await jobs()).toEqual([])
+    })
+
+    it('holds a waiting job an open save found out of reach until it commits', async () => {
+      const id = await project('published')
+      await client.query(
+        `UPDATE payload_jobs SET wait_until = now() - interval '1 second'
+          WHERE task_slug = $1`,
+        [BPOS_DEPLOY_TASK],
+      )
+      const save = await holdSave(id)
+      // Outside the save, its deadline is moved into the past. The row the
+      // save holds is skipped, so only a job the save left alone would move.
       await client.query(
         `UPDATE payload_jobs SET wait_until = now() - interval '1 second'
           WHERE id IN (SELECT id FROM payload_jobs WHERE task_slug = $1
