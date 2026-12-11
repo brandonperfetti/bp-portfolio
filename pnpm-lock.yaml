@@ -207,7 +207,7 @@ importers:
         version: 3.0.236(react@19.2.9)(zod@4.6.7)
       '@c15t/react':
         specifier: 2.2.1
-        version: 2.2.1(@types/react@19.2.14)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))
+        version: 2.2.1(@types/react@19.2.14)(immer@11.2.14)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))
       '@c15t/scripts':
         specifier: 2.2.0
         version: 2.2.0
@@ -279,7 +279,7 @@ importers:
         version: 6.0.234(zod@4.6.7)
       c15t:
         specifier: 2.2.1
-        version: 2.2.1(@types/react@19.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))
+        version: 2.2.1(@types/react@19.2.14)(immer@11.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -325,9 +325,15 @@ importers:
       react-dom:
         specifier: 19.2.9
         version: 19.2.9(react@19.2.9)
+      react-is:
+        specifier: 19.2.9
+        version: 19.2.9
       react-markdown:
         specifier: ^10.1.0
         version: 10.1.0(@types/react@19.2.14)(react@19.2.9)(supports-color@8.1.1)
+      recharts:
+        specifier: 3.10.1
+        version: 3.10.1(@types/react@19.2.14)(react-dom@19.2.9(react@19.2.9))(react-is@19.2.9)(react@19.2.9)(redux@5.0.1)
       refractor:
         specifier: ^5.0.0
         version: 5.0.0
@@ -3093,6 +3099,20 @@ packages:
     peerDependencies:
       '@redis/client': ^1.0.0
 
+  '@reduxjs/toolkit@2.16.0':
+    resolution: {integrity: sha512-MZAZNNvsNJrMttw/+rfBhay3+/zxPZNmuK/lFmahE+SAJTemxW643i+USptYg69guUohrtUu/4/XXbocOxVFIA==}
+    peerDependencies:
+      '@types/react': 19.2.14
+      react: ^16.9.0 || ^17.0.0 || ^18 || ^19
+      react-redux: ^7.2.1 || ^8.1.3 || ^9.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      react:
+        optional: true
+      react-redux:
+        optional: true
+
   '@rolldown/binding-android-arm64@1.1.8':
     resolution: {integrity: sha512-yBy+BGoNYRh7qdsPTT8fj9nSrwEB/2LkIY9s0s9/PCsTNbrmJi0G0jS3PKJQ5NEbjnjbzkHqT7SN1ubuAykZ9w==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -3423,6 +3443,7 @@ packages:
   '@sentry/cli@2.58.6':
     resolution: {integrity: sha512-baBcNPLLfUi9WuL+Tpri9BFaAdvugZIKelC5X0tt0Zdy+K0K+PCVSrnNmwMWU/HyaF/SEv6b6UHnXIdqanBlcg==}
     engines: {node: '>= 10'}
+    deprecated: Use the sentry package instead.
     hasBin: true
 
   '@sentry/conventions@0.16.0':
@@ -3555,6 +3576,9 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
+  '@standard-schema/utils@0.3.0':
+    resolution: {integrity: sha512-e7Mew686owMaPJVNNLs55PUvgz371nKgwsc4vxE49zsODpJEnxgxRo2y/OKrqueavXgZNMDVj3DdHFlaSAeU8g==}
 
   '@storybook/addon-a11y@10.6.7':
     resolution: {integrity: sha512-ARd+bjfOYoICe00+svRgFsCVqV7RbN+wgi8yfRhk31kESR7NnTMBGiZD8vWv/r3xqul/Ddr1uR6mUK4lpH7sqw==}
@@ -4044,6 +4068,9 @@ packages:
 
   '@types/unist@3.0.3':
     resolution: {integrity: sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q==}
+
+  '@types/use-sync-external-store@0.0.6':
+    resolution: {integrity: sha512-zFDAD+tlpf2r4asuHEj0XH6pY6i0g5NeAHPn+15wk3BV6JA69eERFXC1gyGThDkVa1zCyKr5jox1+2LbV/AMLg==}
 
   '@types/whatwg-mimetype@3.0.2':
     resolution: {integrity: sha512-c2AKvDT8ToxLIOUlN51gTiHXflsfIFisS4pO7pDPoKouJCESkhZnEy623gwP9laCy5lnLDAw1vAzu2vM2YLOrA==}
@@ -5170,6 +5197,9 @@ packages:
       supports-color:
         optional: true
 
+  decimal.js-light@2.5.1:
+    resolution: {integrity: sha512-qIMFpTMZmny+MMIitAB6D7iVPEorVw6YQRWkvarTkT4tBeSLLiHzcwj6q0MmYSFCiVpiqPJTJEYIrpcPzVEIvg==}
+
   decimal.js@10.6.0:
     resolution: {integrity: sha512-YpgQiITW3JXGntzdUmyUR1V812Hn8T1YVXhCu+wO3OpS4eU9l4YdD3qjyiKdV6mvV29zapkMeD390UVEf2lkUg==}
 
@@ -5639,6 +5669,9 @@ packages:
     deprecated: 'No longer maintained. Recommended replacement: Langfuse. Migration notes: https://github.com/mattpocock/evalite#migrating-to-langfuse'
     hasBin: true
 
+  eventemitter3@5.0.4:
+    resolution: {integrity: sha512-mlsTRyGaPBjPedk6Bvw+aqbsXDtoAyAzm5MO7JgU+yVRyMQ5O8bD4Kcci7BS85f93veegeCPkL8R4GLClnjLFw==}
+
   events@3.3.0:
     resolution: {integrity: sha512-mQw+2fkQbALzQ7V0MY0IqdnXNOeTtP4r0lN9z7AAawCXgqea7bDii20AYrIBrFd/Hx0M2Ocz6S111CaFkUcb0Q==}
     engines: {node: '>=0.8.x'}
@@ -6090,6 +6123,9 @@ packages:
     resolution: {integrity: sha512-It7CkTNp7IYA8jhvGgz8K18OAbHF3/Juk8RNEyTyMFfolJOIU1Y2wGDnzDQPbGCjyxVF/++pwIZE0BKJUEOb1g==}
     engines: {node: '>=18'}
     hasBin: true
+
+  immer@11.2.14:
+    resolution: {integrity: sha512-Xujh/D+NWN1mM/eJb30ASOOTrI74DA6BV+SdkvfeIvHt8Pk70h0lP5l4LRIvBcEujxbw7LbVTFvcxgGg6pgvKA==}
 
   immutable@4.3.9:
     resolution: {integrity: sha512-ObHy4YN7ycwZOUCLI1/6svfyAFu7vL8RhAvVu/bh/RZW9EPlOyDaQ9jDQWCtdqzaXUjgXZCW1migtHE7YI7UGQ==}
@@ -7564,11 +7600,26 @@ packages:
   react-is@17.0.2:
     resolution: {integrity: sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w==}
 
+  react-is@19.2.9:
+    resolution: {integrity: sha512-vnIuvPg+HDccScqTsrn0fZY6nhxPy/dQR1YdmH9fb+npCnBVrvkc01NYiaiOBdd2vxXwCqe58HMn7ETrpQMtYg==}
+
   react-markdown@10.1.0:
     resolution: {integrity: sha512-qKxVopLT/TyA6BX3Ue5NwabOsAzm0Q7kAPwq6L+wWDwisYs7R8vZ0nRXqq6rkueboxpkjvLGU9fWifiX/ZZFxQ==}
     peerDependencies:
       '@types/react': 19.2.14
       react: '>=18'
+
+  react-redux@9.3.1:
+    resolution: {integrity: sha512-vxMLT0lalUjbZPkoTepWyKAZbjIIFssNx/CEL9lTfwQBU6XpkGSmCNdcCIrkOBUgB68uftZMnbXVb6DwGnhRKQ==}
+    peerDependencies:
+      '@types/react': 19.2.14
+      react: ^18.0 || ^19
+      redux: ^5.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      redux:
+        optional: true
 
   react-remove-scroll-bar@2.3.8:
     resolution: {integrity: sha512-9r+yi9+mgU33AKcj6IbT9oRCO78WriSj6t/cF8DWBZJ9aOGPOTEDvdUDz1FwKim7QXWwmHqtdHnRJfhAxEG46Q==}
@@ -7637,12 +7688,28 @@ packages:
     resolution: {integrity: sha512-dEWRjcINDu/F4l2dYx57ugBtD7HV9KXESyxhzw/MqWLeglJrsjJKqACPyUPg+6AF8mIgm+Zi0dZ3ACoIg+QtpA==}
     engines: {node: '>= 4'}
 
+  recharts@3.10.1:
+    resolution: {integrity: sha512-QXFrvt6IVcw7eeZCoyXTwkIJAX3Dv1nyVhMicXJ47GsGDDpcN8z6o644DibE9XjpBTThtsomLKnTV6lc+cVFUA==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+      react-dom: ^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+      react-is: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+
   redent@3.0.0:
     resolution: {integrity: sha512-6tDA8g98We0zd0GvVeMT9arEOnTw9qM03L9cJXaCjrip1OO764RDBLBfrB4cwzNGDj5OA5ioymC9GkizgWJDUg==}
     engines: {node: '>=8'}
 
   redis@4.7.1:
     resolution: {integrity: sha512-S1bJDnqLftzHXHP8JsT5II/CtHWQrASX5K96REjWjlmWKrviSOLWmM7QnRLstAWsu1VBBV1ffV6DzCvxNP0UJQ==}
+
+  redux-thunk@3.1.0:
+    resolution: {integrity: sha512-NW2r5T6ksUKXCabzhL9z+h206HQw/NJkcLm1GPImRQ8IzfXwRGqjVhKJGauHirT0DAuyy6hjdnMZaRoAcy0Klw==}
+    peerDependencies:
+      redux: ^5.0.0
+
+  redux@5.0.1:
+    resolution: {integrity: sha512-M9/ELqF6fy8FwmkpnF0S3YKOqMyoWJ4+CS5Efg2ct3oY9daQvd/Pc71FpGZsVsbl3Cpb+IIcjBDUnnyBdQbq4w==}
 
   reflect.getprototypeof@1.0.10:
     resolution: {integrity: sha512-00o4I+DVrefhv+nX0ulyi3biSHCPDe+yLv5o/p6d/UVlirijB8E16FtfwSAi4g3tcqrQ4lRAqQSoFEZJehYEcw==}
@@ -7686,6 +7753,9 @@ packages:
   require-in-the-middle@8.0.1:
     resolution: {integrity: sha512-QT7FVMXfWOYFbeRBF6nu+I6tr2Tf3u0q8RIEjNob/heKY/nh7drD/k7eeMFmSQgnTtCzLDcCu/XEnpW2wk4xCQ==}
     engines: {node: '>=9.3.0 || >=8.10.0 <9.0.0'}
+
+  reselect@5.2.0:
+    resolution: {integrity: sha512-AgZ3UOZm3YndfrJ4OYjgrT7bmCm/1iqkjvEfH/oYjzh6PD2qw4QuT3jjnXIrpdt4MTpMXclMT3lXbmRY+XRakw==}
 
   resend@6.18.1:
     resolution: {integrity: sha512-XN8XIaDdKF+ziSQ3K23ndUcyhP7U3ze2gky6SPgYkuAOq54mH4Wdhwm7QylEQ3zlz0NzdX7/l1AgmJUZbdPI/Q==}
@@ -8528,6 +8598,9 @@ packages:
   vfile@6.0.3:
     resolution: {integrity: sha512-KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q==}
 
+  victory-vendor@37.4.1:
+    resolution: {integrity: sha512-geV4p2GVfVM9lgm9ZRS3pvsbAPS+BUGhM9W9nPzPHTKi+/+KjNrFXdgP6KkG+XspNZuvcXmchcrtklfuQ4gniw==}
+
   vite-plugin-storybook-nextjs@10.6.7:
     resolution: {integrity: sha512-qLQkYXlz+Yagm2a27l3FFvwtmnv4KABc81+szsNB1ZXDdYFqGLwHhikGVNSpQmtmy0Z7bBvBUJGFCVRBzoqLiQ==}
     peerDependencies:
@@ -9037,11 +9110,11 @@ snapshots:
 
   '@braintree/sanitize-url@7.1.2': {}
 
-  '@c15t/react@2.2.1(@types/react@19.2.14)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))':
+  '@c15t/react@2.2.1(@types/react@19.2.14)(immer@11.2.14)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))':
     dependencies:
-      '@c15t/ui': 2.2.1(@types/react@19.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))
+      '@c15t/ui': 2.2.1(@types/react@19.2.14)(immer@11.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))
       '@types/google.maps': 3.65.3
-      c15t: 2.2.1(@types/react@19.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))
+      c15t: 2.2.1(@types/react@19.2.14)(immer@11.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))
       react: 19.2.9
       react-dom: 19.2.9(react@19.2.9)
     transitivePeerDependencies:
@@ -9060,10 +9133,10 @@ snapshots:
 
   '@c15t/translations@2.2.1': {}
 
-  '@c15t/ui@2.2.1(@types/react@19.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))':
+  '@c15t/ui@2.2.1(@types/react@19.2.14)(immer@11.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))':
     dependencies:
       '@c15t/translations': 2.2.1
-      c15t: 2.2.1(@types/react@19.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))
+      c15t: 2.2.1(@types/react@19.2.14)(immer@11.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9))
     transitivePeerDependencies:
       - '@types/react'
       - immer
@@ -11531,6 +11604,19 @@ snapshots:
     dependencies:
       '@redis/client': 1.6.1
 
+  '@reduxjs/toolkit@2.16.0(@types/react@19.2.14)(react-redux@9.3.1(@types/react@19.2.14)(react@19.2.9)(redux@5.0.1))(react@19.2.9)':
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      '@standard-schema/utils': 0.3.0
+      immer: 11.2.14
+      redux: 5.0.1
+      redux-thunk: 3.1.0(redux@5.0.1)
+      reselect: 5.2.0
+    optionalDependencies:
+      '@types/react': 19.2.14
+      react: 19.2.9
+      react-redux: 9.3.1(@types/react@19.2.14)(react@19.2.9)(redux@5.0.1)
+
   '@rolldown/binding-android-arm64@1.1.8':
     optional: true
 
@@ -11943,6 +12029,8 @@ snapshots:
   '@stablelib/base64@1.0.1': {}
 
   '@standard-schema/spec@1.1.0': {}
+
+  '@standard-schema/utils@0.3.0': {}
 
   '@storybook/addon-a11y@10.6.7(storybook@10.6.7(@types/react@19.2.14)(bufferutil@4.1.0)(prettier@3.9.5)(react@19.2.9))':
     dependencies:
@@ -12450,6 +12538,8 @@ snapshots:
   '@types/unist@2.0.11': {}
 
   '@types/unist@3.0.3': {}
+
+  '@types/use-sync-external-store@0.0.6': {}
 
   '@types/whatwg-mimetype@3.0.2': {}
 
@@ -13213,11 +13303,11 @@ snapshots:
 
   bytes@3.1.2: {}
 
-  c15t@2.2.1(@types/react@19.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9)):
+  c15t@2.2.1(@types/react@19.2.14)(immer@11.2.14)(react@19.2.9)(typescript@5.9.3)(use-sync-external-store@1.6.0(react@19.2.9)):
     dependencies:
       '@c15t/schema': 2.2.0(typescript@5.9.3)
       '@c15t/translations': 2.2.1
-      zustand: 5.0.14(@types/react@19.2.14)(react@19.2.9)(use-sync-external-store@1.6.0(react@19.2.9))
+      zustand: 5.0.14(@types/react@19.2.14)(immer@11.2.14)(react@19.2.9)(use-sync-external-store@1.6.0(react@19.2.9))
     transitivePeerDependencies:
       - '@types/react'
       - immer
@@ -13665,6 +13755,8 @@ snapshots:
       ms: 2.1.3
     optionalDependencies:
       supports-color: 8.1.1
+
+  decimal.js-light@2.5.1: {}
 
   decimal.js@10.6.0: {}
 
@@ -14277,6 +14369,8 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  eventemitter3@5.0.4: {}
+
   events@3.3.0: {}
 
   eventsource-parser@3.1.0: {}
@@ -14848,6 +14942,8 @@ snapshots:
   ignore@7.0.6: {}
 
   image-dimensions@2.5.1: {}
+
+  immer@11.2.14: {}
 
   immutable@4.3.9: {}
 
@@ -16575,6 +16671,8 @@ snapshots:
 
   react-is@17.0.2: {}
 
+  react-is@19.2.9: {}
+
   react-markdown@10.1.0(@types/react@19.2.14)(react@19.2.9)(supports-color@8.1.1):
     dependencies:
       '@types/hast': 3.0.5
@@ -16592,6 +16690,15 @@ snapshots:
       vfile: 6.0.3
     transitivePeerDependencies:
       - supports-color
+
+  react-redux@9.3.1(@types/react@19.2.14)(react@19.2.9)(redux@5.0.1):
+    dependencies:
+      '@types/use-sync-external-store': 0.0.6
+      react: 19.2.9
+      use-sync-external-store: 1.6.0(react@19.2.9)
+    optionalDependencies:
+      '@types/react': 19.2.14
+      redux: 5.0.1
 
   react-remove-scroll-bar@2.3.8(@types/react@19.2.14)(react@19.2.9):
     dependencies:
@@ -16678,6 +16785,26 @@ snapshots:
       tiny-invariant: 1.3.3
       tslib: 2.8.1
 
+  recharts@3.10.1(@types/react@19.2.14)(react-dom@19.2.9(react@19.2.9))(react-is@19.2.9)(react@19.2.9)(redux@5.0.1):
+    dependencies:
+      '@reduxjs/toolkit': 2.16.0(@types/react@19.2.14)(react-redux@9.3.1(@types/react@19.2.14)(react@19.2.9)(redux@5.0.1))(react@19.2.9)
+      clsx: 2.1.1
+      decimal.js-light: 2.5.1
+      es-toolkit: 1.49.0
+      eventemitter3: 5.0.4
+      immer: 11.2.14
+      react: 19.2.9
+      react-dom: 19.2.9(react@19.2.9)
+      react-is: 19.2.9
+      react-redux: 9.3.1(@types/react@19.2.14)(react@19.2.9)(redux@5.0.1)
+      reselect: 5.2.0
+      tiny-invariant: 1.3.3
+      use-sync-external-store: 1.6.0(react@19.2.9)
+      victory-vendor: 37.4.1
+    transitivePeerDependencies:
+      - '@types/react'
+      - redux
+
   redent@3.0.0:
     dependencies:
       indent-string: 4.0.0
@@ -16691,6 +16818,12 @@ snapshots:
       '@redis/json': 1.0.7(@redis/client@1.6.1)
       '@redis/search': 1.2.0(@redis/client@1.6.1)
       '@redis/time-series': 1.1.0(@redis/client@1.6.1)
+
+  redux-thunk@3.1.0(redux@5.0.1):
+    dependencies:
+      redux: 5.0.1
+
+  redux@5.0.1: {}
 
   reflect.getprototypeof@1.0.10:
     dependencies:
@@ -16778,6 +16911,8 @@ snapshots:
       module-details-from-path: 1.0.4
     transitivePeerDependencies:
       - supports-color
+
+  reselect@5.2.0: {}
 
   resend@6.18.1:
     dependencies:
@@ -17739,6 +17874,23 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
+  victory-vendor@37.4.1:
+    dependencies:
+      '@types/d3-array': 3.2.2
+      '@types/d3-ease': 3.0.2
+      '@types/d3-interpolate': 3.0.4
+      '@types/d3-scale': 4.0.9
+      '@types/d3-shape': 3.1.8
+      '@types/d3-time': 3.0.4
+      '@types/d3-timer': 3.0.2
+      d3-array: 3.2.4
+      d3-ease: 3.0.1
+      d3-interpolate: 3.0.1
+      d3-scale: 4.0.2
+      d3-shape: 3.2.0
+      d3-time: 3.1.0
+      d3-timer: 3.0.1
+
   vite-plugin-storybook-nextjs@10.6.7(next@16.4.6(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(rollup@4.62.4)(storybook@10.6.7(@types/react@19.2.14)(bufferutil@4.1.0)(prettier@3.9.5)(react@19.2.9))(supports-color@8.1.1)(typescript@5.9.3)(vite@8.1.7(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(sass@1.77.4)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.0)):
     dependencies:
       '@next/env': 16.4.6
@@ -18001,9 +18153,10 @@ snapshots:
 
   zod@4.6.7: {}
 
-  zustand@5.0.14(@types/react@19.2.14)(react@19.2.9)(use-sync-external-store@1.6.0(react@19.2.9)):
+  zustand@5.0.14(@types/react@19.2.14)(immer@11.2.14)(react@19.2.9)(use-sync-external-store@1.6.0(react@19.2.9)):
     optionalDependencies:
       '@types/react': 19.2.14
+      immer: 11.2.14
       react: 19.2.9
       use-sync-external-store: 1.6.0(react@19.2.9)
 

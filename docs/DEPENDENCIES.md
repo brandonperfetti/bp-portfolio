@@ -48,6 +48,9 @@ one set, version-locked.
   its own `openai@6` (`[measured 2026-09-26, pnpm why openai]`: `6.48.0`). The package is still declared; whether to remove it is
   open.
 - `streamdown`, `react-markdown`, `remark-gfm` — streaming markdown render.
+- `recharts` — charts for validated Build activity results in Corvus, loaded
+  only when the result uses a chart. `react-is` provides Recharts' peer at
+  the application's React version.
 - `refractor` 5 — Prism syntax highlighting for article code blocks, through
   the local rehype plugin `src/components/cms/rehypeRefractor.ts`. It replaced
   `@mapbox/rehype-prism`, which was stuck on refractor 3 and `prismjs` <1.30

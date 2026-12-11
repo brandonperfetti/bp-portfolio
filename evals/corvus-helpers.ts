@@ -115,7 +115,7 @@ export type AskCorvusOptions = CorvusModelOption & TruncationPolicyOption
  * `scripts/eval-harness.test.ts` pins the mirror against both sources, so
  * drift fails the build instead of quietly manufacturing empty rows again.
  */
-const EVAL_MAX_OUTPUT_TOKENS = 2048
+export const EVAL_MAX_OUTPUT_TOKENS = 2048
 
 /**
  * The reasoning effort every eval turn runs at (#138 option 2).
@@ -140,7 +140,7 @@ const EVAL_MAX_OUTPUT_TOKENS = 2048
  * `scripts/eval-harness.test.ts` pins this literal against `guardrails.ts`
  * and `.env.example`.
  */
-const EVAL_REASONING_EFFORT = 'low'
+export const EVAL_REASONING_EFFORT = 'low'
 
 /**
  * Finish reasons that mean the model stopped because it was done.
