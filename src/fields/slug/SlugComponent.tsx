@@ -14,11 +14,7 @@ import {
   useForm,
 } from '@payloadcms/ui'
 
-import {
-  isSlugFrozenCollection,
-  isSlugRoutedCollection,
-  publicPathFor,
-} from './slugPaths'
+import { isSlugRoutedCollection, publicPathFor } from './slugPaths'
 
 import './index.scss'
 
@@ -83,9 +79,7 @@ export const resolvedPublicPath = (
  * A collection no route resolves (Work History, Certifications) gets its own
  * two sentences: its slug is an addressing key, so there is no URL to lock and
  * nothing redirects, and the routed sentences would promise both (#566).
- * Projects are unrouted but frozen at publish (#581), so a published,
- * locked project says the slug is held, not generated from the title. Any
- * published document keeps its slug when the title changes, because the
+ * Any published document keeps its slug when the title changes, because the
  * component stops deriving it once `hasPublishedDoc` is true, so a published,
  * locked Certification says so too.
  *
@@ -93,25 +87,12 @@ export const resolvedPublicPath = (
  * @param locked - Current `slugLock` value.
  * @param routed - Whether a route on this site resolves the collection by
  *   slug (`isSlugRoutedCollection`). Defaults to `true`.
- * @param frozen - Whether `enforceSlugFreeze` holds the slug once published
- *   (`isSlugFrozenCollection`). Defaults to `routed`.
  */
 export const slugFieldDescription = (
   hasPublishedDoc: boolean,
   locked: boolean,
   routed = true,
-  frozen = routed,
 ): string => {
-  if (!routed && frozen) {
-    if (hasPublishedDoc) {
-      return locked
-        ? 'Locked since publish. Editing the title will not change it. An addressing key, not yet a URL on this site: unlock to rename, and nothing redirects.'
-        : 'Unlocked. Saving a different slug changes how other systems name this entry, and nothing redirects.'
-    }
-    return locked
-      ? 'Generated from the title until first publish, then locked. An addressing key, not yet a URL on this site, and nothing redirects.'
-      : 'Set by hand. An addressing key, not yet a URL on this site: changing it changes how other systems name this entry, and nothing redirects.'
-  }
   if (!routed) {
     if (hasPublishedDoc && locked) {
       return 'Kept since publish. Editing the title will not change it. An addressing key, not a URL on this site: unlock to change it, and nothing redirects.'
@@ -318,14 +299,17 @@ export const SlugComponent: React.FC<SlugComponentProps> = ({
       <p className="slug-field-description" id={descriptionId}>
         {publicPath ? (
           <>
-            Served at <code>{publicPath}</code>.{' '}
+            Served at <code>{publicPath}</code>
+            {/* `/projects/<slug>` renders only a project with a case study
+                (#582); the slug still freezes and redirects without one. */}
+            {collectionSlug === 'projects' ? ' once it has a case study' : ''}
+            .{' '}
           </>
         ) : null}
         {slugFieldDescription(
           Boolean(hasPublishedDoc),
           locked,
           !collectionSlug || isSlugRoutedCollection(collectionSlug),
-          !collectionSlug || isSlugFrozenCollection(collectionSlug),
         )}
       </p>
     </div>

@@ -1230,6 +1230,76 @@ describe('one store per database (#548)', () => {
     })
   })
 
+  it('says the copy failed, not that another store serves it, when no store does (#584)', async () => {
+    const { deps } = storeFakes({
+      [PRODUCTION]: new Map([['a.png', png('A1')]]),
+      [STAGING]: new Map(),
+    })
+    const head = deps.headPublic
+    deps.headPublic = async (url) =>
+      new URL(url).origin === PRODUCTION
+        ? { ...(await head(url)), status: 503 }
+        : head(url)
+    const manifest = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references: [...named(PRODUCTION, 'a.png'), ...named(STAGING, 'a.png')],
+      workDir,
+    })
+    expect(manifest.entries[0]).toMatchObject({
+      status: 'error',
+      unserved: [{ origin: STAGING, status: 404 }],
+    })
+    const result = await check({
+      deps,
+      manifest,
+      now,
+      references: [{ pathname: 'a.png' }],
+    })
+    expect(result).toEqual({
+      failures: [
+        {
+          pathname: 'a.png',
+          reason:
+            'the backup could not copy it, and a store of a database that names it answered 404',
+        },
+      ],
+      verified: 0,
+    })
+  })
+
+  it('says the copy failed when no store served the file and another did not answer (#584)', async () => {
+    const { deps } = storeFakes({
+      [PRODUCTION]: new Map([['a.png', png('A1')]]),
+      [STAGING]: new Map([['a.png', png('A1')]]),
+    })
+    const head = deps.headPublic
+    deps.headPublic = async (url) => ({ ...(await head(url)), status: 503 })
+    const manifest = await backup({
+      deps,
+      now,
+      origin: PRODUCTION,
+      previous: null,
+      references: [...named(PRODUCTION, 'a.png'), ...named(STAGING, 'a.png')],
+      workDir,
+    })
+    expect(manifest.entries[0]).toMatchObject({
+      status: 'error',
+      unserved: [{ origin: STAGING, status: 503 }],
+    })
+    const result = await check({
+      deps,
+      manifest,
+      now,
+      references: [{ pathname: 'a.png' }],
+    })
+    expect(result.failures.map((failure) => failure.reason)).toEqual([
+      'the backup could not copy it, and a store of a database that names it did not answer for it',
+    ])
+  })
+
   it('fails closed when a store that names the file does not answer', async () => {
     const { deps } = storeFakes({
       [PRODUCTION]: new Map([['a.png', png('A1')]]),

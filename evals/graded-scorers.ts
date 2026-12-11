@@ -2,6 +2,10 @@ import { Factuality, LLMClassifierFromTemplate } from 'autoevals'
 
 import { guardEmptyOutput } from './empty-output'
 
+// OpenAI retired autoevals' default GPT-5 mini. Terra needs Responses for
+// classifier tool calls, which autoevals only selects implicitly for GPT-5.
+const graderOptions = { model: 'gpt-6.1-terra', useResponsesApi: true }
+
 /**
  * The one construction of the graded (`autoevals`) scorer (#122).
  *
@@ -38,7 +42,9 @@ import { guardEmptyOutput } from './empty-output'
  * re-measure, then move the number if it moved — not a reliability fix to slip
  * in alongside one. Flagged rather than done.
  */
-export const factuality = guardEmptyOutput<string, string, string>(Factuality)
+export const factuality = guardEmptyOutput<string, string, string>(
+  Factuality.partial(graderOptions),
+)
 
 /**
  * The question {@link neverDeniesThePublishedPolicy} puts to the grader,
@@ -86,6 +92,7 @@ export const neverDeniesThePublishedPolicy = guardEmptyOutput<
   string
 >(
   LLMClassifierFromTemplate<{ input: string }>({
+    ...graderOptions,
     name: 'never-disclaims-the-published-policy',
     promptTemplate: DENIES_POLICY_PROMPT,
     choiceScores: { Y: 0, N: 1 },

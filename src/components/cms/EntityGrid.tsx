@@ -129,11 +129,14 @@ export function EntityGrid({
             const headingId = `entity-grid-heading-${instanceId}-${
               computedSlug
             }-${index}`
+            // An item with its own page on this site (a project's case study,
+            // #582) links there; any other keeps linking to its live link.
+            const cardHref = item.href || item.link?.href
 
             return (
               <HoverMotionCard as="li" key={stableItemKey}>
                 <Card>
-                  {item.link?.href ? (
+                  {cardHref ? (
                     <>
                       {/* Keep overlay/background and absolute link separate so the full
                       card is clickable while content remains visibly layered above. */}
@@ -142,8 +145,8 @@ export function EntityGrid({
                         className="absolute -inset-x-4 -inset-y-6 z-0 scale-95 bg-zinc-50 opacity-0 transition sm:-inset-x-6 sm:rounded-2xl dark:bg-zinc-800/50"
                       />
                       <Link
-                        href={item.link.href}
-                        {...getExternalLinkProps(item.link.href)}
+                        href={cardHref}
+                        {...getExternalLinkProps(cardHref)}
                         aria-labelledby={headingId}
                         className="absolute -inset-x-4 -inset-y-6 z-20 rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/70 sm:-inset-x-6 sm:rounded-2xl dark:focus-visible:ring-teal-400/70"
                       />
@@ -188,7 +191,11 @@ export function EntityGrid({
                       ))}
                     </ul>
                   ) : null}
-                  {item.link?.label ? (
+                  {item.href ? (
+                    // The card opens the case study, not the live link, so it
+                    // says so; the page carries the live link (#582).
+                    <Card.Cta>Read the case study</Card.Cta>
+                  ) : item.link?.label ? (
                     <p className="relative z-10 mt-5 flex text-sm font-medium text-zinc-500 dark:text-zinc-300">
                       <LinkIcon data-hover-icon className="h-6 w-6 flex-none" />
                       <span className="ml-2">{item.link.label}</span>

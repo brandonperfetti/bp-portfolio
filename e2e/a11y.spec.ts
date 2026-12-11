@@ -10,7 +10,17 @@ import { expect, test } from '@playwright/test'
  * contrast is checked against the rendered theme, which is why both themes
  * are swept.
  */
-const ROUTES = ['/', '/articles', '/tech', '/uses', '/corvus']
+const ROUTES = [
+  '/',
+  '/articles',
+  '/tech',
+  '/uses',
+  '/corvus',
+  // #582: the seeded case study (`CASE_STUDY_PROJECT`), and the grid that
+  // links to it.
+  '/projects',
+  '/projects/e2e-case-study-project',
+]
 const THEMES = ['light', 'dark'] as const
 
 /** Severities that fail the build (§13). */

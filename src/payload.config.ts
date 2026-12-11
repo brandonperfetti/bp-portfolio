@@ -38,6 +38,7 @@ import {
   releaseOnFailedBegin,
   stopOnLostConnection,
 } from './lib/db/poolWaits'
+import { bposDeployTask } from './lib/jobs/bposDeploy'
 import { mediaBlobStorage } from './lib/storage/mediaBlobStorage'
 import { plugins } from './plugins'
 
@@ -49,8 +50,9 @@ const dirname = path.dirname(filename)
  *
  * @remarks
  * - Postgres via `@payloadcms/db-postgres` (Drizzle over node-postgres;
- *   Supabase in staging/prod, local Postgres in dev). Migrations run on
- *   deploy (`payload migrate`), not dev push.
+ *   Supabase in staging/prod, local Postgres in dev). Migrations run in
+ *   the staging and production deploys (`scripts/vercel-build-migrate.mjs`,
+ *   #588), not in PR previews and not by dev push.
  * - Media lives in Vercel Blob; the storage plugin is only enabled when
  *   `BLOB_READ_WRITE_TOKEN` is present so local dev can boot with only a
  *   database.
@@ -122,6 +124,9 @@ export default buildConfig({
       queue: ({ req }) => isStaff(req.user),
       run: ({ req }) => isStaff(req.user),
     },
+    // Queued by a published change, run by the scheduled-publishes clock
+    // (#569).
+    tasks: [bposDeployTask],
   },
   // Plain node-postgres adapter (migrated from @payloadcms/db-vercel-postgres
   // 2026-08-10 with the Neon → Supabase move): the Vercel adapter rides

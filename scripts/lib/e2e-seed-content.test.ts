@@ -8,6 +8,7 @@ import {
 } from '../../src/lib/listPageSizes'
 
 import {
+  CASE_STUDY_PROJECT,
   E2E_POSTS,
   E2E_PROJECTS,
   E2E_TECH_STACK,
@@ -95,4 +96,15 @@ describe('e2e seed content', () => {
       }
     },
   )
+
+  // #582: the case-study spec and the axe sweep read this project by slug.
+  it('seeds exactly one project with a case study, first in the grid', () => {
+    const withCaseStudy = E2E_PROJECTS.filter(
+      (project) => project.caseStudy?.length,
+    )
+    expect(withCaseStudy).toEqual([CASE_STUDY_PROJECT])
+    expect(Math.min(...E2E_PROJECTS.map((project) => project.sortOrder))).toBe(
+      CASE_STUDY_PROJECT.sortOrder,
+    )
+  })
 })

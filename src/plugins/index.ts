@@ -48,7 +48,7 @@ const generateURL: GenerateURL<Post | Page> = ({ doc, collectionSlug }) => {
  */
 export const plugins: Plugin[] = [
   redirectsPlugin({
-    collections: ['pages', 'posts'],
+    collections: ['pages', 'posts', 'projects'],
     // #130. Without `redirectTypes` the plugin emits no permanence field at
     // all (`plugin-redirects/dist/index.js`: the select field is appended only
     // `...pluginConfig?.redirectTypes ? [redirectSelectField] : []`), so every

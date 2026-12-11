@@ -411,6 +411,68 @@ describe('chunkFlatRecord', () => {
     expect(tech.sourceUrl).toBe('/tech')
   })
 
+  describe('a project with a case study (#582)', () => {
+    const project = {
+      id: 11,
+      slug: 'raven-tracker',
+      title: 'Raven Tracker',
+      description: 'Counts ravens.',
+    }
+
+    it('cites /projects/<slug> from every chunk, record and case study alike', () => {
+      const chunks = chunkFlatRecord('projects', {
+        ...project,
+        caseStudy: lexical([words(300), words(300), words(300)]),
+      })
+
+      expect(chunks.length).toBeGreaterThan(1)
+      expect(chunks.map((c) => c.chunkIndex)).toEqual(chunks.map((_, i) => i))
+      expect(new Set(chunks.map((c) => c.sourceUrl))).toEqual(
+        new Set(['/projects/raven-tracker']),
+      )
+      expect(
+        sourceUrlFor('projects', { ...project, caseStudy: lexical(['x']) }),
+      ).toBe('/projects/raven-tracker')
+    })
+
+    it('opens every case-study chunk with the project title and carries its text', () => {
+      const [, study] = chunkFlatRecord('projects', {
+        ...project,
+        caseStudy: lexical(['We rebuilt the counter in a weekend.']),
+      })
+
+      // The body is flattened (and lowercased) exactly as an article's is.
+      expect(study.content).toBe(
+        'Raven Tracker — case study\n\nwe rebuilt the counter in a weekend.',
+      )
+      expect(study.title).toBe('Raven Tracker')
+      expect(study.visibility).toBe('public')
+    })
+
+    it('leaves a project without visible case-study text as one record citing /projects', () => {
+      const without = chunkFlatRecord('projects', project)
+      const blank = chunkFlatRecord('projects', {
+        ...project,
+        caseStudy: lexical(['\u200b \t']),
+      })
+
+      expect(without).toHaveLength(1)
+      expect(blank).toEqual(without)
+      expect(without[0].sourceUrl).toBe('/projects')
+    })
+
+    it('needs a slug to cite the case study, as the page does', () => {
+      const chunks = chunkFlatRecord('projects', {
+        ...project,
+        slug: '',
+        caseStudy: lexical(['Body.']),
+      })
+
+      expect(chunks).toHaveLength(1)
+      expect(chunks[0].sourceUrl).toBe('/projects')
+    })
+  })
+
   it('renders a current role as Present', () => {
     const [chunk] = chunkFlatRecord('work-history', {
       id: 4,

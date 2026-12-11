@@ -12,7 +12,23 @@ import {
   deleteCorvusEmbeddings,
   refreshCorvusEmbeddings,
 } from '@/hooks/corvusEmbeddings'
+import { capturePublishedSlug } from '@/hooks/capturePublishedSlug'
+import { createPathRedirect } from '@/hooks/createPathRedirect'
 import { refuseDraftWithoutTransaction } from '@/hooks/refuseDraftWithoutTransaction'
+import {
+  captureServedBeforeDelete,
+  captureServedForBpos,
+  queueBposDeployOnChange,
+  queueBposDeployOnDelete,
+} from '@/hooks/queueBposDeployHook'
+import {
+  revalidateProjectPath,
+  revalidateProjectPathDelete,
+} from '@/hooks/revalidateProjectPath'
+import {
+  lastPublishedSlugField,
+  trackLastPublishedSlug,
+} from '@/hooks/trackLastPublishedSlug'
 
 /**
  * A GitHub repository address: `https://github.com/<owner>/<repo>`, exactly.
@@ -156,16 +172,21 @@ export const validateRepository: TextFieldValidation = (value, options) => {
  *   project when it is published and deletes its rows when it is unpublished,
  *   the way it treats Posts and Pages.
  * - The purge hooks run on every save, publish and unpublish included, and
- *   purge the `projects` tag and `/projects`.
- * - **The slug is unique** (#581): `/projects/<slug>` (#582) and bpOS's
- *   canonical link resolve a project by it, so two projects may not share
- *   one. The migration that added the constraint refuses to run over
- *   duplicate slugs rather than rewrite one.
- * - **The slug freezes at publish** (#581): `enforceSlugFreeze` keeps a
- *   published project's slug unless the editor unlocks it, through
- *   `SLUG_FROZEN_UNROUTED_COLLECTIONS` in `slugPaths.ts`. The rename redirect
- *   (`createPathRedirect`) and preview paths wait for #582, which routes
- *   `/projects/<slug>`.
+ *   purge the `projects` tag, `/projects` and the project's own
+ *   `/projects/<slug>` (#582), the old path too after a rename.
+ * - **The slug is unique and required** (#581, #582): `/projects/<slug>` and
+ *   bpOS's canonical link resolve a project by it, so two projects may not
+ *   share one and none may lack one. The migration that added the unique
+ *   constraint refuses to run over duplicate slugs rather than rewrite one.
+ * - **The slug is routed** (#582): `projects` is in `SLUG_ROUTED_COLLECTIONS`,
+ *   so `enforceSlugFreeze` keeps a published project's slug unless the editor
+ *   unlocks it, and a published rename leaves a redirect from the old
+ *   `/projects/<slug>` (`capturePublishedSlug` → `createPathRedirect`). That
+ *   holds through an unpublish and republish under a new slug too:
+ *   `lastPublishedSlug` remembers the slug the project was last served at.
+ *   `/projects/<slug>` renders only a project with a case study; a project
+ *   without one still gets the freeze and the redirect, so a link made
+ *   before a case study is added keeps working after.
  */
 export const Projects: CollectionConfig = {
   slug: 'projects',
@@ -272,6 +293,7 @@ export const Projects: CollectionConfig = {
     },
     ...slugField('title', {
       slugOverrides: {
+        required: true,
         unique: true,
         admin: {
           description:
@@ -279,16 +301,30 @@ export const Projects: CollectionConfig = {
         },
       },
     }),
+    lastPublishedSlugField,
   ],
   hooks: {
-    beforeChange: [refuseDraftWithoutTransaction],
+    // `capturePublishedSlug` reads the stored `lastPublishedSlug` before
+    // `trackLastPublishedSlug` sets this write's.
+    beforeChange: [
+      refuseDraftWithoutTransaction,
+      capturePublishedSlug,
+      trackLastPublishedSlug,
+      captureServedForBpos,
+    ],
     afterChange: [
       revalidateCollectionTag('projects', ['/projects']),
+      revalidateProjectPath,
+      createPathRedirect,
       refreshCorvusEmbeddings('projects'),
+      queueBposDeployOnChange,
     ],
+    beforeDelete: [captureServedBeforeDelete],
     afterDelete: [
       revalidateCollectionTagDelete('projects', ['/projects']),
+      revalidateProjectPathDelete,
       deleteCorvusEmbeddings('projects'),
+      queueBposDeployOnDelete,
     ],
   },
   versions: {

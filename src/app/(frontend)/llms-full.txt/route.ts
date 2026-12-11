@@ -1,4 +1,7 @@
+import { connection } from 'next/server'
+
 import { getAllArticles } from '@/lib/articles'
+import { getCmsProjectCaseStudies } from '@/lib/cms/projectsRepo'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 import {
   getPublicSortedArticles,
@@ -8,9 +11,6 @@ import { getSiteUrl } from '@/lib/site'
 import { publicPathFor } from '@/fields/slug/slugPaths'
 
 const MAX_ARTICLES = 200
-// #76 Piece 1: `export const revalidate = 3600` removed (incompatible with
-// `cacheComponents`; removal-only). The Response sets `Cache-Control:
-// s-maxage=3600` below, so CDN caching is preserved; Piece 2 may restore ISR.
 
 function formatOptionalList(label: string, values?: string[]) {
   if (!values || values.length === 0) return null
@@ -18,10 +18,17 @@ function formatOptionalList(label: string, values?: string[]) {
 }
 
 export async function GET() {
+  // Assemble at request time so an incomplete index cannot enter Next's route cache.
+  await connection()
+
   const siteUrl = getSiteUrl()
-  const [settings, allArticles] = await Promise.all([
+  const [settings, allArticles, caseStudies] = await Promise.all([
     getCmsSiteSettings(),
     getAllArticles(),
+    getCmsProjectCaseStudies().catch(() => {
+      console.error('[llms-full.txt] Could not read project case studies.')
+      return null
+    }),
   ])
 
   const canonicalSiteUrl = (settings.canonicalUrl || siteUrl).replace(
@@ -69,6 +76,24 @@ export async function GET() {
     '',
     '## Content Corpus',
     ...articleBlocks,
+    // #582: each published project's case study, when any has one.
+    ...(!caseStudies?.length
+      ? []
+      : [
+          '## Project Case Studies',
+          '',
+          ...caseStudies.flatMap((project) => [
+            `### ${sanitizeInlineMarkdown(project.title)}`,
+            `- URL: ${canonicalSiteUrl}${publicPathFor('projects', project)}`,
+            ...(project.updatedAt
+              ? [`- Updated: ${sanitizeInlineMarkdown(project.updatedAt)}`]
+              : []),
+            ...(project.description
+              ? [`- Summary: ${sanitizeInlineMarkdown(project.description)}`]
+              : []),
+            '',
+          ]),
+        ]),
     `Generated from live CMS data at ${canonicalSiteUrl}.`,
   ]
 
@@ -76,7 +101,10 @@ export async function GET() {
     status: 200,
     headers: {
       'content-type': 'text/plain; charset=utf-8',
-      'cache-control': 's-maxage=3600, stale-while-revalidate=86400',
+      'cache-control':
+        caseStudies === null
+          ? 'no-store'
+          : 's-maxage=3600, stale-while-revalidate=86400',
     },
   })
 }

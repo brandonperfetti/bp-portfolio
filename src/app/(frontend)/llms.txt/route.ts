@@ -1,4 +1,7 @@
+import { connection } from 'next/server'
+
 import { getAllArticles } from '@/lib/articles'
+import { getCmsProjectCaseStudies } from '@/lib/cms/projectsRepo'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 import {
   getRecentlyPublishedArticles,
@@ -9,15 +12,19 @@ import { getSiteUrl } from '@/lib/site'
 import { publicPathFor } from '@/fields/slug/slugPaths'
 
 const MAX_ARTICLES = 50
-// #76 Piece 1: `export const revalidate = 3600` removed (incompatible with
-// `cacheComponents`; removal-only). The Response sets `Cache-Control:
-// s-maxage=3600` below, so CDN caching is preserved; Piece 2 may restore ISR.
 
 export async function GET() {
+  // Assemble at request time so an incomplete index cannot enter Next's route cache.
+  await connection()
+
   const siteUrl = getSiteUrl()
-  const [settings, allArticles] = await Promise.all([
+  const [settings, allArticles, caseStudies] = await Promise.all([
     getCmsSiteSettings(),
     getAllArticles(),
+    getCmsProjectCaseStudies().catch(() => {
+      console.error('[llms.txt] Could not read project case studies.')
+      return null
+    }),
   ])
 
   const canonicalSiteUrl = (settings.canonicalUrl || siteUrl).replace(
@@ -63,6 +70,21 @@ export async function GET() {
           return `- [${title}](${url}) - ${description}`
         })),
     '',
+    // #582: each published project's case study, when any has one.
+    ...(!caseStudies?.length
+      ? []
+      : [
+          '## Project Case Studies',
+          ...caseStudies.map((project) => {
+            const title = sanitizeInlineMarkdown(project.title)
+            const description = sanitizeInlineMarkdown(project.description)
+            const url = `${canonicalSiteUrl}${publicPathFor('projects', project)}`
+            return description
+              ? `- [${title}](${url}) - ${description}`
+              : `- [${title}](${url})`
+          }),
+          '',
+        ]),
     `Generated from live CMS data at ${canonicalSiteUrl}.`,
   ]
 
@@ -70,7 +92,10 @@ export async function GET() {
     status: 200,
     headers: {
       'content-type': 'text/plain; charset=utf-8',
-      'cache-control': 's-maxage=3600, stale-while-revalidate=86400',
+      'cache-control':
+        caseStudies === null
+          ? 'no-store'
+          : 's-maxage=3600, stale-while-revalidate=86400',
     },
   })
 }

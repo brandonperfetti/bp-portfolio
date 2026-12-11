@@ -121,6 +121,27 @@ describe('getBposSnapshot (#568)', () => {
     expect(Number.isNaN(Date.parse(snapshot.generatedAt))).toBe(false)
   })
 
+  it('projects the CMS identity and site description without changing the v1 fields', async () => {
+    findGlobal.mockImplementation(async ({ slug }) =>
+      slug === 'identity'
+        ? { name: 'Brandon Perfetti', jobTitle: 'Senior Software Engineer' }
+        : {
+            defaultSeo: { description: 'The description from Site Settings.' },
+          },
+    )
+
+    const { identity } = await getBposSnapshot()
+
+    expect(identity).toMatchObject({
+      name: 'Brandon Perfetti',
+      jobTitle: 'Senior Software Engineer',
+      summary: 'The description from Site Settings.',
+    })
+    expect(findGlobal).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: 'site-settings', overrideAccess: false }),
+    )
+  })
+
   it('reads every collection anonymously, unpaged, published only, in the agreed order', async () => {
     await getBposSnapshot()
     const reads = find.mock.calls.map(([args]) => args)
@@ -351,6 +372,7 @@ describe('getBposSnapshot (#568)', () => {
       [
         'certifications',
         'global_identity',
+        'global_site-settings',
         'pages',
         'posts',
         'projects',

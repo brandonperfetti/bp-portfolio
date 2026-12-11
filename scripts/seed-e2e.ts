@@ -71,37 +71,38 @@ const ABOUT_SUBTITLE =
 const ABOUT_BODY =
   'I lead and contribute across diverse teams, shifting between strategic planning and hands-on implementation as the work demands. That adaptability keeps teams aligned in fast-moving, ambiguous environments and turns complex product goals into reliable, user-focused software.'
 
-/** A minimal Lexical rich-text value (one paragraph) for a seeded post body. */
-const lexicalParagraph = (text: string) => ({
+/** A minimal Lexical rich-text value, one paragraph per string. */
+const lexicalParagraphs = (texts: string[]) => ({
   root: {
     type: 'root',
     format: '' as const,
     indent: 0,
     version: 1,
     direction: 'ltr' as const,
-    children: [
-      {
-        type: 'paragraph',
-        format: '' as const,
-        indent: 0,
-        version: 1,
-        direction: 'ltr' as const,
-        textFormat: 0,
-        children: [
-          {
-            type: 'text',
-            text,
-            format: 0,
-            style: '',
-            mode: 'normal' as const,
-            detail: 0,
-            version: 1,
-          },
-        ],
-      },
-    ],
+    children: texts.map((text) => ({
+      type: 'paragraph',
+      format: '' as const,
+      indent: 0,
+      version: 1,
+      direction: 'ltr' as const,
+      textFormat: 0,
+      children: [
+        {
+          type: 'text',
+          text,
+          format: 0,
+          style: '',
+          mode: 'normal' as const,
+          detail: 0,
+          version: 1,
+        },
+      ],
+    })),
   },
 })
+
+/** A minimal Lexical rich-text value (one paragraph) for a seeded post body. */
+const lexicalParagraph = (text: string) => lexicalParagraphs([text])
 
 const run = async () => {
   const payload = await getPayload({ config })
@@ -202,6 +203,11 @@ const run = async () => {
         slugLock: true,
         description: project.description,
         sortOrder: project.sortOrder,
+        link: project.link ?? null,
+        repository: project.repository ?? null,
+        caseStudy: project.caseStudy
+          ? lexicalParagraphs(project.caseStudy)
+          : null,
         // Projects have drafts (#581), and a new document is a draft by
         // default; the grid shows published projects only.
         _status: 'published' as const,

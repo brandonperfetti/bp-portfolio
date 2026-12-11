@@ -663,3 +663,47 @@ export const CAREER_FIXTURE_DOCS: SiteFixtureDoc[] = [
   ...SITE_FIXTURE_DOCS.filter((entry) => entry.collection !== 'work-history'),
   ABOUT_PAGE_FIXTURE,
 ]
+
+/**
+ * The corpus the case-study block retrieves from (#582): the default corpus
+ * with the Portfolio project given its production slug and a case study.
+ *
+ * @remarks **The case-study body is SYNTHETIC.** No production project had a
+ * case study when #582 shipped, so there was none to capture. Its two
+ * paragraphs state only what this repository already records as true of the
+ * site (`AGENTS.md`'s product line and invariants), so an answer built from
+ * them is still true of Brandon's portfolio. Replace it with the real case
+ * study once one is published. The slug, `bp-portfolio`, is production's.
+ *
+ * Opt-in, NOT in {@link SITE_FIXTURE_DOCS}, so every other block retrieves
+ * the corpus its recorded scores were measured against, and the block's
+ * retriever and citation allow-list are built from this one list.
+ */
+export const CASE_STUDY_FIXTURE_DOCS: SiteFixtureDoc[] = SITE_FIXTURE_DOCS.map(
+  (entry) =>
+    entry.collection === 'projects' && entry.doc.id === 11
+      ? {
+          ...entry,
+          doc: {
+            ...entry.doc,
+            slug: 'bp-portfolio',
+            caseStudy: {
+              root: {
+                children: [
+                  lexicalNode('heading', 'Publishing without a deploy'),
+                  lexicalNode(
+                    'paragraph',
+                    'Payload CMS is the only content source, embedded in the Next.js app, so Brandon publishes and rearranges everything from the CMS without a deploy.',
+                  ),
+                  lexicalNode('heading', 'Two rules every screen keeps'),
+                  lexicalNode(
+                    'paragraph',
+                    'Every animated surface honours reduced motion with a static, working fallback, and light and dark theme parity is an acceptance criterion for every UI change.',
+                  ),
+                ],
+              },
+            },
+          },
+        }
+      : entry,
+)
