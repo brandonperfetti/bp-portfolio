@@ -836,11 +836,19 @@ export async function check(options: {
       continue
     }
     if (entry.unserved?.length) {
+      // Only a copied or unchanged entry proves another store served the
+      // file; an error entry means the copy failed too (#584).
+      const served = entry.status === 'copied' || entry.status === 'unchanged'
+      const gone = entry.unserved.some((store) => store.status === 404)
       failures.push({
         pathname,
-        reason: entry.unserved.some((store) => store.status === 404)
-          ? 'gone from the store of a database that names it (404), though another store serves it'
-          : 'a store of a database that names it did not answer for it',
+        reason: served
+          ? gone
+            ? 'gone from the store of a database that names it (404), though another store serves it'
+            : 'a store of a database that names it did not answer for it'
+          : gone
+            ? 'the backup could not copy it, and a store of a database that names it answered 404'
+            : 'the backup could not copy it, and a store of a database that names it did not answer for it',
       })
       continue
     }
