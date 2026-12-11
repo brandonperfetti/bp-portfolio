@@ -359,7 +359,7 @@ describe.skipIf(!connectionString)(
       expect(await jobs()).toHaveLength(1)
     })
 
-    it('runs no job until its save has had the settle minute to commit', async () => {
+    it('runs no job until the settle minute is up', async () => {
       await project('published')
 
       expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 0 })
@@ -386,6 +386,82 @@ describe.skipIf(!connectionString)(
       expect(await jobs()).toHaveLength(1)
       expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 0 })
       expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    // The save's transaction is held open past any deadline, as a slow save
+    // would hold it, and the job must still wait for its commit.
+    const holdSave = async (id: number) => {
+      const { createLocalReq } = await import('payload')
+      const db = payload.db as unknown as PostgresAdapter
+      const req = await createLocalReq({}, payload)
+      const key = (await db.beginTransaction())!
+      req.transactionID = key
+      await payload.update({
+        collection: 'projects',
+        id,
+        data: { title: `Held open ${randomUUID()}` },
+        overrideAccess: true,
+        req,
+      })
+      return {
+        commit: () => db.commitTransaction(key),
+        rollBack: () => db.rollbackTransaction(key),
+      }
+    }
+
+    it('lets no run see a new job until the save behind it commits', async () => {
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+      const id = await project('published')
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+      const save = await holdSave(id)
+
+      expect(await jobs()).toEqual([])
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 0 })
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      await save.commit()
+      expect(await jobs()).toHaveLength(1)
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 1 })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves no job behind a save that is rolled back', async () => {
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+      const id = await project('published')
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+      const save = await holdSave(id)
+
+      await save.rollBack()
+      expect(await jobs()).toEqual([])
+    })
+
+    it('runs a waiting job that an open save found only after that save commits', async () => {
+      const id = await project('published')
+      // Due already, so only the open save can hold it back.
+      await client.query(
+        `UPDATE payload_jobs SET wait_until = now() - interval '1 second'
+          WHERE task_slug = $1`,
+        [BPOS_DEPLOY_TASK],
+      )
+      const save = await holdSave(id)
+      // Its deadline then passes while the save is still open. The row the
+      // save holds is skipped, so this moves only a job the save left alone.
+      await client.query(
+        `UPDATE payload_jobs SET wait_until = now() - interval '1 second'
+          WHERE id IN (SELECT id FROM payload_jobs WHERE task_slug = $1
+                        FOR UPDATE SKIP LOCKED)`,
+        [BPOS_DEPLOY_TASK],
+      )
+
+      const running = runBposDeploy(payload)
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      await save.commit()
+      await running
+      await runDue()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(await jobs()).toEqual([])
     })
 
     it('queues one job when ten changes race', async () => {
