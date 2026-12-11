@@ -361,6 +361,43 @@ describe.skipIf(!connectionString)(
       expect(await jobs()).toHaveLength(1)
     })
 
+    it.each([
+      [
+        'a published post edit',
+        async () => {
+          vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+          const id = await post('published')
+          vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+          await payload.update({
+            collection: 'posts',
+            id,
+            data: { title: 'Edited published post' },
+            overrideAccess: true,
+          })
+        },
+      ],
+      [
+        'a certification publish',
+        async () => {
+          await certification('published')
+        },
+      ],
+      [
+        'an Identity save',
+        async () => {
+          await payload.updateGlobal({
+            slug: 'identity',
+            data: { jobTitle: `Role ${randomUUID()}` },
+            overrideAccess: true,
+          })
+        },
+      ],
+    ] as const)('queues a job for %s alone', async (_name, change) => {
+      expect(await jobs()).toEqual([])
+      await change()
+      expect(await jobs()).toHaveLength(1)
+    })
+
     it('queues one job for a Site Settings save, which feeds the bpOS summary', async () => {
       await payload.updateGlobal({
         slug: 'site-settings',
@@ -376,13 +413,6 @@ describe.skipIf(!connectionString)(
 
       expect(await runBposDeploy(payload)).toEqual({ failed: 0, succeeded: 0 })
       expect(fetchMock).not.toHaveBeenCalled()
-      const { rows } = await client.query(
-        `SELECT extract(epoch FROM wait_until - now()) * 1000 AS ms
-           FROM payload_jobs WHERE task_slug = $1`,
-        [BPOS_DEPLOY_TASK],
-      )
-      expect(Number(rows[0].ms)).toBeGreaterThan(BPOS_DEPLOY_SETTLE_MS - 10_000)
-      expect(Number(rows[0].ms)).toBeLessThanOrEqual(BPOS_DEPLOY_SETTLE_MS)
     })
 
     it('holds a waiting job back for a change it absorbs', async () => {
@@ -430,6 +460,13 @@ describe.skipIf(!connectionString)(
           await db.commitTransaction(key)
           openSaves.delete(rollBack)
         },
+        async settleDelay() {
+          const { rows } = await db.sessions[key].db.execute(
+            `SELECT extract(epoch FROM wait_until - now()::timestamptz(3)) * 1000 AS ms
+               FROM payload_jobs WHERE task_slug = '${BPOS_DEPLOY_TASK}'`,
+          )
+          return Number(rows[0]?.ms)
+        },
         // The save's own deadline passes while the save is still open: the
         // job is made due inside the save's transaction, where it was written.
         makeDue: () =>
@@ -443,6 +480,16 @@ describe.skipIf(!connectionString)(
         },
       }
     }
+
+    it('measures the settle interval from the save transaction start', async () => {
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+      const id = await project('published')
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+      const save = await holdSave(id)
+
+      expect(await save.settleDelay()).toBe(BPOS_DEPLOY_SETTLE_MS)
+      await save.rollBack()
+    })
 
     it('lets no run see a new job until the save behind it commits', async () => {
       vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
@@ -515,8 +562,9 @@ describe.skipIf(!connectionString)(
       expect(fetchMock).not.toHaveBeenCalled()
 
       await save.commit()
-      await running
-      await runDue()
+      expect(await running).toEqual({ failed: 0, succeeded: 0 })
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 1 })
       expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(await jobs()).toEqual([])
     })

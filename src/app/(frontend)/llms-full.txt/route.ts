@@ -23,7 +23,10 @@ export async function GET() {
   const [settings, allArticles, caseStudies] = await Promise.all([
     getCmsSiteSettings(),
     getAllArticles(),
-    getCmsProjectCaseStudies(),
+    getCmsProjectCaseStudies().catch(() => {
+      console.error('[llms-full.txt] Could not read project case studies.')
+      return null
+    }),
   ])
 
   const canonicalSiteUrl = (settings.canonicalUrl || siteUrl).replace(
@@ -72,7 +75,7 @@ export async function GET() {
     '## Content Corpus',
     ...articleBlocks,
     // #582: each published project's case study, when any has one.
-    ...(caseStudies.length === 0
+    ...(!caseStudies?.length
       ? []
       : [
           '## Project Case Studies',
@@ -96,7 +99,10 @@ export async function GET() {
     status: 200,
     headers: {
       'content-type': 'text/plain; charset=utf-8',
-      'cache-control': 's-maxage=3600, stale-while-revalidate=86400',
+      'cache-control':
+        caseStudies === null
+          ? 'no-store'
+          : 's-maxage=3600, stale-while-revalidate=86400',
     },
   })
 }
