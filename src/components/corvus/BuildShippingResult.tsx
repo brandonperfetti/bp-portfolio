@@ -40,6 +40,16 @@ export function BuildShippingResult({
       <ul className="space-y-1">
         {chart.series.map((series) => (
           <li key={series.metric}>
+            {presentation !== 'table' && series.status === 'ok' && (
+              <span
+                aria-hidden="true"
+                className={
+                  series.metric === 'mergedPullRequests'
+                    ? 'mr-1 inline-block w-3 border-t-2 border-teal-600 align-middle'
+                    : 'mr-1 inline-block w-3 border-t-2 border-dashed border-violet-500 align-middle'
+                }
+              />
+            )}
             {metricName[series.metric]}{' '}
             {series.status === 'ok'
               ? `· Snapshot ${new Date(series.asOf).toISOString().slice(0, 16).replace('T', ' ')} UTC${series.refreshFailed ? ' · refresh failed' : ''}`
