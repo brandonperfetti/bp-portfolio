@@ -2,19 +2,28 @@
  * The collections whose `slug` is a public URL segment, and the path prefix
  * each one is served under.
  *
- * @remarks Deliberately just two entries. `slugField()` is shared by Posts,
- * Pages, Projects, Categories, Tags and Authors, but only Posts and Pages are
- * slug-routed in `src/app/(frontend)` (`/articles/[slug]` and
- * `/[...segments]`) — the other four carry a slug for admin/API convenience and
- * no public URL depends on it. Scoping the freeze + auto-redirect machinery to
- * this map is what keeps a taxonomy rename from paying for a URL contract it
- * does not have. It is also exactly the collection set `redirectsPlugin` is
- * configured for (`src/plugins/index.ts`), so a redirect row can always be
- * written for a freeze-protected rename.
+ * @remarks `slugField()` is shared by Posts, Pages, Projects, Categories, Tags,
+ * Authors, Certifications and Work History, but only these three are
+ * slug-routed in `src/app/(frontend)`: `/articles/[slug]`, `/[...segments]`
+ * and `/projects/[slug]` (#582). The others carry a slug for admin, API or
+ * bpOS addressing and no public URL depends on it. Membership turns on the
+ * slug freeze at publish (`enforceSlugFreeze`), the rename redirect
+ * (`createPathRedirect`) and `publicPathFor`. Scoping that machinery to this
+ * map keeps a taxonomy rename from paying for a URL contract it does not
+ * have. It is also exactly the collection set `redirectsPlugin` is configured
+ * for (`src/plugins/index.ts`), so a redirect row can always be written for a
+ * freeze-protected rename.
+ *
+ * Projects (#582): `/projects/<slug>` serves only a published project with a
+ * case study, and every other project slug 404s. A project without one is
+ * still routed here, so its slug freezes at publish and a rename still leaves
+ * a redirect: bpOS links to `/projects/<slug>` (#568), and a case study added
+ * later must not break a link made earlier.
  */
 export const SLUG_ROUTED_COLLECTIONS = {
   posts: '/articles',
   pages: '',
+  projects: '/projects',
 } as const
 
 /** A collection slug that appears in a public URL. */
@@ -27,32 +36,16 @@ export const isSlugRoutedCollection = (
   Object.prototype.hasOwnProperty.call(SLUG_ROUTED_COLLECTIONS, collectionSlug)
 
 /**
- * Collections whose published slug is frozen although no route serves it yet.
+ * The slug-routed collections that store a computed `path` beside the slug.
  *
- * @remarks Projects (#581): `/projects/<slug>` (#582) and bpOS's link to it
- * key on the slug, so it has to stop moving at publish now, before the route
- * exists. Projects deliberately stay out of {@link SLUG_ROUTED_COLLECTIONS}:
- * membership there also turns on rename redirects, preview paths and
- * `publicPathFor`, all of which would name a URL that 404s until #582 lands.
- * #582 moves `projects` into that map and empties this list.
+ * @remarks Pages always carry one and Posts carry one once placed under a
+ * page (#153). Projects have no hierarchy and no `path` field, so a read that
+ * selects `path` must not ask Projects for it.
  */
-export const SLUG_FROZEN_UNROUTED_COLLECTIONS = ['projects'] as const
-
-/** A collection whose published slug {@link enforceSlugFreeze} protects. */
-export type SlugFrozenCollection =
-  SlugRoutedCollection | (typeof SLUG_FROZEN_UNROUTED_COLLECTIONS)[number]
-
-/**
- * Type guard for the slug freeze's scope: every slug-routed collection, plus
- * {@link SLUG_FROZEN_UNROUTED_COLLECTIONS}.
- */
-export const isSlugFrozenCollection = (
+export const hasStoredPath = (
   collectionSlug: string,
-): collectionSlug is SlugFrozenCollection =>
-  isSlugRoutedCollection(collectionSlug) ||
-  (SLUG_FROZEN_UNROUTED_COLLECTIONS as readonly string[]).includes(
-    collectionSlug,
-  )
+): collectionSlug is 'pages' | 'posts' =>
+  collectionSlug === 'pages' || collectionSlug === 'posts'
 
 /**
  * The Pages slug that designates the site root — the document served at `/`.
@@ -162,6 +155,12 @@ export const publicPathFor = (
   const slug = typeof doc?.slug === 'string' && doc.slug ? doc.slug : null
 
   const path = typeof doc?.path === 'string' && doc.path ? doc.path : null
+
+  if (collectionSlug === 'projects') {
+    // No hierarchy: a project is served at its slug under `/projects`, and
+    // never at a stored `path` (Projects have none).
+    return slug ? `${SLUG_ROUTED_COLLECTIONS.projects}/${slug}` : null
+  }
 
   if (collectionSlug === 'posts') {
     // A placed post is served at its own path, exactly like a page (#153). An

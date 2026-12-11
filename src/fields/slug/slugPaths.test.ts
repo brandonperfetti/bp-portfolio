@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   ROOT_PAGE_SLUG,
-  isSlugFrozenCollection,
+  hasStoredPath,
   isSlugRoutedCollection,
   publicPathFor,
   publicPathForSlug,
@@ -142,27 +142,47 @@ describe('publicPathFor', () => {
 })
 
 describe('isSlugRoutedCollection', () => {
-  it('admits exactly posts and pages', () => {
+  it('admits exactly posts, pages and projects (#582)', () => {
     expect(isSlugRoutedCollection('posts')).toBe(true)
     expect(isSlugRoutedCollection('pages')).toBe(true)
+    expect(isSlugRoutedCollection('projects')).toBe(true)
     expect(isSlugRoutedCollection('categories')).toBe(false)
+    expect(isSlugRoutedCollection('certifications')).toBe(false)
     expect(isSlugRoutedCollection('toString')).toBe(false)
   })
 })
 
-describe('isSlugFrozenCollection (#581)', () => {
-  it('freezes every routed collection plus Projects, ahead of their route', () => {
-    expect(isSlugFrozenCollection('posts')).toBe(true)
-    expect(isSlugFrozenCollection('pages')).toBe(true)
-    expect(isSlugFrozenCollection('projects')).toBe(true)
-    expect(isSlugFrozenCollection('categories')).toBe(false)
-    expect(isSlugFrozenCollection('toString')).toBe(false)
+describe('hasStoredPath (#582)', () => {
+  it('is true only for the collections with a computed path column', () => {
+    expect(hasStoredPath('pages')).toBe(true)
+    expect(hasStoredPath('posts')).toBe(true)
+    expect(hasStoredPath('projects')).toBe(false)
+  })
+})
+
+describe('publicPathFor projects (#582)', () => {
+  it('serves a project at /projects/<slug>', () => {
+    expect(publicPathFor('projects', { slug: 'corvus' })).toBe(
+      '/projects/corvus',
+    )
+    expect(publicPathForSlug('projects', 'corvus')).toBe('/projects/corvus')
   })
 
-  it('keeps Projects out of the routed set until #582 adds the route', () => {
-    // Routed membership also turns on rename redirects and preview paths,
-    // which would name a URL that 404s before #582.
-    expect(isSlugRoutedCollection('projects')).toBe(false)
-    expect(publicPathFor('projects', { slug: 'x' })).toBeNull()
+  it('ignores a stray path: Projects have no hierarchy', () => {
+    expect(publicPathFor('projects', { slug: 'corvus', path: 'work/x' })).toBe(
+      '/projects/corvus',
+    )
+  })
+
+  it('never maps the root-page slug to /', () => {
+    expect(publicPathFor('projects', { slug: ROOT_PAGE_SLUG })).toBe(
+      `/projects/${ROOT_PAGE_SLUG}`,
+    )
+  })
+
+  it('has no path without a slug', () => {
+    expect(publicPathFor('projects', { slug: '' })).toBeNull()
+    expect(publicPathFor('projects', {})).toBeNull()
+    expect(publicPathFor('projects', null)).toBeNull()
   })
 })

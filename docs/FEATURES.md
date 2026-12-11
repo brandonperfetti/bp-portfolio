@@ -22,6 +22,26 @@
   `postRollup` block — by category, or by placement — in a card grid, the
   stacked list, or a compact dated index (#152).
 
+## Project case studies (`/projects/[slug]`)
+
+- A published project with a case study is served at `/projects/<slug>`
+  (#582): `getCmsProjectBySlug` → `ProjectCaseStudyView` → `ArticleLayout` +
+  `ArticleBody`, with the description as a lead, then the live link,
+  repository and tech badges. Every other slug 404s. A slug the project used
+  to have redirects to the current one through the `redirects` collection.
+- "Has a case study" is one rule (`hasCaseStudy`,
+  `src/lib/content/hasVisibleContent.ts`): a slug and a case study with
+  visible text. The page, the `/projects` cards, the sitemap, `llms.txt`,
+  Corvus's citations and the bpOS snapshot all ask it.
+- On `/projects`, a card links to its case study ("Read the case study") only
+  when there is one; otherwise it still links out to the live site.
+- Metadata: canonical, Open Graph article and Twitter card, plus CreativeWork
+  and BreadcrumbList JSON-LD. The share image is chosen as an article's is
+  (`resolveArticleSocialImage`): the cover, the generated card at
+  `/api/og/project/<slug>`, or the site default, by the generated-OG setting.
+- Publish, unpublish and edit purge the page's path (`revalidateProjectPath`),
+  and a rename's old path too.
+
 ## Pages and sections (`/[...segments]`)
 
 - A page gets a nested URL by pointing its **Parent** at another page —

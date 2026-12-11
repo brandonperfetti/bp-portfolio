@@ -82,20 +82,37 @@ const makeHarness = (existing: FindResult = { docs: [] }) => {
     rawReq: req,
     update,
     /** `payload.find` routed by collection: redirects vs the published-row probe. */
-    makeReq: (publishedSlug: null | string, publishedPath?: string) => {
+    makeReq: (
+      publishedSlug: null | string,
+      publishedPath?: string,
+      lastPublishedSlug?: string,
+    ) => {
       req.payload.find = vi.fn(
-        async ({ collection }: { collection: string }) => {
+        async ({
+          collection,
+          where,
+        }: {
+          collection: string
+          where?: Record<string, unknown>
+        }) => {
           req.context = { ...req.context }
-          return collection === 'redirects'
-            ? await findRedirects()
-            : {
-                docs:
-                  publishedSlug === null
-                    ? []
-                    : [{ path: publishedPath, slug: publishedSlug }],
-              }
+          if (collection === 'redirects') return await findRedirects()
+          // The main-table read (`findMainTableRow`) filters by id alone; the
+          // published-row probe adds `_status` under `and`.
+          if (lastPublishedSlug !== undefined && !where?.and) {
+            return { docs: [{ lastPublishedSlug }] }
+          }
+          return {
+            docs:
+              publishedSlug === null
+                ? []
+                : [{ path: publishedPath, slug: publishedSlug }],
+          }
         },
       )
+      // `readServedDoc` reads the row only for a projected document; none of
+      // these fixtures is one, except where a test sets its own.
+      req.payload.findByID ??= vi.fn(async () => null)
       return req as never
     },
   }
@@ -111,6 +128,7 @@ const publish = async ({
   data,
   doc,
   existing = { docs: [] } as FindResult,
+  lastPublishedSlug,
   originalDoc,
   publishedPath,
   publishedSlug,
@@ -120,13 +138,15 @@ const publish = async ({
   data: Record<string, unknown>
   doc: Record<string, unknown>
   existing?: FindResult
+  /** A project's main-table `lastPublishedSlug` (#582). */
+  lastPublishedSlug?: string
   originalDoc: Record<string, unknown> | undefined
   /** The published row's stored `path` column, when the document was placed. */
   publishedPath?: string
   publishedSlug: null | string
 }) => {
   const harness = makeHarness(existing)
-  const req = harness.makeReq(publishedSlug, publishedPath)
+  const req = harness.makeReq(publishedSlug, publishedPath, lastPublishedSlug)
   Object.assign(harness.rawReq.context, context)
   const collection = { slug: collectionSlug }
 
@@ -751,5 +771,185 @@ describe('createPathRedirect', () => {
       } as never),
     ).resolves.toBe(doc)
     expect(harness.logger.error).toHaveBeenCalled()
+  })
+})
+
+/**
+ * #582 acceptance: a published project's path change always leaves a
+ * redirect from the old `/projects/<slug>`, including through an unpublish and
+ * a republish under a new slug.
+ */
+describe('createPathRedirect for Projects (#582)', () => {
+  beforeEach(() => {
+    mocks.revalidatePath.mockReset()
+  })
+
+  it('redirects the old /projects/<slug> on a published rename', async () => {
+    const { create } = await publish({
+      collectionSlug: 'projects',
+      data: { _status: 'published', slug: 'corvus-ai', slugLock: false },
+      doc: { id: 9, _status: 'published', slug: 'corvus-ai' },
+      originalDoc: { id: 9, _status: 'published', slug: 'corvus' },
+      publishedSlug: 'corvus',
+    })
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collection: 'redirects',
+        data: {
+          from: '/projects/corvus',
+          // A project has no subtree.
+          matchDescendants: false,
+          to: {
+            type: 'reference',
+            reference: { relationTo: 'projects', value: 9 },
+          },
+          toPathAtCapture: '/projects/corvus-ai',
+          toCollectionAtCapture: 'projects',
+          toIdAtCapture: '9',
+          type: '301',
+        },
+      }),
+    )
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/projects/corvus')
+  })
+
+  it('redirects the last published slug on an unpublish → republish rename', async () => {
+    // Unpublished, then renamed and republished: there is no published row,
+    // so the old URL comes from `lastPublishedSlug`.
+    const { create } = await publish({
+      collectionSlug: 'projects',
+      data: { _status: 'published', slug: 'corvus-ai', slugLock: false },
+      doc: { id: 9, _status: 'published', slug: 'corvus-ai' },
+      // The latest version is a draft restored from an older one, so its
+      // copy names a slug that was never the last served: only the main
+      // table's value counts.
+      lastPublishedSlug: 'corvus',
+      originalDoc: {
+        id: 9,
+        _status: 'draft',
+        lastPublishedSlug: 'older-than-corvus',
+        slug: 'corvus-ai',
+      },
+      publishedSlug: null,
+    })
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          from: '/projects/corvus',
+          to: {
+            type: 'reference',
+            reference: { relationTo: 'projects', value: 9 },
+          },
+        }),
+      }),
+    )
+  })
+
+  it('writes nothing when a republish keeps the slug', async () => {
+    const { create, update } = await publish({
+      collectionSlug: 'projects',
+      data: { _status: 'published', slug: 'corvus' },
+      doc: { id: 9, _status: 'published', slug: 'corvus' },
+      lastPublishedSlug: 'corvus',
+      originalDoc: { id: 9, _status: 'draft', slug: 'corvus' },
+      publishedSlug: null,
+    })
+
+    expect(create).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('reads the stored row when the write was projected with select', async () => {
+    // `payload.update({ select: { title: true } })`: Payload projects the
+    // document before afterChange, so the hook gets no `_status` or `slug`.
+    const harness = makeHarness()
+    const req = harness.makeReq('corvus') as unknown as {
+      context: Record<string, unknown>
+      payload: Record<string, unknown>
+    }
+    req.payload.findByID = vi.fn(async () => ({
+      id: 9,
+      _status: 'published',
+      slug: 'corvus-ai',
+    }))
+    const collection = { slug: 'projects' }
+    await capturePublishedSlug({
+      collection,
+      context: req.context,
+      data: { slug: 'corvus-ai', slugLock: false },
+      operation: 'update',
+      originalDoc: { id: 9, _status: 'published', slug: 'corvus' },
+      req,
+    } as never)
+    await createPathRedirect({
+      collection,
+      context: req.context,
+      doc: { id: 9, title: 'Corvus' },
+      operation: 'update',
+      req,
+    } as never)
+
+    expect(harness.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ from: '/projects/corvus' }),
+      }),
+    )
+  })
+
+  it('writes nothing for a projected DRAFT save, though the stored row is published', async () => {
+    // Payload sets `data._status = 'draft'` on a draft save; the main row it
+    // would re-read still says published, from the last publish.
+    const harness = makeHarness()
+    const req = harness.makeReq('corvus') as unknown as {
+      context: Record<string, unknown>
+      payload: Record<string, unknown>
+    }
+    req.payload.findByID = vi.fn(async () => ({
+      id: 9,
+      _status: 'published',
+      slug: 'corvus',
+    }))
+    // A stale capture from an earlier write on the same request.
+    req.context.previousPublishedPaths = { 'projects:9': '/projects/old' }
+    await createPathRedirect({
+      collection: { slug: 'projects' },
+      context: req.context,
+      data: { _status: 'draft', slug: 'corvus-ai' },
+      doc: { id: 9, title: 'Corvus' },
+      operation: 'update',
+      req,
+    } as never)
+
+    expect(harness.create).not.toHaveBeenCalled()
+    expect(harness.update).not.toHaveBeenCalled()
+  })
+
+  it('writes nothing on the first publish of a project', async () => {
+    const { create } = await publish({
+      collectionSlug: 'projects',
+      data: { _status: 'published', slug: 'new' },
+      doc: { id: 10, _status: 'published', slug: 'new' },
+      originalDoc: { id: 10, _status: 'draft', slug: 'new' },
+      publishedSlug: null,
+    })
+
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('writes nothing while the project stays unpublished', async () => {
+    const { create } = await publish({
+      collectionSlug: 'projects',
+      data: { _status: 'draft', slug: 'corvus-ai' },
+      doc: { id: 9, _status: 'draft', slug: 'corvus-ai' },
+      lastPublishedSlug: 'corvus',
+      originalDoc: { id: 9, _status: 'draft', slug: 'corvus' },
+      publishedSlug: null,
+    })
+
+    expect(create).not.toHaveBeenCalled()
   })
 })

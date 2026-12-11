@@ -3,6 +3,7 @@ import { getPayload } from 'payload'
 
 import configPromise from '@payload-config'
 import {
+  hasStoredPath,
   isSlugRoutedCollection,
   publicPathFor,
   type PathableDoc,
@@ -850,19 +851,26 @@ const collectReferenceIds = (
  * A reference to a deleted document resolves to nothing and its row is
  * dropped, so a dangling redirect 404s rather than throwing.
  *
- * **Also tagged `pages` and `posts` (#262).** The join runs with access control
+ * **Also tagged `pages`, `posts` and `projects` (#262, #582).** The join runs with access control
  * enforced, so a target the anonymous read cannot see (a draft) is dropped the
  * same way, and that shorter list is what gets cached. Publishing the target
  * purges `pages` or `posts`, and `redirects` only when the publish also moves
  * the path and writes a redirect row; without those two tags the old URL
  * kept returning 404 until the `cmsContent` lifetime lapsed or any redirect was
  * saved, and an unpublished target kept being redirected to. The cost is one
- * re-read of this list, on its next request, after any page or post is
- * published, unpublished or deleted.
+ * re-read of this list, on its next request, after any page, post or
+ * project is published, unpublished or deleted.
  */
 export const getCmsRedirects = async (): Promise<CmsRedirect[]> => {
   'use cache: remote'
-  cacheTag(CMS_TAGS.redirects, CMS_TAGS.pages, CMS_TAGS.articles)
+  // `projects` since #582 routed them: a project's publish, unpublish or
+  // rename moves a redirect's destination the same way.
+  cacheTag(
+    CMS_TAGS.redirects,
+    CMS_TAGS.pages,
+    CMS_TAGS.articles,
+    CMS_TAGS.projects,
+  )
   cacheLife('cmsContent')
 
   const payload = await getPayload({ config: configPromise })
@@ -919,8 +927,11 @@ export const getCmsRedirects = async (): Promise<CmsRedirect[]> => {
         // `path` as well as `slug` (#150): a reference row's destination is the
         // target's CURRENT public URL, and for a placed post or a nested page a
         // slug alone spells the wrong one. Selecting one more indexed column is
-        // the whole cost.
-        select: { path: true, slug: true },
+        // the whole cost. Projects store no `path` (#582) and are asked for
+        // the slug alone.
+        select: hasStoredPath(relationTo)
+          ? { path: true, slug: true }
+          : { slug: true },
         where: { id: { in: [...ids] } },
       })
       for (const doc of referenced as Array<PathableDoc & { id?: unknown }>) {

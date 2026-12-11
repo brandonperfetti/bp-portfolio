@@ -567,15 +567,15 @@ Deliberately **not** a Payload collection — it is a derived, rebuildable index
 written by hooks and a backfill script, so it never appears in a generated
 schema snapshot and CI's migration-drift gate stays quiet.
 
-| Column                                | Why it is there                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `embedding vector(1536)`              | `text-embedding-3-small`'s native width (decision D6(a))                                                                                                                                                                                                                                                                                                           |
-| `content`, `content_hash`             | the chunk and the sha256 that makes refresh cheap                                                                                                                                                                                                                                                                                                                  |
-| `collection`, `doc_id`, `chunk_index` | `UNIQUE` together — the upsert key the hooks target                                                                                                                                                                                                                                                                                                                |
-| `title`, `source_url`                 | what a citation is rendered from — `sourceUrlFor` resolves a post through `publicPathFor`, so a **placed** post (#153) is cited at its section path and every unplaced one at `/articles/<slug>`; a `work-history` row is cited at `/work/<slug>`, the role's Page under the `/work` section (#137), falling back to `/` for a row seeded before that slug existed |
-| `visibility`                          | a copy of Posts' `access.visibility`, so retrieval can filter without joining back into Payload                                                                                                                                                                                                                                                                    |
-| `published_at`                        | so scheduled-future posts can be excluded                                                                                                                                                                                                                                                                                                                          |
-| `model`                               | which embedding model wrote the row, so a model change is detectable instead of silently mixing vector spaces                                                                                                                                                                                                                                                      |
+| Column                                | Why it is there                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `embedding vector(1536)`              | `text-embedding-3-small`'s native width (decision D6(a))                                                                                                                                                                                                                                                                                                                                                                                               |
+| `content`, `content_hash`             | the chunk and the sha256 that makes refresh cheap                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `collection`, `doc_id`, `chunk_index` | `UNIQUE` together — the upsert key the hooks target                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `title`, `source_url`                 | what a citation is rendered from — `sourceUrlFor` resolves a post through `publicPathFor`, so a **placed** post (#153) is cited at its section path and every unplaced one at `/articles/<slug>`; a `work-history` row is cited at `/work/<slug>`, the role's Page under the `/work` section (#137), falling back to `/` for a row seeded before that slug existed; a project with a case study at `/projects/<slug>` (#582), any other at `/projects` |
+| `visibility`                          | a copy of Posts' `access.visibility`, so retrieval can filter without joining back into Payload                                                                                                                                                                                                                                                                                                                                                        |
+| `published_at`                        | so scheduled-future posts can be excluded                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `model`                               | which embedding model wrote the row, so a model change is detectable instead of silently mixing vector spaces                                                                                                                                                                                                                                                                                                                                          |
 
 Index: **HNSW** with `vector_cosine_ops`, plus a btree on `(collection, doc_id)`
 for the hooks' per-document path. HNSW rather than IVFFlat because the migration
@@ -649,6 +649,29 @@ over a card grid.
 The cost is the one any added collection carries: every grounded answer's top
 five now competes with Page chunks. The before/after keyed eval is recorded on
 #208.
+
+### Project case studies (#582, 2026-12-09)
+
+A project is one labelled record chunk, cited at `/projects`, until it has a
+case study. Once it has one, by the same rule that serves
+`/projects/<slug>` (`hasCaseStudy` in `src/lib/content/hasVisibleContent.ts`:
+a slug, and a case study with visible text), two things change in
+`chunkFlatRecord`:
+
+- **Every chunk of that project cites `/projects/<slug>`**, the record chunk
+  included, so an answer about the project links its own page rather than the
+  index. A project without one keeps `/projects`, so Corvus never links a
+  case-study URL that 404s.
+- **The case study follows the record** as chunks 1…n, packed like an article
+  body (`packSegments`) and each opened with `<title> — case study`, so a
+  retrieved passage still says which project it is about.
+
+A project without a case study chunks byte-identically to before, so its
+stored rows are not re-embedded. Adding, editing or emptying a case study
+changes the content hash and re-embeds through the ordinary hook. The eval
+block above runs over a synthetic case study for the Portfolio project, stating
+only what this repository records as true of the site; replace it with the
+real one once one is published.
 
 ### What an anonymous visitor can retrieve
 
@@ -1697,7 +1720,11 @@ Two known gaps in that snapshot:
   #560 adds the first two-turn block: a follow-up that names no employer must
   state the fact and cite the page that answers it (`cites-the-answering-page`;
   any other role would pass `cites-the-work-history`), over the same corpus
-  (§ Follow-ups: the previous turn fills empty slots).
+  (§ Follow-ups: the previous turn fills empty slots). #582 adds a
+  case-study block: a question only a project's case study answers must cite
+  `/projects/<slug>` itself (`cites-the-answering-page`), over
+  `CASE_STUDY_FIXTURE_DOCS`, whose one case study is synthetic and labelled so
+  (§ Project case studies).
 - `evals/approved-accounts.eval.ts` — an approved account answered from its
   passage: cite the record where there is one, write no link where there is
   none (§ Approved accounts of Brandon's work).

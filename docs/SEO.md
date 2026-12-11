@@ -48,18 +48,20 @@ JSON-LD (identity from the `Identity` global), serialized via `toSafeJsonLd`
 ## Indexing surfaces
 
 - `src/app/sitemap.ts` — static routes + published articles + published
-  page-builder pages, assembled **per request** (#209, fallback (b)). The
+  page-builder pages + published project case studies (#582), assembled **per request** (#209, fallback (b)). The
   route awaits `connection()` from `next/server` before any read, so the
   build does not prerender it and no cached route response exists. There is
   no `'use cache'` scope in the file. `[inference]`: the build is expected to
   report the route as dynamic (`ƒ`), as #209 measured locally for an uncached
   assembly, but no `next build` has measured this exact change. What stays
-  cached is the two inner reads: `getPublishedPostSummaries` (through
-  `getAllArticles`) and `getPublishedPagePaths`. Both are
-  **`'use cache: remote'`** scopes tagged `posts` / `pages` on
+  cached is the three inner reads: `getPublishedPostSummaries` (through
+  `getAllArticles`), `getPublishedPagePaths` and `getCmsProjectCaseStudies`
+  (#582). All three are
+  **`'use cache: remote'`** scopes tagged `posts` / `pages` / `projects` on
   `cacheLife('cmsContent')` (stale 300 s / revalidate 6 h / expire 24 h,
-  `next.config.mjs`). On publish, unpublish and delete of a page or an
-  article, the Pages and Posts hooks purge those tags with `expire: 0`, so
+  `next.config.mjs`). On publish, unpublish and delete of a page, an
+  article or a project, the Pages, Posts and Projects hooks purge those tags
+  with `expire: 0`, so
   `[inference]` the next sitemap request reads the change. The hooks'
   `revalidatePath('/sitemap.xml')` stays, but with no cached route entry to
   expire it no longer changes what the route serves. The future-dated
@@ -145,7 +147,8 @@ JSON-LD (identity from the `Identity` global), serialized via `toSafeJsonLd`
 - `/feed.xml` — RSS via `feed` from published posts.
 - `/llms.txt` + `/llms-full.txt` — LLM discovery endpoints
   (`src/lib/llms/helpers.ts`): site map summary, and per-article metadata +
-  summaries — what they must never carry: `docs/SECURITY.md` § End-user
+  summaries, plus a "Project Case Studies" section listing each published
+  case study (`/projects/<slug>`, #582) when at least one exists — what they must never carry: `docs/SECURITY.md` § End-user
   authorization (Clerk).
 
 Edit the shared description in Payload under Site Settings → Default SEO →
