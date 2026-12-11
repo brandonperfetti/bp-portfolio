@@ -388,6 +388,14 @@ describe.skipIf(!connectionString)(
       expect(fetchMock).not.toHaveBeenCalled()
     })
 
+    // A save a failed assertion left open would hold its row locks, and the
+    // next case's cleanup would wait on them: every open save is rolled back.
+    const openSaves = new Set<() => Promise<unknown>>()
+    afterEach(async () => {
+      for (const rollBack of openSaves) await rollBack().catch(() => undefined)
+      openSaves.clear()
+    })
+
     // The save's transaction is held open past any deadline, as a slow save
     // would hold it, and the job must still wait for its commit.
     const holdSave = async (id: number) => {
@@ -403,8 +411,13 @@ describe.skipIf(!connectionString)(
         overrideAccess: true,
         req,
       })
+      const rollBack = () => db.rollbackTransaction(key)
+      openSaves.add(rollBack)
       return {
-        commit: () => db.commitTransaction(key),
+        commit: async () => {
+          await db.commitTransaction(key)
+          openSaves.delete(rollBack)
+        },
         // The save's own deadline passes while the save is still open: the
         // job is made due inside the save's transaction, where it was written.
         makeDue: () =>
@@ -412,7 +425,10 @@ describe.skipIf(!connectionString)(
             `UPDATE payload_jobs SET wait_until = now() - interval '1 second'
               WHERE task_slug = '${BPOS_DEPLOY_TASK}'`,
           ),
-        rollBack: () => db.rollbackTransaction(key),
+        rollBack: async () => {
+          await rollBack()
+          openSaves.delete(rollBack)
+        },
       }
     }
 
@@ -491,6 +507,33 @@ describe.skipIf(!connectionString)(
       await runDue()
       expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(await jobs()).toEqual([])
+    })
+
+    it('queues one job for a restore of a published version', async () => {
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+      const id = await project('published')
+      await payload.update({
+        collection: 'projects',
+        id,
+        data: { title: 'A later published title' },
+        overrideAccess: true,
+      })
+      const { docs } = await payload.findVersions({
+        collection: 'projects',
+        where: { parent: { equals: id } },
+        sort: 'createdAt',
+        limit: 1,
+        overrideAccess: true,
+      })
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+
+      await payload.restoreVersion({
+        collection: 'projects',
+        id: docs[0].id,
+        overrideAccess: true,
+      })
+
+      expect(await jobs()).toHaveLength(1)
     })
 
     it('queues one job when ten changes race', async () => {

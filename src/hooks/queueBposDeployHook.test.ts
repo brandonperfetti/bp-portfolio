@@ -1,3 +1,4 @@
+import { isolateObjectProperty } from 'payload'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ queue: vi.fn() }))
@@ -93,6 +94,24 @@ describe('queueBposDeployOnChange', () => {
     ['an unpublish', published(T0), draft(T1)],
   ])('queues on %s', async (_, before, after) => {
     await save(before, after)
+    expect(mocks.queue).toHaveBeenCalledTimes(1)
+  })
+
+  it('queues on a restore, whose beforeChange gets a proxy of the request', async () => {
+    // restoreVersion's shape: beforeChange on an isolated proxy, afterChange
+    // on the request itself.
+    const { req, write } = requestWith(published(T0), published(T1))
+    const args = { collection, data: {}, operation: 'update', req }
+    await (captureServedForBpos as (a: unknown) => Promise<unknown>)({
+      ...args,
+      originalDoc: { id: 7 },
+      req: isolateObjectProperty(req as never, ['fallbackLocale', 'locale']),
+    })
+    write()
+    await (queueBposDeployOnChange as (a: unknown) => Promise<unknown>)({
+      ...args,
+      doc: { id: 7 },
+    })
     expect(mocks.queue).toHaveBeenCalledTimes(1)
   })
 
