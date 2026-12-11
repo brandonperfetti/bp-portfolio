@@ -16,13 +16,24 @@ import { bposDeployHookUrl, queueBposDeploy } from '@/lib/jobs/bposDeploy'
  */
 type ServedRow = { _status?: unknown; updatedAt?: unknown }
 
+/** Where a request keeps its served rows from before its writes. */
+const SERVED = Symbol('bpos served rows')
+
+type HoldsServed = { [SERVED]?: Map<string, ServedRow> }
+
 /**
- * Each request's served rows from before its writes, by collection and id.
+ * A request's served rows from before its writes, by collection and id.
  *
- * @remarks Keyed by the request object rather than kept in `req.context`, which
- * nested Local API calls on the same request swap out while they run.
+ * @remarks A property of the request rather than an entry in `req.context`,
+ * which nested Local API calls on the same request swap out while they run.
+ * Not a map keyed by the request object either: `restoreVersion` hands
+ * `beforeChange` a proxy of the request (`isolateObjectProperty`, which
+ * isolates only the locale fields) and `afterChange` the request itself. A
+ * property set through that proxy lands on the request, so both hooks reach
+ * the same rows.
  */
-const servedBefore = new WeakMap<PayloadRequest, Map<string, ServedRow>>()
+const servedRows = (req: PayloadRequest): Map<string, ServedRow> =>
+  ((req as unknown as HoldsServed)[SERVED] ??= new Map<string, ServedRow>())
 
 const keyOf = (collection: string, id: unknown) => `${collection}:${String(id)}`
 
@@ -79,9 +90,7 @@ export const captureServedForBpos: CollectionBeforeChangeHook = async ({
   try {
     const row = await readServed(req, collection.slug as CollectionSlug, id)
     if (row) {
-      const rows = servedBefore.get(req) ?? new Map<string, ServedRow>()
-      rows.set(keyOf(collection.slug, id), row)
-      servedBefore.set(req, rows)
+      servedRows(req).set(keyOf(collection.slug, id), row)
     }
   } catch (error) {
     req.payload.logger.error(
@@ -116,8 +125,8 @@ export const queueBposDeployOnChange: CollectionAfterChangeHook = async ({
   if (!bposDeployHookUrl()) return doc
   const id = (doc as { id?: unknown }).id
   const key = keyOf(collection.slug, id)
-  const before = servedBefore.get(req)?.get(key)
-  servedBefore.get(req)?.delete(key)
+  const before = servedRows(req).get(key)
+  servedRows(req).delete(key)
   if (operation === 'update' && !before) return doc
 
   let after: null | ServedRow
@@ -156,9 +165,7 @@ export const captureServedBeforeDelete: CollectionBeforeDeleteHook = async ({
   try {
     const row = await readServed(req, collection.slug as CollectionSlug, id)
     if (row) {
-      const rows = servedBefore.get(req) ?? new Map<string, ServedRow>()
-      rows.set(keyOf(collection.slug, id), row)
-      servedBefore.set(req, rows)
+      servedRows(req).set(keyOf(collection.slug, id), row)
     }
   } catch (error) {
     req.payload.logger.error(
@@ -183,8 +190,8 @@ export const queueBposDeployOnDelete: CollectionAfterDeleteHook = async ({
 }) => {
   if (!bposDeployHookUrl()) return doc
   const key = keyOf(collection.slug, id)
-  const before = servedBefore.get(req)?.get(key) ?? (doc as ServedRow)
-  servedBefore.get(req)?.delete(key)
+  const before = servedRows(req).get(key) ?? (doc as ServedRow)
+  servedRows(req).delete(key)
   if (before._status === 'published') {
     await queueSafely(req, `deleting ${collection.slug} ${String(id)}`)
   }
