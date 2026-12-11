@@ -1,6 +1,8 @@
+import { sql } from '@payloadcms/db-postgres'
 import type { CollectionBeforeChangeHook, Field } from 'payload'
 
 import { isStaff } from '@/access/authenticated'
+import { transactionDb } from '@/access/transactionDb'
 import { findStoredLastPublishedSlug } from '@/fields/slug/findPublishedSlug'
 
 /**
@@ -63,11 +65,19 @@ export const trackLastPublishedSlug: CollectionBeforeChangeHook = async ({
   // The main table's value, not `originalDoc`'s: the latest version can be a
   // draft whose value no publish ever served (a draft restore of an old
   // version, `findStoredLastPublishedSlug`). A create has no stored row.
+  const id = operation === 'update' ? originalDoc?.id : undefined
+  const status: unknown =
+    data._status === undefined ? originalDoc?._status : data._status
+  if (id != null && status !== 'published' && (await req.transactionID)) {
+    // An unpublish carries this value forward. Hold the row through the
+    // write so an overlapping publish cannot leave us with an older slug.
+    const db = await transactionDb(req)
+    await db.execute(
+      sql`SELECT id FROM projects WHERE id = ${id} FOR NO KEY UPDATE`,
+    )
+  }
   const previous =
-    operation === 'update' && originalDoc?.id != null
-      ? await findStoredLastPublishedSlug(req, originalDoc.id)
-      : null
-  const status: unknown = data._status ?? originalDoc?._status
+    id != null ? await findStoredLastPublishedSlug(req, id) : null
   if (status !== 'published') {
     data.lastPublishedSlug = previous
     return data

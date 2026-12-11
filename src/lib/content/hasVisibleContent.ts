@@ -49,9 +49,8 @@ export const hasVisibleContent = (node: unknown): boolean => {
 /**
  * Whether a project has a case study to serve at `/projects/<slug>` (#582).
  *
- * @remarks The bpOS projection's rule ({@link hasVisibleContent}, #568), so
- * the site, Corvus and bpOS agree on which projects have one: a case study
- * holding no visible text is no case study, and the page for it 404s.
+ * @remarks The page and its citations require a slug as well as visible
+ * text. The bpOS projection only checks {@link hasVisibleContent} (#568).
  *
  * @param project - Any projection carrying `slug` and `caseStudy`.
  */
