@@ -684,6 +684,33 @@ export function redactEmailAddresses(text: string): string {
   return out + text.slice(last)
 }
 
+/**
+ * A Vercel deploy hook's path, whose last two segments are its credential:
+ * anyone holding it can start that project's builds.
+ */
+const DEPLOY_HOOK_PATH = /(\/v1\/integrations\/deploy\/)[^\s?#"'<>]+/gi
+
+/**
+ * Replace the credential in every Vercel deploy hook URL with `[redacted]`.
+ *
+ * @param text - Any string headed for Sentry.
+ * @returns The string with each hook's project and hook ids replaced.
+ *
+ * @remarks bpOS's deploy hook (#569) is called from the server with `fetch`,
+ * and Sentry's fetch instrumentation names the span after the URL and records
+ * it on its breadcrumb, as it does Resend's (see {@link redactEmailAddresses}).
+ * Matched by shape, not by the configured value, so a hook set after startup
+ * or another project's hook is covered too.
+ */
+export function redactDeployHookUrls(text: string): string {
+  return text.replace(DEPLOY_HOOK_PATH, '$1[redacted]')
+}
+
+/** Every redaction a string headed for Sentry gets. */
+function redactReportText(text: string): string {
+  return redactEmailAddresses(redactDeployHookUrls(text))
+}
+
 /** How deep {@link redactValue} walks before leaving a value as it is. */
 const MAX_REDACT_DEPTH = 4
 
@@ -699,7 +726,7 @@ const REDACTED_DEEP_VALUE = '[redacted]'
  * limit is replaced, not kept, so nothing deeper escapes unredacted.
  */
 function redactValue(value: unknown, depth = 0): unknown {
-  if (typeof value === 'string') return redactEmailAddresses(value)
+  if (typeof value === 'string') return redactReportText(value)
   // A function (such as a `toJSON`) would run at serialization, after
   // redaction, and could return an address; it carries no report data.
   if (typeof value === 'function') return undefined
@@ -713,7 +740,7 @@ function redactValue(value: unknown, depth = 0): unknown {
   const out: Record<string, unknown> = {}
   for (const [key, v] of Object.entries(source)) {
     // Keys too: a parsed JSON body can carry an address as a property name.
-    out[redactEmailAddresses(key)] = redactValue(v, depth + 1)
+    out[redactReportText(key)] = redactValue(v, depth + 1)
   }
   return out
 }
@@ -745,7 +772,7 @@ export function sentryRedactBreadcrumb<B extends SentryBreadcrumbLike>(
   return {
     ...breadcrumb,
     ...(breadcrumb.message !== undefined
-      ? { message: redactEmailAddresses(breadcrumb.message) }
+      ? { message: redactReportText(breadcrumb.message) }
       : {}),
     ...(breadcrumb.data ? { data: redactRecord(breadcrumb.data) } : {}),
   }
@@ -783,7 +810,7 @@ export function sentryRedactSpan<S extends SentrySpanLike>(span: S): S {
   return {
     ...span,
     ...(span.description !== undefined
-      ? { description: redactEmailAddresses(span.description) }
+      ? { description: redactReportText(span.description) }
       : {}),
     ...(span.data
       ? {
@@ -909,12 +936,10 @@ export function sentryRedactBrowserEvent<E extends Event>(event: E): E {
 
   return {
     ...redacted,
-    ...(message !== undefined
-      ? { message: redactEmailAddresses(message) }
-      : {}),
+    ...(message !== undefined ? { message: redactReportText(message) } : {}),
     ...(logentry ? { logentry: redactRecord(logentry) } : {}),
     ...(transaction !== undefined
-      ? { transaction: redactEmailAddresses(transaction) }
+      ? { transaction: redactReportText(transaction) }
       : {}),
     ...(samplingContext?.transaction !== undefined
       ? {
@@ -922,7 +947,7 @@ export function sentryRedactBrowserEvent<E extends Event>(event: E): E {
             ...sdkProcessingMetadata,
             dynamicSamplingContext: {
               ...samplingContext,
-              transaction: redactEmailAddresses(samplingContext.transaction),
+              transaction: redactReportText(samplingContext.transaction),
             },
           },
         }
@@ -958,7 +983,7 @@ export function sentryRedactSamplingContext(dsc: {
   transaction?: string
 }): void {
   if (dsc.transaction !== undefined) {
-    dsc.transaction = redactEmailAddresses(dsc.transaction)
+    dsc.transaction = redactReportText(dsc.transaction)
   }
 }
 
@@ -969,7 +994,7 @@ export function sentryRedactSamplingContext(dsc: {
 export function sentryRedactLog(log: Log): Log {
   return {
     ...log,
-    message: redactEmailAddresses(String(log.message)),
+    message: redactReportText(String(log.message)),
     ...(log.attributes ? { attributes: redactRecord(log.attributes) } : {}),
   }
 }
