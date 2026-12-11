@@ -12,18 +12,16 @@ import { getSiteUrl } from '@/lib/site'
 import { publicPathFor } from '@/fields/slug/slugPaths'
 
 const MAX_ARTICLES = 50
-// #76 Piece 1: `export const revalidate = 3600` removed (incompatible with
-// `cacheComponents`; removal-only). The Response sets `Cache-Control:
-// s-maxage=3600` below, so CDN caching is preserved; Piece 2 may restore ISR.
 
 export async function GET() {
+  // Assemble at request time so an incomplete index cannot enter Next's route cache.
+  await connection()
+
   const siteUrl = getSiteUrl()
   const [settings, allArticles, caseStudies] = await Promise.all([
     getCmsSiteSettings(),
     getAllArticles(),
-    getCmsProjectCaseStudies().catch(async () => {
-      // Do not prerender an incomplete index if the optional read fails.
-      await connection()
+    getCmsProjectCaseStudies().catch(() => {
       console.error('[llms.txt] Could not read project case studies.')
       return null
     }),
