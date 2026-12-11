@@ -13,6 +13,7 @@ import {
   isNoisyTransaction,
   isSpotlightRequested,
   isSuppressedSentryLogMessage,
+  redactDeployHookUrls,
   redactEmailAddresses,
   sentryDropBotEvent,
   sentryDropNoisyLog,
@@ -1142,5 +1143,53 @@ describe('email redaction, release round (#413)', () => {
     expect(redactEmailAddresses('a@b.com.c@d.com.e@f.com')).toBe(
       '[email][email][email]',
     )
+  })
+})
+
+describe('deploy hook URLs never reach Sentry (#569)', () => {
+  const HOOK =
+    'https://api.vercel.com/v1/integrations/deploy/prj_AbC123/hookSecret9'
+  const REDACTED = 'https://api.vercel.com/v1/integrations/deploy/[redacted]'
+
+  it('replaces the project and hook ids, keeping the rest', () => {
+    expect(redactDeployHookUrls(`POST ${HOOK}`)).toBe(`POST ${REDACTED}`)
+    expect(redactDeployHookUrls(`${HOOK}?buildCache=false`)).toBe(
+      `${REDACTED}?buildCache=false`,
+    )
+    expect(redactDeployHookUrls('GET https://api.vercel.com/v9/projects')).toBe(
+      'GET https://api.vercel.com/v9/projects',
+    )
+  })
+
+  it('redacts the outgoing fetch span: its name and every URL attribute', () => {
+    const span = sentryRedactSpan({
+      description: `POST ${HOOK}`,
+      data: {
+        url: HOOK,
+        'url.full': HOOK,
+        'http.url': HOOK,
+        'url.path': '/v1/integrations/deploy/prj_AbC123/hookSecret9',
+      },
+    })
+
+    expect(JSON.stringify(span)).not.toMatch(/hookSecret9|prj_AbC123/)
+    expect(span.description).toBe(`POST ${REDACTED}`)
+  })
+
+  it('redacts the fetch breadcrumb’s url and message', () => {
+    const breadcrumb = sentryRedactBreadcrumb({
+      message: `POST ${HOOK} 500`,
+      data: { method: 'POST', status_code: 500, url: HOOK },
+    })
+
+    expect(JSON.stringify(breadcrumb)).not.toMatch(/hookSecret9|prj_AbC123/)
+    expect(breadcrumb.data?.url).toBe(REDACTED)
+  })
+
+  it('still redacts email addresses in the same text', () => {
+    expect(
+      sentryRedactSpan({ description: `${HOOK} for someone@example.com` })
+        .description,
+    ).toBe(`${REDACTED} for [email]`)
   })
 })

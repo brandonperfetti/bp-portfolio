@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * does is `evals/scheduled-publishes-integration.test.ts`.
  */
 const mocks = vi.hoisted(() => ({
+  deploy: vi.fn(),
   getPayload: vi.fn(),
   run: vi.fn(),
 }))
@@ -13,6 +14,7 @@ vi.mock('payload', () => ({ getPayload: mocks.getPayload }))
 vi.mock('@/lib/jobs/scheduledPublishes', () => ({
   runScheduledPublishes: mocks.run,
 }))
+vi.mock('@/lib/jobs/bposDeploy', () => ({ runBposDeploy: mocks.deploy }))
 
 import * as route from '@/app/api/scheduled-publishes/route'
 
@@ -26,6 +28,9 @@ const SUMMARY = {
   more: false,
   succeeded: 3,
 }
+
+const DEPLOYS = { failed: 0, succeeded: 1 }
+const NO_DEPLOY = { failed: 0, succeeded: 0 }
 
 const post = (
   authorization?: string,
@@ -46,6 +51,7 @@ beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset()
   mocks.getPayload.mockResolvedValue({})
   mocks.run.mockResolvedValue(SUMMARY)
+  mocks.deploy.mockResolvedValue(DEPLOYS)
 })
 
 afterEach(() => {
@@ -99,8 +105,48 @@ describe('POST /api/scheduled-publishes', () => {
     const res = await post(`Bearer ${SECRET}`)
 
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ ok: true, ...SUMMARY })
+    expect(await res.json()).toEqual({
+      ok: true,
+      ...SUMMARY,
+      deploys: DEPLOYS,
+    })
     expect(mocks.run).toHaveBeenCalledTimes(1)
+    expect(mocks.deploy).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['more schedules are due', { more: true }],
+    ['another run holds the queue', { busy: true }],
+  ])('leaves the bpOS deploy for later while %s (#569)', async (_, state) => {
+    mocks.run.mockResolvedValue({ ...SUMMARY, ...state })
+
+    const res = await post(`Bearer ${SECRET}`)
+
+    expect(await res.json()).toEqual({
+      ok: true,
+      ...SUMMARY,
+      ...state,
+      deploys: NO_DEPLOY,
+    })
+    expect(mocks.deploy).not.toHaveBeenCalled()
+  })
+
+  it('keeps the schedules’ answer when the bpOS deploy run stops, naming no reason', async () => {
+    mocks.deploy.mockRejectedValue(
+      new Error('https://api.vercel.com/v1/integrations/deploy/secret'),
+    )
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const res = await post(`Bearer ${SECRET}`)
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      ok: true,
+      ...SUMMARY,
+      deploys: { failed: 1, succeeded: 0 },
+    })
+    expect(JSON.stringify(log.mock.calls)).not.toContain('vercel')
+    log.mockRestore()
   })
 
   it('lets nothing in the request choose what runs', async () => {
