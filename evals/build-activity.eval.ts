@@ -24,6 +24,14 @@ const fixtureUnavailable = { status: 'unavailable', reason: 'unreadable' }
 const barRequest =
   'Show the same period as bars, with the same counts and source.'
 
+function linksToBuildWindow(answer: string) {
+  return (
+    answer.includes(`](${sourceUrl})`) ||
+    answer.includes(`](<${sourceUrl}>)`) ||
+    answer.includes(`<${sourceUrl}>`)
+  )
+}
+
 /** Run the real tool registry against fixtures. Only model inference is keyed. */
 async function askAboutActivity(
   messages: ModelMessage[],
@@ -86,6 +94,10 @@ evalite(
       const first: ModelMessage = { role: 'user', content: input }
       const line = await askAboutActivity([first], activity)
       ok(line.output.status === 'ok' && line.output.presentation === 'line')
+      ok(
+        linksToBuildWindow(line.answer),
+        'Expected the line answer to link the Build window',
+      )
       const bar = await askAboutActivity(
         [
           first,
@@ -100,7 +112,7 @@ evalite(
     scorers: [
       createGuardedScorer<string, string, string>({
         name: 'cites-build-activity',
-        scorer: ({ output }) => Number(output.includes(sourceUrl)),
+        scorer: ({ output }) => Number(linksToBuildWindow(output)),
       }),
     ],
   },
