@@ -79,10 +79,7 @@ describe('callBposDeployHook', () => {
 
 describe('bposDeployTask', () => {
   it('is retried a bounded number of times', () => {
-    expect(bposDeployTask.retries).toEqual({
-      attempts: BPOS_DEPLOY_RETRIES,
-      shouldRestore: false,
-    })
+    expect(bposDeployTask.retries).toBe(BPOS_DEPLOY_RETRIES)
     expect(BPOS_DEPLOY_RETRIES).toBeGreaterThan(0)
     expect(BPOS_DEPLOY_RETRIES).toBeLessThanOrEqual(5)
   })
