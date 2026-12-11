@@ -151,6 +151,24 @@ describe('getCmsProjectBySlug (#582)', () => {
     })
   })
 
+  it('labels a relative link with the link itself instead of throwing', async () => {
+    find.mockResolvedValueOnce({
+      docs: [
+        {
+          id: 1,
+          slug: 'corvus',
+          title: 'Corvus',
+          caseStudy: lexical('Body.'),
+          link: '/demo',
+        },
+      ],
+    })
+
+    await expect(getCmsProjectBySlug('corvus')).resolves.toMatchObject({
+      link: { href: '/demo', label: '/demo' },
+    })
+  })
+
   it('returns null for a project without a case study', async () => {
     find.mockResolvedValueOnce({
       docs: [{ id: 1, slug: 'filmpire', title: 'Filmpire', caseStudy: null }],
