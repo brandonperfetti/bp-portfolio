@@ -85,13 +85,22 @@ describe('snapshot purge wiring (#568)', () => {
     },
   )
 
-  it('the Identity global has a global_identity purge attached', async () => {
-    const { SNAPSHOT_CACHE_TAGS } = await import('@/lib/bpos/snapshot')
-    const { Identity } = (await import('@/globals/Identity')) as {
-      Identity: GlobalConfig
-    }
-    const onChange = attachedTags(Identity.hooks?.afterChange)
-    expect(onChange).toContain('global_identity')
-    expect(SNAPSHOT_CACHE_TAGS).toContain('global_identity')
-  })
+  it.each([
+    [
+      'global_identity',
+      async () => (await import('@/globals/Identity')).Identity,
+    ],
+    [
+      'global_site-settings',
+      async () => (await import('@/globals/SiteSettings')).SiteSettings,
+    ],
+  ] as [string, () => Promise<GlobalConfig>][])(
+    '%s has the snapshot purge attached',
+    async (tag, load) => {
+      const { SNAPSHOT_CACHE_TAGS } = await import('@/lib/bpos/snapshot')
+      const config = await load()
+      expect(attachedTags(config.hooks?.afterChange)).toContain(tag)
+      expect(SNAPSHOT_CACHE_TAGS).toContain(tag)
+    },
+  )
 })

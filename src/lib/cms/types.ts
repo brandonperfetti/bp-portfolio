@@ -153,6 +153,11 @@ export interface CmsEntityItem {
   description: string
   logo?: string
   link?: CmsLinkItem
+  /**
+   * The item's own page on this site, when it has one: a project's case study
+   * at `/projects/<slug>` (#582). Its card links here instead of to `link`.
+   */
+  href?: string
   /** Names of the technologies linked to this project. */
   techLabels?: string[]
   category?: string
@@ -162,6 +167,33 @@ export interface CmsEntityItem {
   githubRepo?: string
   order?: number
   updatedAt?: string
+}
+
+/** A published project with a case study, as `/projects/<slug>` lists it (#582). */
+export interface CmsProjectSummary {
+  slug: string
+  title: string
+  description: string
+  updatedAt?: string
+}
+
+/** One project's case study, as `/projects/<slug>` renders it (#582). */
+export interface CmsProjectCaseStudy extends CmsProjectSummary {
+  /** Lexical JSON, holding visible text. */
+  caseStudy: unknown
+  coverImage?: {
+    url: string
+    alt: string
+    width?: number
+    height?: number
+  }
+  logo?: string
+  link?: CmsLinkItem
+  /** `https://github.com/<owner>/<repo>`. */
+  repository?: string
+  techLabels: string[]
+  year?: number
+  createdAt?: string
 }
 
 export interface CmsUseSection {

@@ -76,7 +76,7 @@ import {
   getPageBySlugDraftAware,
   getPublishedPagePaths,
 } from '@/lib/cms/pagesRepo'
-import { getCmsProjects } from '@/lib/cms/projectsRepo'
+import { getCmsProjectBySlug, getCmsProjects } from '@/lib/cms/projectsRepo'
 import { getCmsRedirects } from '@/lib/cms/redirectsRepo'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 import { getCmsTech } from '@/lib/cms/techRepo'
@@ -297,6 +297,17 @@ describe('pages ↔ posts cross-collection readers (#359)', () => {
     },
   )
 
+  it('getCmsProjectBySlug subscribes to posts and pages: a case study links both (#582)', async () => {
+    // The case study's Lexical body is populated at depth 1 with access
+    // control enforced, like a post's, and Media edits purge these two tags,
+    // which also refreshes its cover. Literals, for the reason above.
+    await getCmsProjectBySlug('x').catch(() => {})
+
+    expect(rec.tags).toEqual(
+      expect.arrayContaining(['projects', 'posts', 'pages']),
+    )
+  })
+
   const ownOnly: Array<[string, string, () => Promise<unknown>]> = [
     // Returns metadata only: title, SEO, hero image, share flags, no links.
     ['getCmsPageByPath', 'pages', () => getCmsPageByPath('/x')],
@@ -358,12 +369,14 @@ describe('redirects purge ↔ reader tag pairing (#133)', () => {
       req: { payload: { logger: { info: vi.fn() } } },
     } as never)
 
-    // The reader also subscribes to `pages` and `posts`, the collections its
-    // reference join reads (#262); a redirect write purges its own tag only.
+    // The reader also subscribes to `pages`, `posts` and `projects`, the
+    // collections its reference join reads (#262, #582); a redirect write
+    // purges its own tag only.
     expect(readerTags).toEqual([
       CMS_TAGS.redirects,
       CMS_TAGS.pages,
       CMS_TAGS.articles,
+      CMS_TAGS.projects,
     ])
     expect(rec.purged).toEqual([CMS_TAGS.redirects])
   })
@@ -483,6 +496,8 @@ const EXPECTED_DIRECTIVE_KINDS: Record<string, DirectiveKind> = {
   'src/lib/cms/pagesRepo.ts#getPublishedPageByPath': 'remote',
   'src/lib/cms/pagesRepo.ts#getPublishedPagePaths': 'remote',
   'src/lib/cms/projectsRepo.ts#getCmsProjects': 'remote',
+  'src/lib/cms/projectsRepo.ts#getCmsProjectBySlug': 'remote',
+  'src/lib/cms/projectsRepo.ts#getCmsProjectCaseStudies': 'remote',
   'src/lib/cms/redirectsRepo.ts#getCmsRedirects': 'remote',
   'src/lib/cms/siteSettingsRepo.ts#getCmsSiteSettings': 'remote',
   'src/lib/cms/techRepo.ts#getCmsTech': 'remote',

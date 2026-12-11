@@ -4,9 +4,10 @@ import { getPayload, type Payload, type Where } from 'payload'
 import configPromise from '@payload-config'
 import { publicPathFor } from '@/fields/slug/slugPaths'
 import { CMS_TAGS } from '@/lib/cms/cache'
+import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 import { isFuturePublicationDate } from '@/lib/date'
 import { SITE_OWNER_NAME } from '@/lib/identity'
-import { getSiteUrl, SITE_DESCRIPTION } from '@/lib/site'
+import { getSiteUrl } from '@/lib/site'
 import type { Post } from '@/payload-types'
 
 import {
@@ -25,7 +26,7 @@ import {
 /**
  * Every cache tag the snapshot reads under.
  *
- * @remarks One tag per projected collection and the Identity global, plus
+ * @remarks One tag per projected collection and both globals, plus
  * `pages`: a post body's Lexical JSON can carry a populated internal link to a
  * page, so a page's publish or unpublish must purge it too (the cross-
  * collection rule in `docs/ARCHITECTURE.md` § Caching). Media and Tags edits
@@ -33,6 +34,7 @@ import {
  */
 export const SNAPSHOT_CACHE_TAGS = [
   CMS_TAGS.identity,
+  CMS_TAGS.settings,
   CMS_TAGS.projects,
   CMS_TAGS.workHistory,
   CMS_TAGS.tech,
@@ -127,6 +129,7 @@ export async function getSnapshotWithoutBodies(): Promise<
   const ctx: ProjectionContext = { siteUrl: getSiteUrl() }
   const [
     identity,
+    settings,
     projects,
     caseStudies,
     workHistory,
@@ -136,6 +139,7 @@ export async function getSnapshotWithoutBodies(): Promise<
     certs,
   ] = await Promise.all([
     payload.findGlobal({ slug: 'identity', depth: 1, overrideAccess: false }),
+    getCmsSiteSettings(),
     readAll(payload, 'projects', 'sortOrder', PUBLISHED),
     payload.find({
       collection: 'projects',
@@ -168,7 +172,7 @@ export async function getSnapshotWithoutBodies(): Promise<
     version: 1,
     identity: projectIdentity(
       identity,
-      { name: SITE_OWNER_NAME, summary: SITE_DESCRIPTION },
+      { name: SITE_OWNER_NAME, summary: settings.siteDescription },
       ctx,
     ),
     projects: projects.docs.map((doc) =>

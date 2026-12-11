@@ -16,11 +16,7 @@ import { getSiteUrl } from '@/lib/site'
 /** Pages collection slug that renders at `/about`. */
 const ABOUT_SLUG = 'about'
 
-const defaultAboutMeta = {
-  title: 'About',
-  description:
-    'Brandon Perfetti is a product and project leader plus software engineer based in Orange County, California.',
-}
+const DEFAULT_TITLE = 'About'
 
 /** Request-deduped wrapper over the repo's draft-aware page query. */
 const queryAboutPage = cache(getPageBySlugDraftAware)
@@ -61,8 +57,8 @@ export default async function About() {
   const aboutPageSchema = {
     '@context': 'https://schema.org',
     '@type': 'AboutPage',
-    name: page.title || defaultAboutMeta.title,
-    description: page.subtitle || defaultAboutMeta.description,
+    name: page.title || DEFAULT_TITLE,
+    description: page.subtitle || settings.siteDescription,
     url: `${normalizedSiteUrl}/about`,
     isPartOf: {
       '@type': 'WebSite',
@@ -132,8 +128,8 @@ export default async function About() {
 
 /**
  * Metadata for `/about`, built from the `about` document (title, description,
- * social image) with hard-coded fallbacks so `/about` renders correct metadata
- * before the doc is ever saved.
+ * social image), with route and site settings fallbacks so `/about` renders
+ * metadata before the doc is ever saved.
  */
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getCmsSiteSettings()
@@ -142,8 +138,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildPageMetadata({
     page,
     settings,
-    fallbackTitle: defaultAboutMeta.title,
-    fallbackDescription: defaultAboutMeta.description,
+    fallbackTitle: DEFAULT_TITLE,
+    fallbackDescription: settings.siteDescription,
     path: '/about',
   })
 }

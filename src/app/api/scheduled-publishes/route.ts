@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 
 import configPromise from '@payload-config'
+import { runBposDeploy } from '@/lib/jobs/bposDeploy'
 import { runScheduledPublishes } from '@/lib/jobs/scheduledPublishes'
 import { isValidSecret } from '@/lib/security/timingSafeSecret'
 
@@ -20,6 +21,12 @@ export const maxDuration = 60
  * Reads nothing from the request but that header, and answers in counts: the
  * workflow's log is public. What failed and why is on the job and in the server
  * log.
+ *
+ * Once no schedule is due, the same call runs the bpOS deploy a published
+ * change queued (#569), and reports it under `deploys`. Last, so a publish
+ * this run carried out is in the build it starts. A failed deploy is retried
+ * by a later run and is not a schedule that was not carried out, so the
+ * workflow does not read it.
  */
 export async function POST(request: Request) {
   const [scheme, token] = (request.headers.get('authorization') ?? '').split(
@@ -37,10 +44,20 @@ export async function POST(request: Request) {
 
   try {
     const payload = await getPayload({ config: configPromise })
-    return NextResponse.json({
-      ok: true,
-      ...(await runScheduledPublishes(payload)),
-    })
+    const summary = await runScheduledPublishes(payload)
+    let deploys = { failed: 0, succeeded: 0 }
+    if (!summary.busy && !summary.more) {
+      try {
+        deploys = await runBposDeploy(payload)
+      } catch (err) {
+        // The schedules ran; this run's answer stays theirs. By name only.
+        console.error(
+          `[bpos] the deploy run stopped (${err instanceof Error ? err.name : 'unknown error'})`,
+        )
+        deploys = { failed: 1, succeeded: 0 }
+      }
+    }
+    return NextResponse.json({ ok: true, ...summary, deploys })
   } catch (err) {
     console.error('[schedules] the run stopped', err)
     return NextResponse.json(

@@ -543,16 +543,42 @@ prefix falls back to the unfiltered row, per the paragraph above. Anything
 added here that needs "the value the site is currently serving" must do the
 same; `previousDoc` is not it.
 
-Scope: only **Posts** and **Pages** are slug-routed (`slugPaths.ts`).
-**Projects** are frozen ahead of their route (#581,
-`SLUG_FROZEN_UNROUTED_COLLECTIONS`): bpOS links to `/projects/<slug>` and #582
-serves it, so a published project's slug holds until the editor unlocks it.
-As for Posts and Pages, the lock holds while a published row exists. After a
-full unpublish, the admin form derives a locked slug from the title again
-until the next publish, while a REST or MCP write that sends no `slug` keeps
-the stored one.
-A project rename writes no redirect row yet; #582 moves Projects into the
-routed map and turns that on. Categories, Tags, Authors and WorkHistory carry
+Scope: **Posts**, **Pages** and **Projects** are slug-routed
+(`SLUG_ROUTED_COLLECTIONS` in `slugPaths.ts`). Projects were frozen ahead of
+their route by #581; #582 served `/projects/<slug>` and moved them into the
+routed map, so a published project's rename now writes a redirect row like a
+post's. As for Posts and Pages, the lock holds while a published row exists.
+After a full unpublish, the admin form derives a locked slug from the title
+again until the next publish, while a REST or MCP write that sends no `slug`
+keeps the stored one.
+
+**A project's last published slug survives an unpublish (#582).** #582 asks
+that every change to a published project's URL leave a redirect,
+unpublish → republish under a new slug included. A full unpublish leaves no
+published row to read the old slug from, so Projects store it:
+`lastPublishedSlug` (hidden, read-only, staff-readable) is set by
+`trackLastPublishedSlug` on every save whose effective status is published,
+and carried forward otherwise. Request input is ignored. `capturePublishedSlug`
+falls back to it when no published row exists, so the republish writes the
+redirect. Both read the value from the main table, never from `originalDoc`:
+restoring an old version **as a draft** runs `beforeChange` with that
+version's `published` status, so the latest draft can name a slug that was
+never last served, and only a publish or an unpublish writes the main table.
+
+**A write made with `select` still redirects.** Payload 3.94 projects the
+document before `afterChange`, so `createPathRedirect` and the projects path
+purge would see no `_status` or `slug`. They read the stored row when the
+document was projected (`readServedDoc`), for every slug-routed collection. Projects store no `path` (their URL is `/projects/<slug>`, composed by
+`publicPathFor`), so `hasStoredPath` keeps the path reads to Pages and Posts.
+Posts and Pages do not have this fallback yet: unpublishing one and
+republishing it under a new slug still writes no redirect.
+
+**No Page or Post may sit at `projects/<x>` (#582).** The route
+`/projects/[slug]` would shadow it, so `assertPathShapeServable` refuses that
+path shape at save time. Production and staging had only the `projects` Page
+itself when this shipped.
+
+Categories, Tags, Authors and WorkHistory carry
 a slug with no public URL behind it and keep the plain derive-from-title
 behaviour.
 
@@ -951,7 +977,26 @@ result — that run is the next real datapoint anyone will get.
 ## Migrations
 
 - `pnpm migrate:create` after schema changes → commit the migration.
-- Vercel build runs `pnpm migrate && pnpm build` (`vercel.json`).
+- **When migrations run (#588, 2026-12-09):** the Vercel build runs
+  `scripts/vercel-build-migrate.mjs` before `pnpm build` (`vercel.json`). It
+  runs `pnpm migrate` only when `VERCEL_TARGET_ENV` is `production` or
+  `staging` (the custom environment that tracks `develop`), skips it for
+  `preview`, and fails the build for any other value rather than guess. The
+  deploy log shows `vercel-build-migrate: migrating (staging)` or
+  `skipping migrate (preview)`. So a PR's migration reaches the staging
+  database when the PR merges into `develop`, and production's at the
+  release; until then CI's `Build · E2E` job is where it runs, on a throwaway
+  database.
+- **What a schema PR's preview can show:** PR previews share staging's
+  database and no longer migrate it, so a preview runs the PR's code against
+  staging's current schema. Payload reads every column of a collection or
+  global, so any query of one whose table the PR changed can fail, not only
+  the new field's page, and the preview's build can fail too when static
+  generation reads it (`generateStaticParams` on the articles route). Until
+  the PR merges and the `develop` deploy migrates staging, a schema PR's
+  preview proves nothing about the changed collection: review the change
+  through CI's `Build · E2E` job and a local database migrated from the
+  branch. Previews of PRs without a migration are unaffected.
 - `scripts/migrate-notion-to-payload.ts` was the one-time Notion→Payload
   content migration (upsert-by-slug, drafts, covers→Blob). Keep for
   reference; DRY_RUN/ONLY_SLUG knobs. Note: `payload run` kills floating

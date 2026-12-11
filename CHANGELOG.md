@@ -12,6 +12,58 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.11
+
+Published projects can have their own case-study pages. RSS and bpOS use the
+shared site description, and published changes can queue a bpOS rebuild.
+
+Release PR [#600](https://github.com/brandonperfetti/bp-portfolio/pull/600) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.11).
+
+**Visitors**
+
+- Projects with a published case study have a page under `/projects/<slug>`
+  and a link from the project card. A project without a case study returns
+  404 at that detail URL. Renaming a published project preserves its old URL
+  with a redirect, including a rename between unpublish and republish (#598).
+- RSS uses the Site Settings description. Home and About use it when their
+  own SEO descriptions are empty. About structured data uses it when the
+  page's subtitle is empty (#595, #597).
+
+**CMS admin**
+
+- Publishing or changing a published project, post or certification queues
+  a debounced bpOS build when the deploy hook is configured. Unpublishing or
+  deleting published content also queues a build. Identity and Site Settings
+  saves queue builds, while draft saves and autosaves leave the live site
+  alone (#596).
+
+**External clients**
+
+- The v1 snapshot's `identity.summary` uses the Site Settings description.
+  Its field type, the Identity name and the job title are unchanged (#595).
+- Both LLM indexes list published project case studies. The sitemap also
+  links their pages, and Corvus can cite them from indexed content (#598).
+
+**Developers**
+
+- Vercel runs migrations on staging and production. PR previews skip them
+  even though they share the staging database (#589).
+- The bpOS migration adds a deploy task value to both Payload job enums.
+  Its rollback removes that task's jobs and log entries (#596).
+- Projects and their latest versions track the last published slug. The
+  migration backfills that value for published projects and adds project
+  references to redirects. Rolling it back removes those destinations
+  from existing project redirects (#598).
+- The media backup check reports a copy failure separately from evidence
+  that another store serves the asset (#587).
+
+**Known limits**
+
+- Case-study pages need published case-study content. The bpOS rebuild flow
+  requires a configured deploy hook. Corvus's Build tools and charts are
+  still in development.
+
 ## v2026.12.10
 
 Projects can be drafted and unpublished, certifications become CMS content,

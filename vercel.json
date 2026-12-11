@@ -1,4 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "node --version && pnpm migrate && pnpm build"
+  "buildCommand": "node --version && node scripts/vercel-build-migrate.mjs && pnpm build"
 }

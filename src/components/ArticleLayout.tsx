@@ -19,8 +19,14 @@ import { getOptimizedImageUrl } from '@/lib/image-utils'
  */
 export interface ArticleLayoutArticle {
   title: string
-  date: string
+  /**
+   * The publication date shown above the title. A project's case study
+   * (#582) has none, and renders without the line.
+   */
+  date?: string
   image?: string
+  /** The hero image's alt text; the title when unset. */
+  imageAlt?: string
 }
 
 function ArrowLeftIcon(props: React.ComponentPropsWithoutRef<'svg'>) {
@@ -96,13 +102,15 @@ export function ArticleLayout({
           )}
           <article>
             <header className="flex flex-col">
-              <time
-                dateTime={article.date}
-                className="order-first flex items-center text-base text-zinc-400 dark:text-zinc-500"
-              >
-                <span className="h-4 w-0.5 rounded-full bg-zinc-200 dark:bg-zinc-500" />
-                <span className="ml-3">{formatDate(article.date)}</span>
-              </time>
+              {article.date ? (
+                <time
+                  dateTime={article.date}
+                  className="order-first flex items-center text-base text-zinc-400 dark:text-zinc-500"
+                >
+                  <span className="h-4 w-0.5 rounded-full bg-zinc-200 dark:bg-zinc-500" />
+                  <span className="ml-3">{formatDate(article.date)}</span>
+                </time>
+              ) : null}
               <AnimatedHeadline
                 text={article.title}
                 variant="line"
@@ -118,7 +126,7 @@ export function ArticleLayout({
                         height: 900,
                         crop: 'fill',
                       })}
-                      alt={article.title}
+                      alt={article.imageAlt ?? article.title}
                       width={1600}
                       height={900}
                       sizes="(min-width: 1280px) 42rem, (min-width: 1024px) 42rem, 100vw"

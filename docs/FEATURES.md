@@ -22,6 +22,27 @@
   `postRollup` block — by category, or by placement — in a card grid, the
   stacked list, or a compact dated index (#152).
 
+## Project case studies (`/projects/[slug]`)
+
+- A published project with a case study is served at `/projects/<slug>`
+  (#582): `getCmsProjectBySlug` → `ProjectCaseStudyView` → `ArticleLayout` +
+  `ArticleBody`, with the description as a lead, then the live link,
+  repository and tech badges. Every other slug 404s. A slug the project used
+  to have redirects to the current one through the `redirects` collection.
+- The case-study page, its project-card link, sitemap and LLM index entries,
+  and Corvus citations require a slug and visible case-study text
+  (`hasCaseStudy`).
+  A published project can include `caseStudy` in the bpOS snapshot whenever
+  it has visible text, even if its slug is empty.
+- On `/projects`, a card links to its case study ("Read the case study") only
+  when there is one; otherwise it still links out to the live site.
+- Metadata: canonical, Open Graph article and Twitter card, plus CreativeWork
+  and BreadcrumbList JSON-LD. The share image is chosen as an article's is
+  (`resolveArticleSocialImage`): the cover, the generated card at
+  `/api/og/project/<slug>`, or the site default, by the generated-OG setting.
+- Publish, unpublish and edit purge the page's path (`revalidateProjectPath`),
+  and a rename's old path too.
+
 ## Pages and sections (`/[...segments]`)
 
 - A page gets a nested URL by pointing its **Parent** at another page —
@@ -138,6 +159,17 @@ The field list is the bpOS lead's, recorded on #568.
   it. There is no CORS.
 - **Code.** The projection is `src/lib/bpos/projection.ts` and the reader
   `src/lib/bpos/snapshot.ts`. `projection.test.ts` pins every key and type.
+- **Rebuilds (#569).** With the optional `BPOS_DEPLOY_HOOK_URL` set, a change
+  readers see to a project, post, certification, the Identity global or Site
+  Settings (whose default description is bpOS's summary) queues one call to
+  bpOS's deploy hook: a publish, an unpublish, an edit to something
+  published, or a published delete. A draft save or autosave queues
+  nothing. While a call waits, later changes add none, so a batch of edits
+  makes one build. The scheduled-publishes run makes the call, so bpOS follows
+  within about a quarter hour plus GitHub's delay. Work history, tech stack
+  and uses queue nothing yet. Code: `src/lib/jobs/bposDeploy.ts` and
+  `src/hooks/queueBposDeployHook.ts`; running it: `docs/MAINTENANCE.md`
+  § bpOS deploy.
 
 ## SEO surfaces
 

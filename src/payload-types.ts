@@ -137,6 +137,7 @@ export interface Config {
   user: User | PayloadMcpApiKey;
   jobs: {
     tasks: {
+      deployBpos: TaskDeployBpos;
       schedulePublish: TaskSchedulePublish;
       inline: {
         input: unknown;
@@ -1502,8 +1503,9 @@ export interface Project {
   /**
    * The project’s address: /projects/<slug> on this site, and bpOS’s link to it. Derived from the title until the project is published, then fixed unless you unlock it. One project per slug.
    */
-  slug?: string | null;
+  slug: string;
   slugLock?: boolean | null;
+  lastPublishedSlug?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -1646,6 +1648,10 @@ export interface Redirect {
       | ({
           relationTo: 'posts';
           value: number | Post;
+        } | null)
+      | ({
+          relationTo: 'projects';
+          value: number | Project;
         } | null);
     url?: string | null;
   };
@@ -1958,7 +1964,7 @@ export interface PayloadJob {
     | {
         executedAt: string;
         completedAt: string;
-        taskSlug: 'inline' | 'schedulePublish';
+        taskSlug: 'inline' | 'deployBpos' | 'schedulePublish';
         taskID: string;
         input?:
           | {
@@ -1991,7 +1997,7 @@ export interface PayloadJob {
         id?: string | null;
       }[]
     | null;
-  taskSlug?: ('inline' | 'schedulePublish') | null;
+  taskSlug?: ('inline' | 'deployBpos' | 'schedulePublish') | null;
   queue?: string | null;
   waitUntil?: string | null;
   processing?: boolean | null;
@@ -2748,6 +2754,7 @@ export interface ProjectsSelect<T extends boolean = true> {
   sortOrder?: T;
   slug?: T;
   slugLock?: T;
+  lastPublishedSlug?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -3510,6 +3517,16 @@ export interface CollectionsWidget {
     [k: string]: unknown;
   };
   width: 'full';
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskDeployBpos".
+ */
+export interface TaskDeployBpos {
+  input?: unknown;
+  output: {
+    sent: boolean;
+  };
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

@@ -4,6 +4,7 @@ import { connection } from 'next/server'
 import { getAllArticles } from '@/lib/articles'
 import { publicPathFor } from '@/fields/slug/slugPaths'
 import { getPublishedPagePaths } from '@/lib/cms/pagesRepo'
+import { getCmsProjectCaseStudies } from '@/lib/cms/projectsRepo'
 import { isFuturePublicationDate, toValidDate } from '@/lib/date'
 import { getSiteUrl } from '@/lib/site'
 
@@ -62,9 +63,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   await connection()
 
   const siteUrl = getSiteUrl()
-  const [allArticles, pagePaths] = await Promise.all([
+  const [allArticles, pagePaths, caseStudies] = await Promise.all([
     getAllArticles(),
     getPublishedPagePaths(),
+    getCmsProjectCaseStudies(),
   ])
 
   const articles = allArticles
@@ -141,5 +143,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.5,
   }))
 
-  return [...staticRoutes, ...articleRoutes, ...pageRoutes]
+  // Each published project with a case study (#582); the page 404s for any
+  // other project, so no other project is listed.
+  const projectRoutes: MetadataRoute.Sitemap = caseStudies.map((project) => ({
+    url: `${siteUrl}${publicPathFor('projects', project)}`,
+    lastModified: toValidDate(project.updatedAt),
+    changeFrequency: 'monthly',
+    priority: 0.6,
+  }))
+
+  return [...staticRoutes, ...articleRoutes, ...projectRoutes, ...pageRoutes]
 }

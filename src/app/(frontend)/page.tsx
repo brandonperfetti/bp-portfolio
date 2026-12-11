@@ -22,11 +22,7 @@ import { ROOT_PAGE_SLUG } from '@/fields/slug/slugPaths'
  */
 const HOME_SLUG = ROOT_PAGE_SLUG
 
-const defaultHomeMeta = {
-  title: 'Home',
-  description:
-    'I’m Brandon, a product and project manager plus software engineer based in Orange County, California.',
-}
+const DEFAULT_TITLE = 'Home'
 
 /** Request-deduped wrapper over the repo's draft-aware page query. */
 const queryHomePage = cache(getPageBySlugDraftAware)
@@ -90,8 +86,7 @@ export default async function Home() {
 
 /**
  * Metadata for `/`, built from the `home` document (title, description, social
- * image) with hard-coded fallbacks so `/` renders correctly before the doc is
- * ever saved.
+ * image), with route and site settings fallbacks before the doc is saved.
  */
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getCmsSiteSettings()
@@ -100,8 +95,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildPageMetadata({
     page,
     settings,
-    fallbackTitle: defaultHomeMeta.title,
-    fallbackDescription: defaultHomeMeta.description,
+    fallbackTitle: DEFAULT_TITLE,
+    fallbackDescription: settings.siteDescription,
     path: '/',
   })
 }
