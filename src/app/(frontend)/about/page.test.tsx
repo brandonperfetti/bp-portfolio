@@ -146,6 +146,17 @@ describe('about route — SEO artifacts preserved', () => {
     expect(combined).toContain('Doc about subtitle.')
   })
 
+  it('uses the site description for AboutPage when the subtitle is empty', async () => {
+    const { container } = await renderAbout({ ...aboutDoc(), subtitle: '' })
+    const scripts = Array.from(
+      container.querySelectorAll('script[type="application/ld+json"]'),
+      (script) => JSON.parse(script.textContent ?? '{}'),
+    )
+    const schema = scripts.find((script) => script['@type'] === 'AboutPage')
+
+    expect(schema?.description).toBe('Product and software.')
+  })
+
   it('builds metadata from the about doc', async () => {
     getCmsPageByPath.mockResolvedValue({
       seoTitle: 'About — Brandon Perfetti',
@@ -163,6 +174,8 @@ describe('about route — SEO artifacts preserved', () => {
     getCmsPageByPath.mockResolvedValue(null)
     const meta = await generateMetadata()
     expect(meta.title).toBe('About')
-    expect(String(meta.description)).toContain('Brandon')
+    expect(meta.description).toBe('Product and software.')
+    expect(meta.openGraph?.description).toBe(meta.description)
+    expect(meta.twitter?.description).toBe(meta.description)
   })
 })
