@@ -17,6 +17,21 @@ import type { Project } from '@/payload-types'
 /** Whether a project has a case study (#582); the rule lives with its text test. */
 export { hasCaseStudy }
 
+/**
+ * A link's hostname, or the link itself when it has none to parse.
+ *
+ * @remarks `link` is free text, so a relative or malformed value must not
+ * throw: that would take down the `/projects` grid and the case-study page
+ * along with it.
+ */
+const hostnameOf = (href: string): string => {
+  try {
+    return new URL(href).hostname || href
+  } catch {
+    return href
+  }
+}
+
 /** The project's live link, labelled by its hostname unless an editor set one. */
 const projectLink = (
   project: Pick<Project, 'link' | 'linkLabel'>,
@@ -24,7 +39,7 @@ const projectLink = (
   project.link
     ? {
         href: project.link,
-        label: project.linkLabel || new URL(project.link).hostname,
+        label: project.linkLabel || hostnameOf(project.link),
       }
     : undefined
 
