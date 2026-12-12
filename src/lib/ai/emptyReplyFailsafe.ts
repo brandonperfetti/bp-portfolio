@@ -117,6 +117,7 @@ export function createEmptyReplyFailsafe<TOOLS extends ToolSet = ToolSet>(
     let stepIndex = 0
     let stepCalledTool = false
     let earlierStepCalledTool = false
+    let earlierStepHadText = false
 
     return new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
       transform(chunk, controller) {
@@ -149,7 +150,7 @@ export function createEmptyReplyFailsafe<TOOLS extends ToolSet = ToolSet>(
             controller.enqueue({
               type: 'text-delta',
               id,
-              text: fallback,
+              text: earlierStepHadText ? `\n\n${fallback}` : fallback,
             } as TextStreamPart<TOOLS>)
             controller.enqueue({
               type: 'text-end',
@@ -163,6 +164,7 @@ export function createEmptyReplyFailsafe<TOOLS extends ToolSet = ToolSet>(
             )
           }
           earlierStepCalledTool ||= stepCalledTool
+          earlierStepHadText ||= textLength > 0 || fallback !== undefined
           stepCalledTool = false
           textLength = 0
           stepIndex += 1
