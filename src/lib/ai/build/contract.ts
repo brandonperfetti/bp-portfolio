@@ -31,6 +31,8 @@ const window = z
   .refine(
     ({ start, end, rangeDays }) =>
       Date.parse(end) - Date.parse(start) === (rangeDays - 1) * dayMs,
+    // Calendar refinements depend on a validated, bounded window.
+    { abort: true },
   )
 
 const preparing = z.strictObject({
