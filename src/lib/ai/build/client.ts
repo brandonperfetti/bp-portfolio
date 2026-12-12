@@ -1,3 +1,4 @@
+import { getVercelOidcToken } from '@vercel/oidc'
 import type * as z from 'zod'
 
 import { createDeadline, withDeadline } from '@/lib/ai/withDeadline'
@@ -52,8 +53,9 @@ async function readJson(response: Response): Promise<unknown> {
  * A bounded read of Build's public showcase projection from the server.
  *
  * The deployment selects a fixed host and the caller supplies its server-only
- * credential. Redirects cannot pass authorization to another origin. Errors
- * crossing this boundary are fixed codes, including failed JSON decoding.
+ * credential. Protected staging also receives the request's short-lived
+ * Vercel workload identity. Redirects cannot pass either credential to
+ * another origin. Errors crossing this boundary use fixed codes.
  */
 export function createBuildReader(
   target: keyof typeof buildOrigins,
@@ -81,8 +83,16 @@ export function createBuildReader(
     url.searchParams.set('range', String(range))
     try {
       const readResponse = async () => {
+        const headers: Record<string, string> = {
+          authorization: `Bearer ${token}`,
+        }
+        if (target === 'staging') {
+          headers['x-vercel-trusted-oidc-idp-token'] =
+            await getVercelOidcToken()
+          signal.throwIfAborted()
+        }
         const response = await fetcher(url, {
-          headers: { authorization: `Bearer ${token}` },
+          headers,
           cache: 'no-store',
           redirect: 'error',
           signal,
