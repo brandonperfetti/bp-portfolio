@@ -316,6 +316,9 @@ export const BuildActivityFormats: Story = {
     ),
   ],
   play: async ({ canvasElement }) => {
+    // Load the real plot before the interaction so CI module transforms
+    // do not race the assertions for the rendered chart.
+    await import('./corvus/BuildShippingPlot')
     const activity = activityResponse.parse(buildActivityFixture)
     if (activity.status !== 'ok')
       throw new Error('Expected a Build activity fixture')
