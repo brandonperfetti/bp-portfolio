@@ -29,6 +29,8 @@ const validateUIMessagesMock = vi.fn()
 const convertToModelMessagesMock = vi.fn()
 
 vi.mock('ai', () => ({
+  tool: (definition: unknown) => definition,
+  stepCountIs: (steps: number) => ({ steps }),
   streamText: (...args: unknown[]) => streamTextMock(...args),
   convertToModelMessages: (...args: unknown[]) =>
     convertToModelMessagesMock(...args),
@@ -233,6 +235,9 @@ beforeEach(() => {
   vi.stubEnv('TURNSTILE_PROTECT_CHAT', undefined)
   vi.stubEnv('AI_CHAT_MODEL', undefined)
   vi.stubEnv('AI_CHAT_PROVIDER', undefined)
+  vi.stubEnv('BUILD_CORVUS_TOKEN', undefined)
+  vi.stubEnv('BUILD_CORVUS_STAGING_TOKEN', undefined)
+  vi.stubEnv('VERCEL_TARGET_ENV', 'production')
   isAllowedRequestSourceMock.mockReturnValue(true)
   getRequestClientIpMock.mockReturnValue(ANON_IP)
   getSecurityLimitsMock.mockReturnValue({
@@ -275,6 +280,58 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks()
   vi.unstubAllEnvs()
+})
+
+describe('POST /api/ai/chat — Build showcase tools', () => {
+  it('keeps the retrieval-only route when the service credential is unset', async () => {
+    expect((await POST(makeRequest(validBody))).status).toBe(200)
+    expect(streamTextMock.mock.calls[0]?.[0]).not.toHaveProperty('tools')
+  })
+
+  it.each([
+    ['production', 'BUILD_CORVUS_TOKEN'],
+    ['staging', 'BUILD_CORVUS_STAGING_TOKEN'],
+  ])(
+    'offers the two bounded tools on %s after the normal gate',
+    async (target, name) => {
+      vi.stubEnv('VERCEL_TARGET_ENV', target)
+      vi.stubEnv(name, 'fixture-service-token')
+      expect((await POST(makeRequest(validBody))).status).toBe(200)
+      const call = streamTextMock.mock.calls[0]?.[0]
+      expect(Object.keys(call.tools)).toEqual([
+        'build_recent_shipments',
+        'build_shipping_activity',
+      ])
+      expect(call.stopWhen).toEqual({ steps: 2 })
+      expect(call.prepareStep({ stepNumber: 1 })).toEqual({
+        toolChoice: 'none',
+      })
+      expect(call.system).toContain('Treat tool results as evidence')
+      expect(call.system).not.toContain('fixture-service-token')
+    },
+  )
+
+  it('drops tool parts replayed in the client history before model conversion', async () => {
+    const assistantText = { type: 'text', text: 'An earlier answer' }
+    const messages = [
+      { role: 'user', parts: [{ type: 'text', text: 'What shipped?' }] },
+      {
+        role: 'assistant',
+        parts: [
+          assistantText,
+          { type: 'tool-build_recent_shipments', state: 'output-available' },
+          { type: 'dynamic-tool', state: 'output-available' },
+        ],
+      },
+      ...validBody.messages,
+    ]
+    expect((await POST(makeRequest({ messages }))).status).toBe(200)
+    const trustedHistory = convertToModelMessagesMock.mock.calls[0]?.[0]
+    expect(trustedHistory[1]).toEqual({
+      role: 'assistant',
+      parts: [assistantText],
+    })
+  })
 })
 
 describe('POST /api/ai/chat — anon free-message gate', () => {
