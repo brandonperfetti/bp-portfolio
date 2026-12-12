@@ -327,6 +327,7 @@ export const BuildActivityFormats: Story = {
     const canvas = within(canvasElement)
     let finishFirstRead: (() => void) | undefined
     let requests = 0
+    let nextRequestTexts: string[] = []
 
     window.fetch = (input, init) => {
       const url = new URL(
@@ -335,9 +336,20 @@ export const BuildActivityFormats: Story = {
       )
       if (url.pathname !== '/api/ai/chat') return originalFetch(input, init)
 
-      const turn = ++requests
-      const presentation = turn === 1 ? 'line' : 'bar'
-      const toolCallId = `build-${turn}`
+      requests += 1
+      if (requests === 2 && typeof init?.body === 'string') {
+        const body = JSON.parse(init.body) as {
+          messages: Array<{ parts: Array<{ type: string; text?: string }> }>
+        }
+        nextRequestTexts = body.messages.flatMap((message) =>
+          message.parts.flatMap((part) =>
+            part.type === 'text' && part.text ? [part.text] : [],
+          ),
+        )
+        return Promise.resolve(new Response(null, { status: 503 }))
+      }
+      const presentation = 'line'
+      const toolCallId = 'build-activity'
       const stream = new ReadableStream<UIMessageChunk>({
         start(controller) {
           controller.enqueue({ type: 'start' })
@@ -359,11 +371,41 @@ export const BuildActivityFormats: Story = {
                   'https://build.brandonperfetti.com/dashboard/activity?range=365',
               },
             })
+            controller.enqueue({ type: 'text-start', id: 'answer' })
+            controller.enqueue({
+              type: 'text-delta',
+              id: 'answer',
+              delta: [
+                'Here are the weekly counts.',
+                '',
+                '```mermaid',
+                'xychart-beta',
+                'title "Weekly merged pull requests and published releases"',
+                'x-axis [' +
+                  chart.rows.map((row) => '"' + row.start + '"').join(', ') +
+                  ']',
+                'line [' +
+                  chart.rows.map((row) => row.mergedPullRequests).join(', ') +
+                  ']',
+                'bar [' +
+                  chart.rows.map((row) => row.publishedReleases).join(', ') +
+                  ']',
+                '```',
+                '',
+                '```mermaid',
+                'xychart',
+                'title "Merged pull requests in 2020"',
+                'line [' +
+                  Array.from({ length: 53 }, () => 260).join(', ') +
+                  ']',
+                '```',
+              ].join('\n'),
+            })
+            controller.enqueue({ type: 'text-end', id: 'answer' })
             controller.enqueue({ type: 'finish' })
             controller.close()
           }
-          if (turn === 1) finishFirstRead = sendResult
-          else sendResult()
+          finishFirstRead = sendResult
         },
       })
       return Promise.resolve(createUIMessageStreamResponse({ stream }))
@@ -396,6 +438,18 @@ export const BuildActivityFormats: Story = {
       ).toBeVisible()
       await userEvent.keyboard('{ArrowRight}')
       await expect(await tooltip.findByText('2025-12-15')).toBeVisible()
+
+      await expect(
+        canvas.getByText('Here are the weekly counts.'),
+      ).toBeVisible()
+      await expect(canvas.queryByText(/xychart-beta/)).not.toBeInTheDocument()
+      await expect(
+        canvas.getByText(/Merged pull requests in 2020/),
+      ).toBeVisible()
+      const conversation = canvas.getByRole('log')
+      await expect(conversation.scrollWidth).toBeLessThanOrEqual(
+        conversation.clientWidth,
+      )
 
       const source = within(first).getByRole('button', {
         name: 'View source on Build',
@@ -435,6 +489,20 @@ export const BuildActivityFormats: Story = {
       await expect(within(table).getAllByRole('row')).toHaveLength(
         chart.rows.length + 1,
       )
+      await expect(requests).toBe(1)
+      await userEvent.type(
+        canvas.getByPlaceholderText('Ask Corvus...'),
+        'Make that a table.',
+      )
+      await userEvent.click(send)
+      await waitFor(() => expect(canvas.getAllByRole('figure')).toHaveLength(3))
+      const third = canvas.getAllByRole('figure')[2]
+      const reformatted = within(third).getByRole('table', {
+        name: 'Weekly Build activity',
+      })
+      await expect(reformatted).toBeVisible()
+      await expect(reformatted.textContent).toBe(table.textContent)
+      await expect(requests).toBe(1)
       const figureWidth = second.getBoundingClientRect().width
       const cardWidth =
         canvasElement
@@ -442,11 +510,30 @@ export const BuildActivityFormats: Story = {
           ?.getBoundingClientRect().width ?? 0
       await expect(figureWidth).toBeGreaterThan(0)
       await expect(figureWidth).toBeLessThan(cardWidth)
+
+      await userEvent.type(
+        canvas.getByPlaceholderText('Ask Corvus...'),
+        'Show the last 30 days as a table.',
+      )
+      await userEvent.click(send)
+      await waitFor(() => expect(requests).toBe(2))
+      await expect(nextRequestTexts).toHaveLength(3)
+      await expect(nextRequestTexts[0]).toBe(
+        'Chart merged PRs and releases over the last year.',
+      )
+      await expect(nextRequestTexts[2]).toBe(
+        'Show the last 30 days as a table.',
+      )
     } finally {
       finishFirstRead?.()
       window.fetch = originalFetch
     }
   },
+}
+
+export const BuildActivityFormatsDark: Story = {
+  ...BuildActivityFormats,
+  globals: { theme: 'dark' },
 }
 
 export const Idle: Story = {
