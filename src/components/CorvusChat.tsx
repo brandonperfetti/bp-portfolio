@@ -840,7 +840,7 @@ export default function CorvusChat({
               : undefined
             const rawText = messageText(message)
             const visibleText = buildChart
-              ? withoutDuplicateBuildChart(rawText)
+              ? withoutDuplicateBuildChart(rawText, buildChart.chart.rows)
               : rawText
             const text = buildChart && !visibleText.trim() ? '' : visibleText
             return (

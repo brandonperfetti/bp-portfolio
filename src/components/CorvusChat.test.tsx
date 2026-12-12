@@ -88,9 +88,25 @@ const assistantMessage = (id: string, text: string) => ({
   parts: [{ type: 'text' as const, text }],
 })
 
-function activityAnswer(...parts: ChatState['messages'][number]['parts']) {
+function fixtureShippingRows() {
   const input = activityResponse.parse(partialActivity)
   if (input.status !== 'ok') throw new Error('Expected parsed activity')
+  return projectWeeklyShipping(input)
+}
+
+function buildMermaidBody() {
+  const { rows } = fixtureShippingRows()
+  return [
+    'xychart-beta',
+    'title "Weekly merged pull requests"',
+    'x-axis "Week" [' +
+      rows.map((row) => '"' + row.start + '"').join(', ') +
+      ']',
+    'line [' + rows.map((row) => row.mergedPullRequests).join(', ') + ']',
+  ]
+}
+
+function activityAnswer(...parts: ChatState['messages'][number]['parts']) {
   return {
     id: 'build-answer',
     role: 'assistant' as const,
@@ -103,7 +119,7 @@ function activityAnswer(...parts: ChatState['messages'][number]['parts']) {
         output: {
           status: 'ok' as const,
           presentation: 'line' as const,
-          chart: projectWeeklyShipping(input),
+          chart: fixtureShippingRows(),
           sourceUrl:
             'https://build.brandonperfetti.com/dashboard/activity?range=365',
         },
@@ -264,8 +280,10 @@ describe('CorvusChat', () => {
     const indentedCode = '    const value = 1'
     expect(
       withoutDuplicateBuildChart(
-        indentedCode +
-          '\n\n```mermaid\nxychart\ntitle "Build activity"\nline [0, 2]\n```',
+        [indentedCode, '', '```mermaid', ...buildMermaidBody(), '```'].join(
+          '\n',
+        ),
+        fixtureShippingRows().rows,
       ),
     ).toBe(indentedCode + '\n')
   })
@@ -273,13 +291,65 @@ describe('CorvusChat', () => {
   it('leaves an unrelated Mermaid XY example intact', () => {
     const example =
       '```mermaid\nxychart-beta\ntitle "Fibonacci sequence"\nline [0, 1, 1, 2, 3]\n```'
-    expect(withoutDuplicateBuildChart(example)).toBe(example)
+    expect(
+      withoutDuplicateBuildChart(example, fixtureShippingRows().rows),
+    ).toBe(example)
+  })
+
+  it('keeps a chart for a different window even when its Build metric matches', () => {
+    const [directive, title, dates, counts] = buildMermaidBody()
+    const otherWindow = [
+      '~~~mermaid',
+      directive,
+      title.replace(
+        '"Weekly merged pull requests"',
+        '"Merged pull requests in 2020"',
+      ),
+      dates.replaceAll('2025-', '2020-').replaceAll('2026-', '2021-'),
+      counts,
+      '~~~',
+    ].join('\n')
+    chatState.messages = [activityAnswer({ type: 'text', text: otherWindow })]
+
+    render(<CorvusChat />)
+
+    expect(screen.getByText(/Merged pull requests in 2020/)).toBeVisible()
+    expect(screen.getByRole('figure')).toBeVisible()
+  })
+
+  it('keeps matched dates with different counts and titles without dates', () => {
+    const [directive, title, dates, counts] = buildMermaidBody()
+    const differentCounts = counts.replace(/\d+/, '99999')
+    const markdown = [
+      '~~~mermaid',
+      directive,
+      title,
+      dates,
+      differentCounts,
+      '~~~',
+      '',
+      '~~~mermaid',
+      directive,
+      title,
+      counts,
+      '~~~',
+    ].join('\n')
+
+    expect(
+      withoutDuplicateBuildChart(markdown, fixtureShippingRows().rows),
+    ).toBe(markdown)
   })
 
   it('handles a list-fenced duplicate and ordinary format wording', () => {
     expect(
       withoutDuplicateBuildChart(
-        '- ```mermaid\n  xychart-beta\n  title "Shipping activity"\n  line [0, 2]\n  ```\n- Keep this.',
+        [
+          '- ```mermaid',
+          ...buildMermaidBody().map((line) => '  ' + line),
+          '  ```',
+          '- Keep this.',
+        ].join('\n'),
+        fixtureShippingRows().rows,
       ),
     ).toBe('- Keep this.')
     expect(
@@ -293,7 +363,14 @@ describe('CorvusChat', () => {
   it('removes a quoted duplicate chart without swallowing following prose', () => {
     expect(
       withoutDuplicateBuildChart(
-        '> ```mermaid\n> xychart-beta\n> title "Merged pull requests"\n> line [0, 2]\n> ```\n\nSource: Build.',
+        [
+          '> ```mermaid',
+          ...buildMermaidBody().map((line) => '> ' + line),
+          '> ```',
+          '',
+          'Source: Build.',
+        ].join('\n'),
+        fixtureShippingRows().rows,
       ),
     ).toBe('\nSource: Build.')
   })
@@ -302,7 +379,20 @@ describe('CorvusChat', () => {
     chatState.messages = [
       activityAnswer({
         type: 'text',
-        text: 'A real answer.\n\n```mermaid\nxychart-beta\ntitle "Weekly merged pull requests"\nline [0, 2]\n```\n\n```mermaid\nflowchart LR\nA-->B\n```\n\nThe source is Build.\n\n~~~mermaid\nxychart\ntitle "Published releases"\nline [1,',
+        text: [
+          'A real answer.',
+          '',
+          '```mermaid',
+          ...buildMermaidBody(),
+          '```',
+          '',
+          '```mermaid',
+          'flowchart LR',
+          'A-->B',
+          '```',
+          '',
+          'The source is Build.',
+        ].join('\n'),
       }),
     ]
 

@@ -1,3 +1,5 @@
+import type { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
+
 export type BuildPresentation = 'line' | 'bar' | 'table'
 
 /** Recognize an explicit format change without swallowing questions about new data. */
@@ -48,8 +50,44 @@ function quotePrefix(line: string) {
 const BUILD_CHART_TITLE =
   /\b(?:merged (?:pull requests|prs)|published releases|(?:build|shipping) activity)\b/i
 
-/** Keep other diagrams and drop Mermaid XY charts labelled with Build's metrics. */
-export function withoutDuplicateBuildChart(text: string): string {
+type ShippingRows = ReturnType<typeof projectWeeklyShipping>['rows']
+
+function matchesBuildSnapshot(block: string[], rows: ShippingRows): boolean {
+  const axes = block.filter((line) => /^\s*x-axis\b/.test(line))
+  const labels = /^\s*x-axis(?:\s+"[^"]*")?\s+\[([^\]]+)\]\s*$/
+    .exec(axes[0] ?? '')?.[1]
+    ?.split(',')
+  if (axes.length !== 1 || !labels || labels.length !== rows.length)
+    return false
+
+  const dates = labels.map((label) => label.trim().replace(/^"([^"]*)"$/, '$1'))
+  if (!rows.every((row, index) => row.start === dates[index])) return false
+
+  const plots = block.filter((line) => /^\s*(?:bar|line)\b/.test(line))
+  const metrics = ['mergedPullRequests', 'publishedReleases'] as const
+  return (
+    plots.length > 0 &&
+    plots.length <= metrics.length &&
+    plots.every((plot) => {
+      const values = /^\s*(?:bar|line)\s+\[(\s*\d+(?:\s*,\s*\d+)*\s*)\]\s*$/
+        .exec(plot)?.[1]
+        ?.split(',')
+        .map(Number)
+      return (
+        values?.length === rows.length &&
+        metrics.some((metric) =>
+          rows.every((row, index) => row[metric] === values[index]),
+        )
+      )
+    })
+  )
+}
+
+/** Remove only Mermaid XY charts with the same weekly dates and counts. */
+export function withoutDuplicateBuildChart(
+  text: string,
+  rows: ShippingRows,
+): string {
   const lines = text.split('\n')
   const retained: string[] = []
   for (let cursor = 0; cursor < lines.length; cursor++) {
@@ -100,11 +138,13 @@ export function withoutDuplicateBuildChart(text: string): string {
       return trimmed && !trimmed.startsWith('%%')
     })
     const duplicate =
+      fenceClosed &&
       language.trim().toLowerCase() === 'mermaid' &&
       /^\s*xychart(?:-beta)?(?:\s|$)/i.test(firstDirective ?? '') &&
       block.some(
         (line) => /^\s*title\s+/.test(line) && BUILD_CHART_TITLE.test(line),
-      )
+      ) &&
+      matchesBuildSnapshot(block, rows)
     const nextLine = fenceClosed ? end + 1 : end
     if (!duplicate) retained.push(...lines.slice(cursor, nextLine))
     cursor = nextLine - 1
