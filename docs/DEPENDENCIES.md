@@ -48,6 +48,8 @@ one set, version-locked.
   its own `openai@6` (`[measured 2026-09-26, pnpm why openai]`: `6.48.0`). The package is still declared; whether to remove it is
   open.
 - `streamdown`, `react-markdown`, `remark-gfm` — streaming markdown render.
+- `@vercel/oidc` — retrieves the request's short-lived workload identity for
+  the server-side connection from Portfolio staging to protected Build staging.
 - `recharts` — charts for validated Build activity results in Corvus, loaded
   only when the result uses a chart. `react-is` provides Recharts' peer at
   the application's React version.

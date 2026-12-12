@@ -485,10 +485,12 @@ stay there.
 - **The chat route may read Build's prepared public showcase (#585).** The
   server offers two fixed reads on the Vercel production and staging targets.
   Production uses `BUILD_CORVUS_TOKEN` for the production Build origin, and
-  staging uses `BUILD_CORVUS_STAGING_TOKEN` for the staging origin. Other
-  targets have no Build tools. The existing viewer and quota checks run
-  before a tool is offered. Each
-  answer can spend one outbound lookup, with a three-second deadline and
+  staging uses `BUILD_CORVUS_STAGING_TOKEN` and a short-lived Vercel workload
+  token for its protected origin. The cross-project Trusted Sources rule
+  allows Portfolio staging to reach Build staging. The workload token stays
+  on the server, and Sentry strips its request header and span attribute.
+  Other targets have no Build tools. The existing viewer and quota checks
+  run before a tool is offered. Each answer can spend one outbound lookup, with a three-second deadline and
   a validated response. Endpoints are fixed and redirects are refused.
   Client-supplied tool history is stripped before model conversion. A
   private shipment row can carry the showcase short name and title when
