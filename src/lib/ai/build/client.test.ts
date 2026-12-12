@@ -148,6 +148,21 @@ describe('Build showcase reader', () => {
     }
   })
 
+  it('rejects a window with the wrong duration before constructing calendar buckets', async () => {
+    const invalid = structuredClone(activity)
+    invalid.window.end = '2026-12-09'
+    const buildCalendarDate = vi.spyOn(Date.prototype, 'toISOString')
+    try {
+      expect(await readFrom(invalid).activity(365)).toEqual({
+        status: 'unavailable',
+        reason: 'unreadable',
+      })
+      expect(buildCalendarDate).not.toHaveBeenCalled()
+    } finally {
+      buildCalendarDate.mockRestore()
+    }
+  })
+
   it('does no network work for missing credentials or unsupported windows', async () => {
     const fetcher = vi.fn(async () => Response.json(shipped))
     expect(
