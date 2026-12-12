@@ -29,9 +29,9 @@ import type { TextStreamPart, ToolSet } from 'ai'
  *
  * ## Why a stream transform
  *
- * The condition — "finished on `length` AND streamed no visible text" — is
- * only knowable at the very end of the turn, and the reply has to be injected
- * into the same stream the client is already reading. `onFinish` runs too
+ * The final step's finish reason and visible text are only known when it
+ * ends. The reply has to be injected into the same stream the client is
+ * already reading. `onFinish` runs too
  * late to add content, and the route returns
  * `result.toUIMessageStreamResponse()` directly. `experimental_transform`
  * sits on the full stream that every output view is derived from, which makes
@@ -68,7 +68,11 @@ import type { TextStreamPart, ToolSet } from 'ai'
 export const CORVUS_EMPTY_REPLY_FAILSAFE =
   "That one outran my budget before I got a word out — ask me again with a narrower scope and I'll get you an answer."
 
-/** Stream-part id for the injected reply; never collides with a model block. */
+/** Retry text for an empty answer after a tool step stops normally. */
+export const CORVUS_EMPTY_TOOL_ANSWER =
+  'I couldn’t finish the answer. Try asking again.'
+
+/** Stream-part id prefix reserved for injected replies. */
 const FAILSAFE_TEXT_ID = 'corvus-empty-reply-failsafe'
 
 /** Options for {@link createEmptyReplyFailsafe}. */
@@ -89,11 +93,11 @@ export interface EmptyReplyFailsafeOptions {
 }
 
 /**
- * Build the `experimental_transform` that guarantees a non-empty turn.
+ * Build the `experimental_transform` that handles empty answer steps.
  *
- * @remarks Returns a factory, matching `StreamTextTransform`: the SDK calls it
- * once per stream, so the `sawText` bookkeeping below is per-turn state and a
- * single transform value can safely be reused across requests.
+ * @remarks The SDK calls this factory once per stream. Count each step's text
+ * separately so a tool preamble cannot mask an empty answer. A normal stop
+ * gets a fallback only when an earlier step called a tool.
  *
  * Only a `text-delta` carrying a non-whitespace character counts as visible
  * text. An empty delta, or a `text-start`/`text-end` pair with nothing
@@ -110,6 +114,9 @@ export function createEmptyReplyFailsafe<TOOLS extends ToolSet = ToolSet>(
 
   return () => {
     let textLength = 0
+    let stepIndex = 0
+    let stepCalledTool = false
+    let earlierStepCalledTool = false
 
     return new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
       transform(chunk, controller) {
@@ -117,34 +124,48 @@ export function createEmptyReplyFailsafe<TOOLS extends ToolSet = ToolSet>(
           textLength += chunk.text.trim().length
         }
 
-        if (chunk.type === 'finish-step') {
-          const isEmpty = textLength === 0
-          const injected = chunk.finishReason === 'length' && isEmpty
+        if (chunk.type === 'tool-call') stepCalledTool = true
 
-          if (injected) {
+        if (chunk.type === 'finish-step') {
+          let fallback: string | undefined
+          if (textLength === 0) {
+            if (chunk.finishReason === 'length') {
+              fallback = CORVUS_EMPTY_REPLY_FAILSAFE
+            } else if (
+              chunk.finishReason === 'stop' &&
+              earlierStepCalledTool &&
+              !stepCalledTool
+            ) {
+              fallback = CORVUS_EMPTY_TOOL_ANSWER
+            }
+          }
+
+          if (fallback) {
+            const id = `${FAILSAFE_TEXT_ID}-${stepIndex}`
             controller.enqueue({
               type: 'text-start',
-              id: FAILSAFE_TEXT_ID,
+              id,
             } as TextStreamPart<TOOLS>)
             controller.enqueue({
               type: 'text-delta',
-              id: FAILSAFE_TEXT_ID,
-              text: CORVUS_EMPTY_REPLY_FAILSAFE,
+              id,
+              text: fallback,
             } as TextStreamPart<TOOLS>)
             controller.enqueue({
               type: 'text-end',
-              id: FAILSAFE_TEXT_ID,
+              id,
             } as TextStreamPart<TOOLS>)
           }
 
-          // Logged for every non-`stop` finish, not only the injected one:
-          // the truncated case is the symptom this deliberately leaves alone,
-          // so it is the one that most needs a number attached to it.
-          if (chunk.finishReason !== 'stop') {
+          if (chunk.finishReason !== 'stop' || fallback) {
             log(
-              `[corvus] finishReason=${chunk.finishReason} textLength=${textLength} failsafe=${injected}`,
+              `[corvus] finishReason=${chunk.finishReason} textLength=${textLength} failsafe=${fallback !== undefined}`,
             )
           }
+          earlierStepCalledTool ||= stepCalledTool
+          stepCalledTool = false
+          textLength = 0
+          stepIndex += 1
         }
 
         controller.enqueue(chunk)

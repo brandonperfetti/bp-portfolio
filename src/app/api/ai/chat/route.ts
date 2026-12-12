@@ -319,11 +319,9 @@ export async function POST(req: Request) {
   // Responses API the model's hidden reasoning is billed against the same
   // `maxOutputTokens` allowance as the visible answer, so a turn that needs
   // to think can spend the whole budget reasoning and finish `length` with
-  // nothing rendered — a blank bubble. The transform watches the stream for
-  // exactly that (finished on `length`, no visible text) and injects one
-  // canned sentence in Corvus's voice, and logs every non-`stop` finish so
-  // the production frequency of both symptoms stops being a guess. It
-  // changes no budget and touches no other turn.
+  // nothing rendered. The transform supplies retry text for an empty
+  // length-limited step or an empty answer after a tool call, and logs those
+  // fallbacks along with non-stop finishes. The model budget stays the same.
   const buildReader = getConfiguredBuildReader()
   const buildTools = buildReader ? createBuildTools(buildReader) : undefined
   const groundedSystem = buildGroundedSystem(snippets, hostDocument)
