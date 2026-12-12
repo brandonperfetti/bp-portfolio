@@ -3,6 +3,25 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CorvusChat from '@/components/CorvusChat'
+import { activityResponse } from '@/lib/ai/build/contract'
+import partialActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.partial.json'
+import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
+
+type ActivityPart = {
+  type: 'tool-build_shipping_activity'
+  toolCallId: string
+} & (
+  | { state: 'input-available' }
+  | {
+      state: 'output-available'
+      output: {
+        status: 'ok'
+        presentation: 'table'
+        chart: ReturnType<typeof projectWeeklyShipping>
+        sourceUrl: string
+      }
+    }
+)
 
 // useChat is mocked so each test controls transport state (status, messages,
 // error) without a network; the component's own composer/submit/copy logic
@@ -13,7 +32,7 @@ type ChatState = {
   messages: Array<{
     id: string
     role: 'user' | 'assistant'
-    parts: Array<{ type: 'text'; text: string }>
+    parts: Array<{ type: 'text'; text: string } | ActivityPart>
   }>
   sendMessage: ReturnType<typeof vi.fn>
   status: 'ready' | 'submitted' | 'streaming' | 'error'
@@ -139,6 +158,64 @@ describe('CorvusChat', () => {
     await user.type(input, 'another question')
     await user.keyboard('{Enter}')
     expect(chatState.sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('replaces Build tool progress with the measured table and its source', () => {
+    const input = activityResponse.parse(partialActivity)
+    if (input.status !== 'ok') throw new Error('Expected parsed activity')
+    const chart = projectWeeklyShipping(input)
+    chatState.status = 'streaming'
+    chatState.messages = [
+      {
+        id: 'answer',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'tool-build_shipping_activity',
+            toolCallId: 'build-activity',
+            state: 'input-available',
+          },
+        ],
+      },
+    ]
+
+    const { rerender } = render(<CorvusChat />)
+    expect(screen.getByText('Checking Build…')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).toBeNull()
+
+    chatState.status = 'error'
+    rerender(<CorvusChat />)
+    expect(screen.queryByText('Checking Build…')).toBeNull()
+
+    chatState.status = 'streaming'
+    chatState.messages[0].parts = [
+      {
+        type: 'tool-build_shipping_activity',
+        toolCallId: 'build-activity',
+        state: 'output-available',
+        output: {
+          status: 'ok',
+          presentation: 'table',
+          chart,
+          sourceUrl:
+            'https://build.brandonperfetti.com/dashboard/activity?range=365',
+        },
+      },
+    ]
+    rerender(<CorvusChat />)
+
+    expect(screen.queryByText('Checking Build…')).toBeNull()
+    expect(
+      screen.getByRole('table', { name: 'Weekly Build activity' }),
+    ).toBeVisible()
+    expect(screen.getAllByRole('cell', { name: '0' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('cell', { name: 'Unavailable' })).toHaveLength(
+      chart.rows.length,
+    )
+    expect(
+      screen.getByRole('button', { name: 'View source on Build' }),
+    ).toHaveAttribute('data-corvus-link', 'external')
+    expect(screen.getByText(chart.definitions.mergedPullRequests)).toBeVisible()
   })
 
   it('shows the generic error state as an alert', () => {

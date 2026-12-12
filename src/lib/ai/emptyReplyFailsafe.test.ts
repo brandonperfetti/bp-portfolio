@@ -1,9 +1,10 @@
-import { streamText } from 'ai'
+import { jsonSchema, stepCountIs, streamText, tool } from 'ai'
 import { MockLanguageModelV3, simulateReadableStream } from 'ai/test'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
   CORVUS_EMPTY_REPLY_FAILSAFE,
+  CORVUS_EMPTY_TOOL_ANSWER,
   createEmptyReplyFailsafe,
 } from '@/lib/ai/emptyReplyFailsafe'
 
@@ -305,6 +306,53 @@ describe('the fail-safe through a real streamText', () => {
 
     expect(body).toContain(CORVUS_EMPTY_REPLY_FAILSAFE.slice(0, 40))
   })
+
+  it.each([
+    ['length', CORVUS_EMPTY_REPLY_FAILSAFE],
+    ['stop', CORVUS_EMPTY_TOOL_ANSWER],
+  ])(
+    'recovers a tool answer that ends empty with %s',
+    async (finish, fallback) => {
+      const preamble = 'I’ll check Build.'
+      const lookup = modelFinishingOnLength(
+        [
+          { type: 'text-start', id: 'preamble' },
+          { type: 'text-delta', id: 'preamble', delta: preamble },
+          { type: 'text-end', id: 'preamble' },
+          {
+            type: 'tool-call',
+            toolCallId: 'lookup',
+            toolName: 'build_recent_shipments',
+            input: '{}',
+          },
+        ],
+        'tool-calls',
+      )
+      const answer = modelFinishingOnLength([], finish)
+      let stepIndex = 0
+      const model = new MockLanguageModelV3({
+        doStream: (options) =>
+          (stepIndex++ === 0 ? lookup : answer).doStream(options),
+      })
+      const result = streamText({
+        model,
+        prompt: 'What shipped recently?',
+        stopWhen: stepCountIs(2),
+        tools: {
+          build_recent_shipments: tool({
+            inputSchema: jsonSchema({ type: 'object', properties: {} }),
+            execute: async () => ({ items: [] }),
+          }),
+        },
+        experimental_transform: createEmptyReplyFailsafe({ log: () => {} }),
+      })
+      const body = await readBody(result.toUIMessageStreamResponse())
+
+      expect(body).toContain(preamble)
+      expect(body).toContain('tool-output-available')
+      expect(body).toContain(JSON.stringify(`\n\n${fallback}`))
+    },
+  )
 
   it('leaves a healthy completion byte-for-byte alone', async () => {
     const chunks = [
