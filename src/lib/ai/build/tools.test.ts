@@ -6,6 +6,10 @@ import activity from './fixtures/corvus-activity.v1.ok.json'
 import shipped from './fixtures/shipped.v1.json'
 import { createBuildTools } from './tools'
 
+vi.mock('@vercel/oidc', () => ({
+  getVercelOidcToken: async () => 'fixture-staging-identity',
+}))
+
 const context = { toolCallId: 'tool-call', messages: [] }
 
 it('returns the bounded shipment fixture with its original provenance', async () => {

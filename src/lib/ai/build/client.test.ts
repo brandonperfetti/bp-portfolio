@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getVercelOidcToken } from '@vercel/oidc'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createBuildReader, getConfiguredBuildReader } from './client'
 import activity from './fixtures/corvus-activity.v1.ok.json'
@@ -11,6 +12,14 @@ const readFrom = (value: unknown, status = 200) =>
   createBuildReader('production', 'fixture-token', async () =>
     Response.json(value, { status }),
   )
+
+vi.mock('@vercel/oidc', () => ({ getVercelOidcToken: vi.fn() }))
+const getWorkloadToken = vi.mocked(getVercelOidcToken)
+
+beforeEach(() => {
+  getWorkloadToken.mockReset()
+  getWorkloadToken.mockResolvedValue('fixture-staging-identity')
+})
 
 afterEach(() => vi.useRealTimers())
 
@@ -48,10 +57,33 @@ describe('Build showcase reader', () => {
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(
       new URL(`https://${host}/api/corvus/v1/activity?range=365`),
       expect.objectContaining({
-        headers: { authorization: `Bearer ${token}` },
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(target === 'staging' && {
+            'x-vercel-trusted-oidc-idp-token': 'fixture-staging-identity',
+          }),
+        },
         redirect: 'error',
       }),
     )
+    expect(getWorkloadToken).toHaveBeenCalledTimes(target === 'staging' ? 1 : 0)
+  })
+
+  it('keeps the staging request local when workload identity is unavailable', async () => {
+    const fetcher = vi.fn(async () => Response.json(activity))
+    getWorkloadToken.mockRejectedValueOnce(new Error('identity unavailable'))
+    const reader = getConfiguredBuildReader(
+      {
+        VERCEL_TARGET_ENV: 'staging',
+        BUILD_CORVUS_STAGING_TOKEN: 'stage-token',
+      },
+      fetcher,
+    )
+    expect(await reader?.activity(365)).toEqual({
+      status: 'unavailable',
+      reason: 'unreadable',
+    })
+    expect(fetcher).not.toHaveBeenCalled()
   })
 
   it('disables cross-environment credential fallback and preview access', () => {
