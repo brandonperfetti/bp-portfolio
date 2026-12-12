@@ -11,7 +11,7 @@ export function requestedBuildPresentation(
   const subject = request
     .replace(/^(?:(?:now|please)\s+)*/i, '')
     .replace(
-      /^(?:(?:can|could|would)\s+you\s+)?(?:show(?:\s+me)?|display|render|format|make|turn|convert|switch|use)\s+/i,
+      /^(?:(?:can|could|would|may)\s+(?:you|i)\s+)?(?:show(?:\s+me)?|see|display|render|format|make|turn|convert|switch|use)\s+/i,
       '',
     )
     .replace(
@@ -45,25 +45,42 @@ function quotePrefix(line: string) {
   }
 }
 
-/** Keep the real Build chart and drop only its duplicate Mermaid chart fence. */
+const BUILD_CHART_TITLE =
+  /\b(?:merged (?:pull requests|prs)|published releases|(?:build|shipping) activity)\b/i
+
+/** Keep other diagrams and drop Mermaid XY charts labelled with Build's metrics. */
 export function withoutDuplicateBuildChart(text: string): string {
   const lines = text.split('\n')
   const retained: string[] = []
   for (let cursor = 0; cursor < lines.length; cursor++) {
     const opening = quotePrefix(lines[cursor])
-    const fence = /^ {0,3}(`{3,}|~{3,})[ \t]*(.*?)\r?$/.exec(opening.content)
+    const fence =
+      /^( {0,3})((?:[-+*]|\d{1,9}[.)]) {1,4})?(`{3,}|~{3,})[ \t]*(.*?)\r?$/.exec(
+        opening.content,
+      )
     if (!fence) {
       retained.push(lines[cursor])
       continue
     }
 
-    const marker = fence[1]
+    const [, indent, listPrefix, marker, language] = fence
+    const listIndent = listPrefix
+      ? ' '.repeat(indent.length + listPrefix.length)
+      : ''
     let end = cursor + 1
     let fenceClosed = false
     while (end < lines.length) {
       const line = quotePrefix(lines[end])
       if (opening.depth && line.depth !== opening.depth) break
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line.content)?.[1]
+      if (
+        listIndent &&
+        line.content.trim() &&
+        !line.content.startsWith(listIndent)
+      )
+        break
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(
+        line.content.slice(listIndent.length),
+      )?.[1]
       if (
         line.depth === opening.depth &&
         close?.[0] === marker[0] &&
@@ -83,8 +100,11 @@ export function withoutDuplicateBuildChart(text: string): string {
       return trimmed && !trimmed.startsWith('%%')
     })
     const duplicate =
-      fence[2].trim().toLowerCase() === 'mermaid' &&
-      /^\s*xychart(?:-beta)?(?:\s|$)/i.test(firstDirective ?? '')
+      language.trim().toLowerCase() === 'mermaid' &&
+      /^\s*xychart(?:-beta)?(?:\s|$)/i.test(firstDirective ?? '') &&
+      block.some(
+        (line) => /^\s*title\s+/.test(line) && BUILD_CHART_TITLE.test(line),
+      )
     const nextLine = fenceClosed ? end + 1 : end
     if (!duplicate) retained.push(...lines.slice(cursor, nextLine))
     cursor = nextLine - 1

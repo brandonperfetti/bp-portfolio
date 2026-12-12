@@ -376,7 +376,7 @@ export const BuildActivityFormats: Story = {
               type: 'text-delta',
               id: 'answer',
               delta:
-                'Here are the weekly counts.\n\n```mermaid\nxychart-beta\nline [' +
+                'Here are the weekly counts.\n\n```mermaid\nxychart-beta\ntitle "Weekly merged pull requests and published releases"\nline [' +
                 '260, '.repeat(53) +
                 '0]\n```',
             })

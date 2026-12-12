@@ -3,7 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CorvusChat from '@/components/CorvusChat'
-import { withoutDuplicateBuildChart } from '@/components/corvus/buildPresentation'
+import {
+  requestedBuildPresentation,
+  withoutDuplicateBuildChart,
+} from '@/components/corvus/buildPresentation'
 import { activityResponse } from '@/lib/ai/build/contract'
 import partialActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.partial.json'
 import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
@@ -261,15 +264,36 @@ describe('CorvusChat', () => {
     const indentedCode = '    const value = 1'
     expect(
       withoutDuplicateBuildChart(
-        indentedCode + '\n\n```mermaid\nxychart\nline [0, 2]\n```',
+        indentedCode +
+          '\n\n```mermaid\nxychart\ntitle "Build activity"\nline [0, 2]\n```',
       ),
     ).toBe(indentedCode + '\n')
+  })
+
+  it('leaves an unrelated Mermaid XY example intact', () => {
+    const example =
+      '```mermaid\nxychart-beta\ntitle "Fibonacci sequence"\nline [0, 1, 1, 2, 3]\n```'
+    expect(withoutDuplicateBuildChart(example)).toBe(example)
+  })
+
+  it('handles a list-fenced duplicate and ordinary format wording', () => {
+    expect(
+      withoutDuplicateBuildChart(
+        '- ```mermaid\n  xychart-beta\n  title "Shipping activity"\n  line [0, 2]\n  ```\n- Keep this.',
+      ),
+    ).toBe('- Keep this.')
+    expect(
+      requestedBuildPresentation('Could I see that as a table instead?'),
+    ).toBe('table')
+    expect(
+      requestedBuildPresentation('Could I see releases as a table?'),
+    ).toBeUndefined()
   })
 
   it('removes a quoted duplicate chart without swallowing following prose', () => {
     expect(
       withoutDuplicateBuildChart(
-        '> ```mermaid\n> xychart-beta\n> line [0, 2]\n> ```\n\nSource: Build.',
+        '> ```mermaid\n> xychart-beta\n> title "Merged pull requests"\n> line [0, 2]\n> ```\n\nSource: Build.',
       ),
     ).toBe('\nSource: Build.')
   })
@@ -278,7 +302,7 @@ describe('CorvusChat', () => {
     chatState.messages = [
       activityAnswer({
         type: 'text',
-        text: 'A real answer.\n\n```mermaid\nxychart-beta\nline [0, 2]\n```\n\n```mermaid\nflowchart LR\nA-->B\n```\n\nThe source is Build.\n\n~~~mermaid\nxychart\nline [1,',
+        text: 'A real answer.\n\n```mermaid\nxychart-beta\ntitle "Weekly merged pull requests"\nline [0, 2]\n```\n\n```mermaid\nflowchart LR\nA-->B\n```\n\nThe source is Build.\n\n~~~mermaid\nxychart\ntitle "Published releases"\nline [1,',
       }),
     ]
 
