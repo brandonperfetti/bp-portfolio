@@ -1,5 +1,5 @@
 import { openai } from '@ai-sdk/openai'
-import { embed, embedMany } from 'ai'
+import { embed, embedMany, type EmbeddingModel } from 'ai'
 
 /**
  * Embedding models Corvus is allowed to run (#82, decision D6(a)).
@@ -149,6 +149,13 @@ export interface EmbedOptions {
   abortSignal?: AbortSignal
 }
 
+interface EmbedQueryOptions extends EmbedOptions {
+  /** Explicit request-scoped model for a caller with a dedicated provider. */
+  model?: EmbeddingModel
+  /** Optional retry cap for a request-scoped provider. */
+  maxRetries?: number
+}
+
 /**
  * The provider options every call must carry.
  *
@@ -169,17 +176,18 @@ const providerOptions = (dimensions: number) => ({
  * stream, and is bounded by {@link EMBEDDING_TIMEOUT_MS}.
  *
  * @param value - Text to embed.
- * @param options - Optional abort signal.
+ * @param options - Optional abort signal and request-scoped model.
  * @returns The embedding vector.
  * @throws If the returned vector's width is not the configured dimension.
  */
 export async function embedQuery(
   value: string,
-  options: EmbedOptions = {},
+  options: EmbedQueryOptions = {},
 ): Promise<number[]> {
   const dimensions = getEmbeddingDimensions()
   const { embedding } = await embed({
-    model: getCorvusEmbeddingModel(),
+    model: options.model ?? getCorvusEmbeddingModel(),
+    ...(options.maxRetries !== undefined && { maxRetries: options.maxRetries }),
     value,
     providerOptions: providerOptions(dimensions),
     abortSignal:

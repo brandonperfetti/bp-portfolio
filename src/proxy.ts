@@ -6,6 +6,7 @@ import {
   type NextRequest,
 } from 'next/server'
 
+import { getBposOrigin } from '@/lib/ai/bpos/origin'
 import { isClerkEnabled } from '@/lib/auth/clerkEnabled'
 import { CONSENT_REQUIRED_COOKIE } from '@/lib/consent/cookie'
 import { requiresConsent } from '@/lib/consent/jurisdiction'
@@ -72,6 +73,15 @@ const middleware = isClerkEnabled()
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
   const loadSentry = takeDeferredSentry()
   if (loadSentry) after(loadSentry)
+  if (
+    req.nextUrl.pathname === '/api/ai/chat' &&
+    (req.method === 'OPTIONS' || req.method === 'POST') &&
+    getBposOrigin(req, process.env.BPOS_CORVUS_ALLOWED_ORIGINS)
+  ) {
+    // The chat route verifies the exact cross-origin Clerk bearer itself.
+    // Clerk's site-session middleware could redirect this API exchange.
+    return NextResponse.next()
+  }
   return middleware(req, event)
 }
 

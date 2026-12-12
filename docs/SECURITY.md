@@ -482,6 +482,14 @@ stay there.
   server-resolved path (a bare URL in a title still appears as quoted text)
   [source: `src/lib/ai/pageContext.ts`, `src/lib/ai/groundedSystem.ts`,
   `src/app/api/ai/chat/route.test.ts`].
+- **bpOS cross-origin chat (#573).** The proxy sends only exact,
+  configured bpOS origins directly to the chat route's own auth path.
+  CORS echoes that origin and permits a Clerk bearer without browser
+  credentials. The route verifies a Clerk session token against the
+  deployment's configured issuer and the exact requesting origin. The
+  shared anonymous quota and existing authenticated quota still apply.
+  bpOS uses a separate OpenAI key for both chat and retrieval embeddings.
+  See [AI](AI.md#bpos-corvus-573) for the response contract and proof scope.
 - **The chat route may read Build's prepared public showcase (#585).** The
   server offers two fixed reads on the Vercel production and staging targets.
   Production uses `BUILD_CORVUS_TOKEN` for the production Build origin, and
