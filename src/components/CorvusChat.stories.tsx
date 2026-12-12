@@ -387,11 +387,12 @@ export const BuildActivityFormats: Story = {
       ).toBeVisible()
       const plot = within(first).getByRole('application')
       plot.focus()
+      const tooltip = within(await within(first).findByRole('status'))
       await expect(
-        await within(first).findByText('2025-12-11 · Partial week'),
+        await tooltip.findByText('2025-12-11 · Partial week'),
       ).toBeVisible()
       await userEvent.keyboard('{ArrowRight}')
-      await expect(await within(first).findByText('2025-12-15')).toBeVisible()
+      await expect(await tooltip.findByText('2025-12-15')).toBeVisible()
 
       const source = within(first).getByRole('button', {
         name: 'View source on Build',
