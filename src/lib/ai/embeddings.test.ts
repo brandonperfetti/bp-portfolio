@@ -139,6 +139,16 @@ describe('toVectorLiteral', () => {
 })
 
 describe('embedQuery', () => {
+  it('pins the embedding provider even when the caller supplies a model', async () => {
+    const model = getCorvusEmbeddingModel()
+    vi.stubEnv('AI_EMBEDDING_PROVIDER', 'anthropic')
+
+    await expect(embedQuery('hi', { model })).rejects.toThrow(
+      /pinned to OpenAI/,
+    )
+    expect(embedMock).not.toHaveBeenCalled()
+  })
+
   it('always sends an explicit dimensions provider option', async () => {
     embedMock.mockResolvedValue({ embedding: vector(1536) })
 
