@@ -475,6 +475,20 @@ describe('bpOS chat (#573)', () => {
     expect(incrementAnonFreeMessageCountMock).not.toHaveBeenCalled()
   })
 
+  it('checks the shared allowance again after bpOS retrieval', async () => {
+    peekAnonFreeMessageCountMock
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(3)
+
+    const response = await POST(request())
+
+    expect(response.status).toBe(401)
+    expect(await response.json()).toMatchObject({ code: 'sign_in_required' })
+    expect(embedQueryMock).toHaveBeenCalledOnce()
+    expect(incrementAnonFreeMessageCountMock).not.toHaveBeenCalled()
+    expect(streamTextMock).not.toHaveBeenCalled()
+  })
+
   it('maps streaming spend errors to a resting code without leaking error details', async () => {
     const toStream = vi.fn(() => new Response('stream'))
     streamTextMock.mockReturnValue({ toUIMessageStreamResponse: toStream })

@@ -256,7 +256,7 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
   // this — they skip straight past.
   const isAnon = !authedViewer
   const anonFreeLimit = getAnonFreeMessageLimit()
-  if (isAnon) {
+  const checkAnonymousAllowance = async () => {
     let freeCount: number
     try {
       freeCount = await peekAnonFreeMessageCount(ip)
@@ -273,6 +273,11 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
         { status: 401 },
       )
     }
+    return null
+  }
+  if (isAnon) {
+    const denied = await checkAnonymousAllowance()
+    if (denied) return denied
   }
 
   let raw: unknown
@@ -416,6 +421,9 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
 
   if (bposAtSpendLimit) return corvusResting()
   if (isAnon && bpos) {
+    // Another request may have spent the last free turn during retrieval.
+    const denied = await checkAnonymousAllowance()
+    if (denied) return denied
     const failed = await chargeAnonymousTurn()
     if (failed) return failed
   }
