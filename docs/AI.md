@@ -54,7 +54,8 @@ visitor is on, so "this page" and "this article" have a referent.
 **Sent.** Each chat turn sends the provider the server-built system prompt
 (with any retrieval snippets, and the host page's title and path when the chat
 is a page-builder block), the visitor's conversation — the most recent
-`maxMessages`, earlier replies included — and the reasoning-effort cap. The
+`maxMessages`, earlier replies included — and the reasoning-effort cap. When a
+turn uses Build, the validated showcase result also goes to the chat model. The
 retrieval query also goes to OpenAI embeddings (`src/lib/ai/embeddings.ts`),
 whatever the chat provider. The site keeps no copy: the chat route writes
 nothing to the database and `CorvusChat` uses no browser storage.
@@ -272,12 +273,14 @@ exactly what the open decision below turns on.
 When a step finishes `length` having streamed no non-whitespace text, it
 injects one canned sentence in Corvus's voice
 (`CORVUS_EMPTY_REPLY_FAILSAFE`) as its own text block, immediately before the
-`finish-step` chunk. A visitor can never receive a blank turn, at any budget.
+`finish-step` chunk. The counter starts over for every step, so a Build tool
+preamble cannot hide a missing answer. An empty answer that stops normally
+after a tool step gets a retry message without a budget claim.
 
 A **truncated** (non-empty) `length` finish is deliberately left alone: a
 mid-sentence answer is still readable, and any marker would be noise on every
-long reply and wrong once the budget decision lands. Instead every non-`stop`
-finish logs `[corvus] finishReason=… textLength=… failsafe=…`, so the
+long reply and wrong once the budget decision lands. Every non-`stop`
+finish and injected fallback logs `[corvus] finishReason=… textLength=… failsafe=…`, so the
 production frequency of both symptoms — recorded on #138 as unknown — becomes
 a number.
 
@@ -1098,12 +1101,12 @@ shape `corvus-backfill.yml` uses for `pnpm corvus:backfill` — the script is th
 one place the entry point is spelled, so the workflow, these docs and an operator
 at a terminal cannot drift apart on it.
 
-**No live tool calls from the chat route:** `docs/SECURITY.md` § Corvus (AI
-chat). Reading a README at answer time would add per-turn latency, rate-limit exposure and a live prompt-injection
-surface — README text entering the prompt unreviewed, from a source the site
-does not control. Indexing at sync time keeps every passage inspectable in
-`corvus_embeddings` before a visitor can be answered from it. Staleness is
-bounded by the cadence, which is the trade #147 chose explicitly.
+Corvus reads repository file content from its index. The two optional Build
+tools read the prepared showcase projection, which supplies shipment
+examples and weekly activity. Activity results can render as a line chart,
+bar chart, or accessible table, all using the same validated values. Build
+calls neither fetch repository files nor
+enqueue fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
 `SUPABASE_DB_URL_PROD` and `OPENAI_API_KEY`, both already used by
