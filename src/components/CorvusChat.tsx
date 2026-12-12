@@ -70,7 +70,7 @@ import { ShimmeringText } from '@/components/ui/shimmering-text'
 const corvusChatFetch = createCorvusChatFetch()
 
 type CorvusMessage = UIMessage<
-  unknown,
+  { presentationOnly: true } | undefined,
   {
     'build-presentation': { messageId: string; presentation: BuildPresentation }
   },
@@ -557,6 +557,23 @@ export default function CorvusChat({
       new DefaultChatTransport<CorvusMessage>({
         api: '/api/ai/chat',
         fetch: corvusChatFetch,
+        prepareSendMessagesRequest: ({
+          body,
+          id,
+          messages,
+          trigger,
+          messageId,
+        }) => ({
+          body: {
+            ...body,
+            id,
+            messages: messages.filter(
+              (message) => !message.metadata?.presentationOnly,
+            ),
+            trigger,
+            messageId,
+          },
+        }),
         ...(hostCollection && hostId
           ? {
               body: { pageContext: { collection: hostCollection, id: hostId } },
@@ -671,10 +688,16 @@ export default function CorvusChat({
       const { start, end } = chart.chart.window
       setMessages((history) => [
         ...history,
-        { id: userId, role: 'user', parts: [{ type: 'text', text }] },
+        {
+          id: userId,
+          role: 'user',
+          metadata: { presentationOnly: true },
+          parts: [{ type: 'text', text }],
+        },
         {
           id: responseId,
           role: 'assistant',
+          metadata: { presentationOnly: true },
           parts: [
             {
               type: 'text',
@@ -816,9 +839,10 @@ export default function CorvusChat({
               ? buildChartForMessage(message, messages)
               : undefined
             const rawText = messageText(message)
-            const text = buildChart
+            const visibleText = buildChart
               ? withoutDuplicateBuildChart(rawText)
               : rawText
+            const text = buildChart && !visibleText.trim() ? '' : visibleText
             return (
               <Message key={message.id} from={from}>
                 {isAssistant && (

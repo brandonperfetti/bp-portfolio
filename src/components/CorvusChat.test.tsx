@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CorvusChat from '@/components/CorvusChat'
+import { withoutDuplicateBuildChart } from '@/components/corvus/buildPresentation'
 import { activityResponse } from '@/lib/ai/build/contract'
 import partialActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.partial.json'
 import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
@@ -256,6 +257,23 @@ describe('CorvusChat', () => {
     expect(screen.getByText(chart.definitions.mergedPullRequests)).toBeVisible()
   })
 
+  it('preserves markdown indentation around a duplicate Mermaid chart', () => {
+    const indentedCode = '    const value = 1'
+    expect(
+      withoutDuplicateBuildChart(
+        indentedCode + '\n\n```mermaid\nxychart\nline [0, 2]\n```',
+      ),
+    ).toBe(indentedCode + '\n')
+  })
+
+  it('removes a quoted duplicate chart without swallowing following prose', () => {
+    expect(
+      withoutDuplicateBuildChart(
+        '> ```mermaid\n> xychart-beta\n> line [0, 2]\n> ```\n\nSource: Build.',
+      ),
+    ).toBe('\nSource: Build.')
+  })
+
   it('removes duplicate Mermaid chart source while keeping prose and other diagrams', () => {
     chatState.messages = [
       activityAnswer({
@@ -283,7 +301,7 @@ describe('CorvusChat', () => {
     const { rerender } = render(<CorvusChat />)
     const input = screen.getByRole('textbox', { name: 'Message Corvus' })
 
-    await user.type(input, 'Could you show that as a table instead?{Enter}')
+    await user.type(input, 'Can you show me that as a table?{Enter}')
     expect(chatState.sendMessage).not.toHaveBeenCalled()
     expect(chatState.messages[0]).toBe(original)
     expect(chatState.messages[2].parts).toContainEqual({

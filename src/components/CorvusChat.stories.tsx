@@ -327,6 +327,7 @@ export const BuildActivityFormats: Story = {
     const canvas = within(canvasElement)
     let finishFirstRead: (() => void) | undefined
     let requests = 0
+    let nextRequestTexts: string[] = []
 
     window.fetch = (input, init) => {
       const url = new URL(
@@ -336,6 +337,17 @@ export const BuildActivityFormats: Story = {
       if (url.pathname !== '/api/ai/chat') return originalFetch(input, init)
 
       requests += 1
+      if (requests === 2 && typeof init?.body === 'string') {
+        const body = JSON.parse(init.body) as {
+          messages: Array<{ parts: Array<{ type: string; text?: string }> }>
+        }
+        nextRequestTexts = body.messages.flatMap((message) =>
+          message.parts.flatMap((part) =>
+            part.type === 'text' && part.text ? [part.text] : [],
+          ),
+        )
+        return Promise.resolve(new Response(null, { status: 503 }))
+      }
       const presentation = 'line'
       const toolCallId = 'build-activity'
       const stream = new ReadableStream<UIMessageChunk>({
@@ -474,6 +486,20 @@ export const BuildActivityFormats: Story = {
           ?.getBoundingClientRect().width ?? 0
       await expect(figureWidth).toBeGreaterThan(0)
       await expect(figureWidth).toBeLessThan(cardWidth)
+
+      await userEvent.type(
+        canvas.getByPlaceholderText('Ask Corvus...'),
+        'Show the last 30 days as a table.',
+      )
+      await userEvent.click(send)
+      await waitFor(() => expect(requests).toBe(2))
+      await expect(nextRequestTexts).toHaveLength(3)
+      await expect(nextRequestTexts[0]).toBe(
+        'Chart merged PRs and releases over the last year.',
+      )
+      await expect(nextRequestTexts[2]).toBe(
+        'Show the last 30 days as a table.',
+      )
     } finally {
       finishFirstRead?.()
       window.fetch = originalFetch
