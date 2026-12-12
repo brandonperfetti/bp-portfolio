@@ -1104,9 +1104,13 @@ at a terminal cannot drift apart on it.
 Corvus reads repository file content from its index. The two optional Build
 tools read the prepared showcase projection, which supplies shipment
 examples and weekly activity. Activity results can render as a line chart,
-bar chart, or accessible table, all using the same validated values. Build
-calls neither fetch repository files nor
-enqueue fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
+bar chart, or accessible table, all using the same validated values. A
+format-only request such as “show that as a table” after a successful
+activity reply reuses the original snapshot in the open chat. Its rows,
+source, and freshness stay the same, with no new model or Build request.
+The native figure takes precedence over duplicate Mermaid XY chart code
+in the same reply. Build calls neither fetch repository files nor enqueue
+fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
 `SUPABASE_DB_URL_PROD` and `OPENAI_API_KEY`, both already used by

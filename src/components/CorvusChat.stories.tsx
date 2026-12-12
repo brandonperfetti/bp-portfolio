@@ -335,9 +335,9 @@ export const BuildActivityFormats: Story = {
       )
       if (url.pathname !== '/api/ai/chat') return originalFetch(input, init)
 
-      const turn = ++requests
-      const presentation = turn === 1 ? 'line' : 'bar'
-      const toolCallId = `build-${turn}`
+      requests += 1
+      const presentation = 'line'
+      const toolCallId = 'build-activity'
       const stream = new ReadableStream<UIMessageChunk>({
         start(controller) {
           controller.enqueue({ type: 'start' })
@@ -359,11 +359,20 @@ export const BuildActivityFormats: Story = {
                   'https://build.brandonperfetti.com/dashboard/activity?range=365',
               },
             })
+            controller.enqueue({ type: 'text-start', id: 'answer' })
+            controller.enqueue({
+              type: 'text-delta',
+              id: 'answer',
+              delta:
+                'Here are the weekly counts.\n\n```mermaid\nxychart-beta\nline [' +
+                '260, '.repeat(53) +
+                '0]\n```',
+            })
+            controller.enqueue({ type: 'text-end', id: 'answer' })
             controller.enqueue({ type: 'finish' })
             controller.close()
           }
-          if (turn === 1) finishFirstRead = sendResult
-          else sendResult()
+          finishFirstRead = sendResult
         },
       })
       return Promise.resolve(createUIMessageStreamResponse({ stream }))
@@ -396,6 +405,15 @@ export const BuildActivityFormats: Story = {
       ).toBeVisible()
       await userEvent.keyboard('{ArrowRight}')
       await expect(await tooltip.findByText('2025-12-15')).toBeVisible()
+
+      await expect(
+        canvas.getByText('Here are the weekly counts.'),
+      ).toBeVisible()
+      await expect(canvas.queryByText(/xychart-beta/)).not.toBeInTheDocument()
+      const conversation = canvas.getByRole('log')
+      await expect(conversation.scrollWidth).toBeLessThanOrEqual(
+        conversation.clientWidth,
+      )
 
       const source = within(first).getByRole('button', {
         name: 'View source on Build',
@@ -435,6 +453,20 @@ export const BuildActivityFormats: Story = {
       await expect(within(table).getAllByRole('row')).toHaveLength(
         chart.rows.length + 1,
       )
+      await expect(requests).toBe(1)
+      await userEvent.type(
+        canvas.getByPlaceholderText('Ask Corvus...'),
+        'Make that a table.',
+      )
+      await userEvent.click(send)
+      await waitFor(() => expect(canvas.getAllByRole('figure')).toHaveLength(3))
+      const third = canvas.getAllByRole('figure')[2]
+      const reformatted = within(third).getByRole('table', {
+        name: 'Weekly Build activity',
+      })
+      await expect(reformatted).toBeVisible()
+      await expect(reformatted.textContent).toBe(table.textContent)
+      await expect(requests).toBe(1)
       const figureWidth = second.getBoundingClientRect().width
       const cardWidth =
         canvasElement
@@ -447,6 +479,11 @@ export const BuildActivityFormats: Story = {
       window.fetch = originalFetch
     }
   },
+}
+
+export const BuildActivityFormatsDark: Story = {
+  ...BuildActivityFormats,
+  globals: { theme: 'dark' },
 }
 
 export const Idle: Story = {

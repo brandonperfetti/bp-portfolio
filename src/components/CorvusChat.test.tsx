@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,7 +16,7 @@ type ActivityPart = {
       state: 'output-available'
       output: {
         status: 'ok'
-        presentation: 'table'
+        presentation: 'line' | 'bar' | 'table'
         chart: ReturnType<typeof projectWeeklyShipping>
         sourceUrl: string
       }
@@ -32,9 +32,17 @@ type ChatState = {
   messages: Array<{
     id: string
     role: 'user' | 'assistant'
-    parts: Array<{ type: 'text'; text: string } | ActivityPart>
+    parts: Array<
+      | { type: 'text'; text: string }
+      | ActivityPart
+      | {
+          type: 'data-build-presentation'
+          data: { messageId: string; presentation: string }
+        }
+    >
   }>
   sendMessage: ReturnType<typeof vi.fn>
+  setMessages: ReturnType<typeof vi.fn>
   status: 'ready' | 'submitted' | 'streaming' | 'error'
   error?: Error
 }
@@ -42,6 +50,7 @@ type ChatState = {
 const chatState: ChatState = {
   messages: [],
   sendMessage: vi.fn(),
+  setMessages: vi.fn(),
   status: 'ready',
   error: undefined,
 }
@@ -75,9 +84,38 @@ const assistantMessage = (id: string, text: string) => ({
   parts: [{ type: 'text' as const, text }],
 })
 
+function activityAnswer(...parts: ChatState['messages'][number]['parts']) {
+  const input = activityResponse.parse(partialActivity)
+  if (input.status !== 'ok') throw new Error('Expected parsed activity')
+  return {
+    id: 'build-answer',
+    role: 'assistant' as const,
+    parts: [
+      ...parts,
+      {
+        type: 'tool-build_shipping_activity' as const,
+        state: 'output-available' as const,
+        toolCallId: 'build-activity',
+        output: {
+          status: 'ok' as const,
+          presentation: 'line' as const,
+          chart: projectWeeklyShipping(input),
+          sourceUrl:
+            'https://build.brandonperfetti.com/dashboard/activity?range=365',
+        },
+      },
+    ],
+  }
+}
+
 beforeEach(() => {
   chatState.messages = []
   chatState.sendMessage = vi.fn()
+  chatState.setMessages = vi.fn(
+    (update: (messages: ChatState['messages']) => ChatState['messages']) => {
+      chatState.messages = update(chatState.messages)
+    },
+  )
   chatState.status = 'ready'
   chatState.error = undefined
   // jsdom has no Element#scrollTo; the component scroll-follows messages.
@@ -216,6 +254,63 @@ describe('CorvusChat', () => {
       screen.getByRole('button', { name: 'View source on Build' }),
     ).toHaveAttribute('data-corvus-link', 'external')
     expect(screen.getByText(chart.definitions.mergedPullRequests)).toBeVisible()
+  })
+
+  it('removes duplicate Mermaid chart source while keeping prose and other diagrams', () => {
+    chatState.messages = [
+      activityAnswer({
+        type: 'text',
+        text: 'A real answer.\n\n```mermaid\nxychart-beta\nline [0, 2]\n```\n\n```mermaid\nflowchart LR\nA-->B\n```\n\nThe source is Build.\n\n~~~mermaid\nxychart\nline [1,',
+      }),
+    ]
+
+    render(<CorvusChat />)
+
+    expect(screen.queryByText(/xychart/)).not.toBeInTheDocument()
+    expect(screen.getByText(/A real answer/)).toHaveTextContent('flowchart LR')
+    expect(screen.getByText(/A real answer/)).toHaveTextContent(
+      'The source is Build.',
+    )
+    expect(screen.getByRole('figure')).toHaveTextContent(
+      'Build activity by week',
+    )
+  })
+
+  it('reformats the latest chart locally and sends changed-window questions normally', async () => {
+    const user = userEvent.setup()
+    const original = activityAnswer()
+    chatState.messages = [original]
+    const { rerender } = render(<CorvusChat />)
+    const input = screen.getByRole('textbox', { name: 'Message Corvus' })
+
+    await user.type(input, 'Could you show that as a table instead?{Enter}')
+    expect(chatState.sendMessage).not.toHaveBeenCalled()
+    expect(chatState.messages[0]).toBe(original)
+    expect(chatState.messages[2].parts).toContainEqual({
+      type: 'data-build-presentation',
+      data: { messageId: original.id, presentation: 'table' },
+    })
+    rerender(<CorvusChat />)
+    const [line, table] = screen.getAllByRole('figure')
+    const renderedTable = within(table).getByRole('table', {
+      name: 'Weekly Build activity',
+    })
+    expect(renderedTable).toBeVisible()
+    expect(renderedTable.textContent).toBe(
+      line.querySelector('table')?.textContent,
+    )
+
+    await user.type(input, 'Show the same period as bars.{Enter}')
+    expect(chatState.sendMessage).not.toHaveBeenCalled()
+    expect(chatState.messages[4].parts).toContainEqual({
+      type: 'data-build-presentation',
+      data: { messageId: original.id, presentation: 'bar' },
+    })
+
+    await user.type(input, 'Show the last 30 days as a table{Enter}')
+    expect(chatState.sendMessage).toHaveBeenCalledWith({
+      text: 'Show the last 30 days as a table',
+    })
   })
 
   it('shows the generic error state as an alert', () => {
