@@ -866,7 +866,10 @@ export default function CorvusChat({
                   {(text || (!buildChart && !buildParts.length)) && (
                     <MessageContent
                       from={from}
-                      className={buildChart && 'max-w-full'}
+                      className={
+                        buildChart &&
+                        'max-w-full [&_pre]:max-w-full [&_pre]:overflow-x-auto'
+                      }
                     >
                       {isAssistant ? (
                         <div className="corvus-markdown max-w-full min-w-0">
