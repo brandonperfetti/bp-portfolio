@@ -1,8 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CorvusChat from '@/components/CorvusChat'
+import {
+  requestedBuildPresentation,
+  withoutDuplicateBuildChart,
+} from '@/components/corvus/buildPresentation'
 import { activityResponse } from '@/lib/ai/build/contract'
 import partialActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.partial.json'
 import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
@@ -16,7 +20,7 @@ type ActivityPart = {
       state: 'output-available'
       output: {
         status: 'ok'
-        presentation: 'table'
+        presentation: 'line' | 'bar' | 'table'
         chart: ReturnType<typeof projectWeeklyShipping>
         sourceUrl: string
       }
@@ -32,9 +36,17 @@ type ChatState = {
   messages: Array<{
     id: string
     role: 'user' | 'assistant'
-    parts: Array<{ type: 'text'; text: string } | ActivityPart>
+    parts: Array<
+      | { type: 'text'; text: string }
+      | ActivityPart
+      | {
+          type: 'data-build-presentation'
+          data: { messageId: string; presentation: string }
+        }
+    >
   }>
   sendMessage: ReturnType<typeof vi.fn>
+  setMessages: ReturnType<typeof vi.fn>
   status: 'ready' | 'submitted' | 'streaming' | 'error'
   error?: Error
 }
@@ -42,6 +54,7 @@ type ChatState = {
 const chatState: ChatState = {
   messages: [],
   sendMessage: vi.fn(),
+  setMessages: vi.fn(),
   status: 'ready',
   error: undefined,
 }
@@ -75,9 +88,54 @@ const assistantMessage = (id: string, text: string) => ({
   parts: [{ type: 'text' as const, text }],
 })
 
+function fixtureShippingRows() {
+  const input = activityResponse.parse(partialActivity)
+  if (input.status !== 'ok') throw new Error('Expected parsed activity')
+  return projectWeeklyShipping(input)
+}
+
+function buildMermaidBody() {
+  const { rows } = fixtureShippingRows()
+  return [
+    'xychart-beta',
+    'title "Weekly merged pull requests"',
+    'x-axis "Week" [' +
+      rows.map((row) => '"' + row.start + '"').join(', ') +
+      ']',
+    'line [' + rows.map((row) => row.mergedPullRequests).join(', ') + ']',
+  ]
+}
+
+function activityAnswer(...parts: ChatState['messages'][number]['parts']) {
+  return {
+    id: 'build-answer',
+    role: 'assistant' as const,
+    parts: [
+      ...parts,
+      {
+        type: 'tool-build_shipping_activity' as const,
+        state: 'output-available' as const,
+        toolCallId: 'build-activity',
+        output: {
+          status: 'ok' as const,
+          presentation: 'line' as const,
+          chart: fixtureShippingRows(),
+          sourceUrl:
+            'https://build.brandonperfetti.com/dashboard/activity?range=365',
+        },
+      },
+    ],
+  }
+}
+
 beforeEach(() => {
   chatState.messages = []
   chatState.sendMessage = vi.fn()
+  chatState.setMessages = vi.fn(
+    (update: (messages: ChatState['messages']) => ChatState['messages']) => {
+      chatState.messages = update(chatState.messages)
+    },
+  )
   chatState.status = 'ready'
   chatState.error = undefined
   // jsdom has no Element#scrollTo; the component scroll-follows messages.
@@ -216,6 +274,175 @@ describe('CorvusChat', () => {
       screen.getByRole('button', { name: 'View source on Build' }),
     ).toHaveAttribute('data-corvus-link', 'external')
     expect(screen.getByText(chart.definitions.mergedPullRequests)).toBeVisible()
+  })
+
+  it('preserves markdown indentation around a duplicate Mermaid chart', () => {
+    const indentedCode = '    const value = 1'
+    expect(
+      withoutDuplicateBuildChart(
+        [indentedCode, '', '```mermaid', ...buildMermaidBody(), '```'].join(
+          '\n',
+        ),
+        fixtureShippingRows().rows,
+      ),
+    ).toBe(indentedCode + '\n')
+  })
+
+  it('leaves an unrelated Mermaid XY example intact', () => {
+    const example =
+      '```mermaid\nxychart-beta\ntitle "Fibonacci sequence"\nline [0, 1, 1, 2, 3]\n```'
+    expect(
+      withoutDuplicateBuildChart(example, fixtureShippingRows().rows),
+    ).toBe(example)
+  })
+
+  it('keeps a chart for a different window even when its Build metric matches', () => {
+    const [directive, title, dates, counts] = buildMermaidBody()
+    const otherWindow = [
+      '~~~mermaid',
+      directive,
+      title.replace(
+        '"Weekly merged pull requests"',
+        '"Merged pull requests in 2020"',
+      ),
+      dates.replaceAll('2025-', '2020-').replaceAll('2026-', '2021-'),
+      counts,
+      '~~~',
+    ].join('\n')
+    chatState.messages = [activityAnswer({ type: 'text', text: otherWindow })]
+
+    render(<CorvusChat />)
+
+    expect(screen.getByText(/Merged pull requests in 2020/)).toBeVisible()
+    expect(screen.getByRole('figure')).toBeVisible()
+  })
+
+  it('keeps matched dates with different counts and titles without dates', () => {
+    const [directive, title, dates, counts] = buildMermaidBody()
+    const differentCounts = counts.replace(/\d+/, '99999')
+    const markdown = [
+      '~~~mermaid',
+      directive,
+      title,
+      dates,
+      differentCounts,
+      '~~~',
+      '',
+      '~~~mermaid',
+      directive,
+      title,
+      counts,
+      '~~~',
+    ].join('\n')
+
+    expect(
+      withoutDuplicateBuildChart(markdown, fixtureShippingRows().rows),
+    ).toBe(markdown)
+  })
+
+  it('handles a list-fenced duplicate and ordinary format wording', () => {
+    expect(
+      withoutDuplicateBuildChart(
+        [
+          '- ```mermaid',
+          ...buildMermaidBody().map((line) => '  ' + line),
+          '  ```',
+          '- Keep this.',
+        ].join('\n'),
+        fixtureShippingRows().rows,
+      ),
+    ).toBe('- Keep this.')
+    expect(
+      requestedBuildPresentation('Could I see that as a table instead?'),
+    ).toBe('table')
+    expect(
+      requestedBuildPresentation('Could I see releases as a table?'),
+    ).toBeUndefined()
+  })
+
+  it('removes a quoted duplicate chart without swallowing following prose', () => {
+    expect(
+      withoutDuplicateBuildChart(
+        [
+          '> ```mermaid',
+          ...buildMermaidBody().map((line) => '> ' + line),
+          '> ```',
+          '',
+          'Source: Build.',
+        ].join('\n'),
+        fixtureShippingRows().rows,
+      ),
+    ).toBe('\nSource: Build.')
+  })
+
+  it('removes duplicate Mermaid chart source while keeping prose and other diagrams', () => {
+    chatState.messages = [
+      activityAnswer({
+        type: 'text',
+        text: [
+          'A real answer.',
+          '',
+          '```mermaid',
+          ...buildMermaidBody(),
+          '```',
+          '',
+          '```mermaid',
+          'flowchart LR',
+          'A-->B',
+          '```',
+          '',
+          'The source is Build.',
+        ].join('\n'),
+      }),
+    ]
+
+    render(<CorvusChat />)
+
+    expect(screen.queryByText(/xychart/)).not.toBeInTheDocument()
+    expect(screen.getByText(/A real answer/)).toHaveTextContent('flowchart LR')
+    expect(screen.getByText(/A real answer/)).toHaveTextContent(
+      'The source is Build.',
+    )
+    expect(screen.getByRole('figure')).toHaveTextContent(
+      'Build activity by week',
+    )
+  })
+
+  it('reformats the latest chart locally and sends changed-window questions normally', async () => {
+    const user = userEvent.setup()
+    const original = activityAnswer()
+    chatState.messages = [original]
+    const { rerender } = render(<CorvusChat />)
+    const input = screen.getByRole('textbox', { name: 'Message Corvus' })
+
+    await user.type(input, 'Can you show me that as a table?{Enter}')
+    expect(chatState.sendMessage).not.toHaveBeenCalled()
+    expect(chatState.messages[0]).toBe(original)
+    expect(chatState.messages[2].parts).toContainEqual({
+      type: 'data-build-presentation',
+      data: { messageId: original.id, presentation: 'table' },
+    })
+    rerender(<CorvusChat />)
+    const [line, table] = screen.getAllByRole('figure')
+    const renderedTable = within(table).getByRole('table', {
+      name: 'Weekly Build activity',
+    })
+    expect(renderedTable).toBeVisible()
+    expect(renderedTable.textContent).toBe(
+      line.querySelector('table')?.textContent,
+    )
+
+    await user.type(input, 'Show the same period as bars.{Enter}')
+    expect(chatState.sendMessage).not.toHaveBeenCalled()
+    expect(chatState.messages[4].parts).toContainEqual({
+      type: 'data-build-presentation',
+      data: { messageId: original.id, presentation: 'bar' },
+    })
+
+    await user.type(input, 'Show the last 30 days as a table{Enter}')
+    expect(chatState.sendMessage).toHaveBeenCalledWith({
+      text: 'Show the last 30 days as a table',
+    })
   })
 
   it('shows the generic error state as an alert', () => {

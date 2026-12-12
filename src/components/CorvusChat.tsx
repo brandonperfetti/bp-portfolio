@@ -32,6 +32,11 @@ import type { BlockHostDocument } from '@/blocks/hostContext'
 import type { createBuildTools } from '@/lib/ai/build/tools'
 import { useViewerFirstName } from '@/components/auth/ViewerFirstName'
 import { BuildShippingResult } from '@/components/corvus/BuildShippingResult'
+import {
+  requestedBuildPresentation,
+  withoutDuplicateBuildChart,
+  type BuildPresentation,
+} from '@/components/corvus/buildPresentation'
 import { RavenMark } from '@/components/corvus/RavenMark'
 import { Button } from '@/components/ui/button'
 import {
@@ -65,10 +70,48 @@ import { ShimmeringText } from '@/components/ui/shimmering-text'
 const corvusChatFetch = createCorvusChatFetch()
 
 type CorvusMessage = UIMessage<
-  unknown,
-  Record<string, never>,
+  { presentationOnly: true } | undefined,
+  {
+    'build-presentation': { messageId: string; presentation: BuildPresentation }
+  },
   InferUITools<ReturnType<typeof createBuildTools>>
 >
+
+const buildPresentationNames: Record<BuildPresentation, string> = {
+  line: 'a line chart',
+  bar: 'a bar chart',
+  table: 'a table',
+}
+
+// Format-only turns point at the original result in this chat's memory.
+// They carry no second snapshot and do not promote browser data to evidence
+// on the server.
+function buildChartForMessage(
+  message: CorvusMessage,
+  messages: CorvusMessage[],
+) {
+  const reference = message.parts.find(
+    (part) => part.type === 'data-build-presentation',
+  )?.data
+  const source = reference
+    ? messages.find((item) => item.id === reference.messageId)
+    : message
+  if (!source) return undefined
+
+  for (const part of source.parts) {
+    if (
+      part.type === 'tool-build_shipping_activity' &&
+      part.state === 'output-available' &&
+      part.output.status === 'ok'
+    ) {
+      return {
+        ...part.output,
+        messageId: source.id,
+        presentation: reference?.presentation ?? part.output.presentation,
+      }
+    }
+  }
+}
 
 function isSignInRequiredError(error: Error | undefined): boolean {
   return Boolean(error?.message?.includes(SIGN_IN_REQUIRED_CODE))
@@ -514,6 +557,23 @@ export default function CorvusChat({
       new DefaultChatTransport<CorvusMessage>({
         api: '/api/ai/chat',
         fetch: corvusChatFetch,
+        prepareSendMessagesRequest: ({
+          body,
+          id,
+          messages,
+          trigger,
+          messageId,
+        }) => ({
+          body: {
+            ...body,
+            id,
+            messages: messages.filter(
+              (message) => !message.metadata?.presentationOnly,
+            ),
+            trigger,
+            messageId,
+          },
+        }),
         ...(hostCollection && hostId
           ? {
               body: { pageContext: { collection: hostCollection, id: hostId } },
@@ -522,7 +582,9 @@ export default function CorvusChat({
       }),
     [hostCollection, hostId],
   )
-  const { messages, sendMessage, status, error } = useChat({ transport })
+  const { messages, sendMessage, setMessages, status, error } = useChat({
+    transport,
+  })
 
   // Chat's Turnstile flow is wired but armed separately from the contact
   // form (rollout decision 2026-08-10): tokens are only acquired when
@@ -614,20 +676,65 @@ export default function CorvusChat({
     // one (handleTranscript no-ops once dictatingRef is false).
     dictatingRef.current = false
     speech.stop()
-    // Tokens are single-use, so each send fetches its own; getToken()
-    // resolves null instantly when chat protection is disarmed, keeping
-    // the default path free of any Turnstile latency.
-    void (async () => {
-      const turnstileToken = await getToken()
-      if (turnstileToken) {
-        void sendMessage({ text }, { body: { turnstileToken } })
-      } else {
-        void sendMessage({ text })
-      }
-    })()
+    const previous = messages.at(-1)
+    const presentation = requestedBuildPresentation(text)
+    const chart =
+      status === 'ready' && presentation && previous?.role === 'assistant'
+        ? buildChartForMessage(previous, messages)
+        : undefined
+    if (presentation && chart) {
+      const userId = crypto.randomUUID()
+      const responseId = crypto.randomUUID()
+      const { start, end } = chart.chart.window
+      setMessages((history) => [
+        ...history,
+        {
+          id: userId,
+          role: 'user',
+          metadata: { presentationOnly: true },
+          parts: [{ type: 'text', text }],
+        },
+        {
+          id: responseId,
+          role: 'assistant',
+          metadata: { presentationOnly: true },
+          parts: [
+            {
+              type: 'text',
+              text: `The same Build snapshot (${start} to ${end}) as ${buildPresentationNames[presentation]}.`,
+            },
+            {
+              type: 'data-build-presentation',
+              data: { messageId: chart.messageId, presentation },
+            },
+          ],
+        },
+      ])
+    } else {
+      // Tokens are single-use. Only a new server turn needs one.
+      void (async () => {
+        const turnstileToken = await getToken()
+        if (turnstileToken) {
+          void sendMessage({ text }, { body: { turnstileToken } })
+        } else {
+          void sendMessage({ text })
+        }
+      })()
+    }
     setInput('')
     requestAnimationFrame(autosize)
-  }, [autosize, getToken, input, isBusy, sendMessage, signInRequired, speech])
+  }, [
+    autosize,
+    getToken,
+    input,
+    isBusy,
+    messages,
+    sendMessage,
+    setMessages,
+    signInRequired,
+    speech,
+    status,
+  ])
 
   const copyMessage = useCallback(async (id: string, text: string) => {
     try {
@@ -717,7 +824,6 @@ export default function CorvusChat({
             />
           )}
           {messages.map((message, index) => {
-            const text = messageText(message)
             const isAssistant = message.role === 'assistant'
             const from = isAssistant ? 'assistant' : 'user'
             const isActiveReply =
@@ -729,12 +835,14 @@ export default function CorvusChat({
                     part.type === 'tool-build_recent_shipments',
                 )
               : []
-            const hasChart = buildParts.some(
-              (part) =>
-                part.type === 'tool-build_shipping_activity' &&
-                part.state === 'output-available' &&
-                part.output.status === 'ok',
-            )
+            const buildChart = isAssistant
+              ? buildChartForMessage(message, messages)
+              : undefined
+            const rawText = messageText(message)
+            const visibleText = buildChart
+              ? withoutDuplicateBuildChart(rawText, buildChart.chart.rows)
+              : rawText
+            const text = buildChart && !visibleText.trim() ? '' : visibleText
             return (
               <Message key={message.id} from={from}>
                 {isAssistant && (
@@ -752,13 +860,19 @@ export default function CorvusChat({
                 <div
                   className={cn(
                     'mx-1 flex max-w-[92%] min-w-0 flex-col items-start gap-1.5 lg:max-w-[80%]',
-                    hasChart && 'flex-1',
+                    buildChart && 'flex-1',
                   )}
                 >
-                  {(text || !buildParts.length) && (
-                    <MessageContent from={from}>
+                  {(text || (!buildChart && !buildParts.length)) && (
+                    <MessageContent
+                      from={from}
+                      className={
+                        buildChart &&
+                        'max-w-full [&_pre]:max-w-full [&_pre]:overflow-x-auto'
+                      }
+                    >
                       {isAssistant ? (
-                        <div className="corvus-markdown max-w-none">
+                        <div className="corvus-markdown max-w-full min-w-0">
                           {/* #158: `components.a` — NOT `linkSafety`. See
                             {@link CorvusReplyLink}: streamdown's guarded link
                             is a `<button>` in every branch, so an internal
@@ -788,29 +902,22 @@ export default function CorvusChat({
                         </div>
                       ) : null
                     }
-                    if (
-                      part.type === 'tool-build_shipping_activity' &&
-                      part.state === 'output-available' &&
-                      part.output.status === 'ok'
-                    ) {
-                      return (
-                        <BuildShippingResult
-                          key={part.toolCallId}
-                          chart={part.output.chart}
-                          presentation={part.output.presentation}
-                          sourceLink={
-                            <CorvusReplyLink
-                              href={part.output.sourceUrl}
-                              className="inline-block min-h-6 py-1 font-medium"
-                            >
-                              View source on Build
-                            </CorvusReplyLink>
-                          }
-                        />
-                      )
-                    }
                     return null
                   })}
+                  {buildChart && (
+                    <BuildShippingResult
+                      chart={buildChart.chart}
+                      presentation={buildChart.presentation}
+                      sourceLink={
+                        <CorvusReplyLink
+                          href={buildChart.sourceUrl}
+                          className="inline-block min-h-6 py-1 font-medium"
+                        >
+                          View source on Build
+                        </CorvusReplyLink>
+                      }
+                    />
+                  )}
                   {isAssistant && text && (
                     <button
                       type="button"
