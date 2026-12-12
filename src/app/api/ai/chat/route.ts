@@ -94,7 +94,15 @@ function corvusResting() {
 /** Restrict the browser preflight to the configured bpOS chat origins. */
 export function OPTIONS(req: Request) {
   const origin = getBposOrigin(req, process.env.BPOS_CORVUS_ALLOWED_ORIGINS)
-  return origin ? bposPreflight(origin) : new Response(null, { status: 403 })
+  if (origin) return bposPreflight(origin)
+  if (req.headers.has('Origin') && !isAllowedRequestSource(req)) {
+    return new Response(null, { status: 403 })
+  }
+  // Keep the framework's pre-existing OPTIONS response for the main site.
+  return new Response(null, {
+    status: 204,
+    headers: { Allow: 'OPTIONS, POST' },
+  })
 }
 
 /**
@@ -146,7 +154,10 @@ function chatUnavailable(
 export async function POST(req: Request) {
   const origin = getBposOrigin(req, process.env.BPOS_CORVUS_ALLOWED_ORIGINS)
   if (!origin) return runCorvusChat(req)
-  if (process.env.CORVUS_DISABLE_CHAT === 'true') {
+  if (
+    origin === 'https://bp-os-preview.vercel.app' ||
+    process.env.CORVUS_DISABLE_CHAT === 'true'
+  ) {
     return withBposCors(corvusResting(), origin)
   }
 
@@ -335,22 +346,24 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
     )
   }
 
-  // Every other guard has passed and we're committed to streaming — this is
-  // the point at which an anon request actually spends one of its free
-  // messages (never on a request that was going to be rejected anyway).
-  // An uncounted message is an unlimited one, so a failed increment fails
-  // closed like the two checks above.
-  if (isAnon) {
+  // Fail closed if the shared anonymous counter cannot record a turn.
+  const chargeAnonymousTurn = async () => {
     try {
       await incrementAnonFreeMessageCount(ip)
+      return null
     } catch (error) {
       return chatUnavailable(error, 'incrementAnonFreeMessageCount', redact)
     }
   }
+  // Preserve the main-site gate's placement. bpOS can still return a
+  // provider-limit rejection during retrieval, so it charges after that.
+  if (isAnon && !bpos) {
+    const failed = await chargeAnonymousTurn()
+    if (failed) return failed
+  }
 
-  // Retrieval grounding (#82), inserted here and nowhere else: after every
-  // rejection path and after the free-message spend, immediately before
-  // streaming. One awaited vector round-trip, so it lands on
+  // Retrieval grounding (#82) runs after the request and identity guards,
+  // immediately before streaming. One awaited vector round-trip, so it lands on
   // time-to-first-token rather than inside the stream, inside maxDuration.
   //
   // Dark by construction. `retrieveCorvusContext` can never reject — kill
@@ -402,6 +415,10 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
   ])
 
   if (bposAtSpendLimit) return corvusResting()
+  if (isAnon && bpos) {
+    const failed = await chargeAnonymousTurn()
+    if (failed) return failed
+  }
 
   // Empty-reply fail-safe (#138), applied here and nowhere else. On the
   // Responses API the model's hidden reasoning is billed against the same

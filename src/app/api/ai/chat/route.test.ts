@@ -359,6 +359,30 @@ describe('bpOS chat (#573)', () => {
     )
   })
 
+  it('keeps the ordinary preview fixture-only even when configured', async () => {
+    const fixture = 'https://bp-os-preview.vercel.app'
+    vi.stubEnv('BPOS_CORVUS_ALLOWED_ORIGINS', fixture)
+    const response = await POST(request(fixture, 'Bearer fixture'))
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ code: 'corvus_resting' })
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe(fixture)
+    expect(getBposSessionMock).not.toHaveBeenCalled()
+    expect(createBposOpenAIMock).not.toHaveBeenCalled()
+  })
+
+  it('preserves the normal framework OPTIONS response for same-site callers', () => {
+    isAllowedRequestSourceMock.mockReturnValue(true)
+    const response = OPTIONS(
+      new Request('https://brandonperfetti.com/api/ai/chat', {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://brandonperfetti.com' },
+      }),
+    )
+    expect(response.status).toBe(204)
+    expect(response.headers.get('Allow')).toBe('OPTIONS, POST')
+    expect(response.headers.has('Access-Control-Allow-Origin')).toBe(false)
+  })
+
   it('uses the dedicated provider for chat and the shared anonymous allowance', async () => {
     const response = await POST(request())
 
@@ -448,6 +472,7 @@ describe('bpOS chat (#573)', () => {
     expect(response.status).toBe(503)
     expect(await response.json()).toMatchObject({ code: 'corvus_resting' })
     expect(streamTextMock).not.toHaveBeenCalled()
+    expect(incrementAnonFreeMessageCountMock).not.toHaveBeenCalled()
   })
 
   it('maps streaming spend errors to a resting code without leaking error details', async () => {

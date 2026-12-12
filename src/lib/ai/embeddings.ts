@@ -90,6 +90,11 @@ export function getEmbeddingModelId(): string {
  * @throws If `AI_EMBEDDING_PROVIDER` names a provider with no embedding model.
  */
 export function getCorvusEmbeddingModel() {
+  assertOpenAIEmbeddingProvider()
+  return openai.embeddingModel(getEmbeddingModelId())
+}
+
+function assertOpenAIEmbeddingProvider() {
   const provider = (process.env.AI_EMBEDDING_PROVIDER || 'openai')
     .trim()
     .toLowerCase()
@@ -99,7 +104,6 @@ export function getCorvusEmbeddingModel() {
         `pinned to OpenAI (no other installed provider ships an embedding model).`,
     )
   }
-  return openai.embeddingModel(getEmbeddingModelId())
 }
 
 /**
@@ -185,6 +189,7 @@ export async function embedQuery(
   options: EmbedQueryOptions = {},
 ): Promise<number[]> {
   const dimensions = getEmbeddingDimensions()
+  if (options.model) assertOpenAIEmbeddingProvider()
   const { embedding } = await embed({
     model: options.model ?? getCorvusEmbeddingModel(),
     ...(options.maxRetries !== undefined && { maxRetries: options.maxRetries }),
