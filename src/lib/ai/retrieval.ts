@@ -568,14 +568,16 @@ export function markSiteSubject(
  * @param text - The text to search for.
  * @param isAuthenticated - Whether the visitor has a Clerk session.
  * @param topK - Maximum snippets to return.
+ * @param embed - Embeds the query with the caller's approved provider.
  * @returns Snippets above the floor, best first. Rejects on any failure.
  */
 async function searchWindow(
   text: string,
   isAuthenticated: boolean,
   topK: number,
+  embed: typeof embedQuery,
 ): Promise<CorvusSnippet[]> {
-  const embedding = await embedQuery(text, {
+  const embedding = await embed(text, {
     abortSignal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
   })
 
@@ -651,6 +653,8 @@ export interface RetrieveCorvusContextArgs {
   isAuthenticated: boolean
   /** Overrides `CORVUS_RETRIEVAL_TOP_K`. */
   topK?: number
+  /** Uses the selected provider for both retrieval windows in this request. */
+  embed?: typeof embedQuery
 }
 
 /**
@@ -729,7 +733,13 @@ export async function retrieveCorvusContext(
       query,
       args.contextQuery,
       topK,
-      (text) => searchWindow(text, args.isAuthenticated, topK),
+      (text) =>
+        searchWindow(
+          text,
+          args.isAuthenticated,
+          topK,
+          args.embed ?? embedQuery,
+        ),
     )
 
     // The question's subject is the latest turn's, whatever came before it.

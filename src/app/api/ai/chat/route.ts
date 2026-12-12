@@ -6,9 +6,24 @@ import {
 } from 'ai'
 import * as z from 'zod'
 
+import {
+  bposPreflight,
+  getBposOrigin,
+  withBposCors,
+} from '@/lib/ai/bpos/origin'
+import {
+  createBposOpenAI,
+  isBposOpenAISpendLimit,
+} from '@/lib/ai/bpos/provider'
+import { getBposSession } from '@/lib/ai/bpos/session'
 import { getConfiguredBuildReader } from '@/lib/ai/build/client'
 import { buildToolInstructions, createBuildTools } from '@/lib/ai/build/tools'
-import { corvusProviderOptions, getCorvusModel } from '@/lib/ai/corvus'
+import {
+  corvusProviderOptions,
+  getCorvusModel,
+  getCorvusModelId,
+} from '@/lib/ai/corvus'
+import { embedQuery, getEmbeddingModelId } from '@/lib/ai/embeddings'
 import { CHAT_UNAVAILABLE_CODE } from '@/lib/ai/corvusChatFetch'
 import { createEmptyReplyFailsafe } from '@/lib/ai/emptyReplyFailsafe'
 import { buildGroundedSystem } from '@/lib/ai/groundedSystem'
@@ -59,6 +74,28 @@ const bodySchema = z.object({
  * instead of a generic error (see `CorvusChat.tsx`'s `isSignInRequiredError`).
  */
 const SIGN_IN_REQUIRED_CODE = 'sign_in_required'
+const CORVUS_RESTING_CODE = 'corvus_resting'
+
+type BposChat = {
+  provider: NonNullable<ReturnType<typeof createBposOpenAI>>
+  userId: string | null
+}
+
+function corvusResting() {
+  return Response.json(
+    {
+      error: 'Corvus is resting. Please try again later.',
+      code: CORVUS_RESTING_CODE,
+    },
+    { status: 503 },
+  )
+}
+
+/** Restrict the browser preflight to the configured bpOS chat origins. */
+export function OPTIONS(req: Request) {
+  const origin = getBposOrigin(req, process.env.BPOS_CORVUS_ALLOWED_ORIGINS)
+  return origin ? bposPreflight(origin) : new Response(null, { status: 403 })
+}
 
 /**
  * Fail closed when the rate-limit store is down (#390): report the outage to
@@ -107,6 +144,37 @@ function chatUnavailable(
  * gate.
  */
 export async function POST(req: Request) {
+  const origin = getBposOrigin(req, process.env.BPOS_CORVUS_ALLOWED_ORIGINS)
+  if (!origin) return runCorvusChat(req)
+  if (process.env.CORVUS_DISABLE_CHAT === 'true') {
+    return withBposCors(corvusResting(), origin)
+  }
+
+  const provider = createBposOpenAI(
+    process.env.BPOS_CORVUS_OPENAI_API_KEY,
+    process.env.AI_CHAT_PROVIDER,
+  )
+  if (!provider) return withBposCors(corvusResting(), origin)
+
+  const session = await getBposSession(req, origin, {
+    expectedIssuer: process.env.BPOS_CORVUS_CLERK_ISSUER,
+    publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+    secretKey: process.env.CLERK_SECRET_KEY,
+  })
+  if (session.kind === 'invalid') {
+    return withBposCors(
+      Response.json(
+        { error: 'Please sign in to continue.', code: SIGN_IN_REQUIRED_CODE },
+        { status: 401 },
+      ),
+      origin,
+    )
+  }
+  const userId = session.kind === 'authenticated' ? session.userId : null
+  return withBposCors(await runCorvusChat(req, { provider, userId }), origin)
+}
+
+async function runCorvusChat(req: Request, bpos?: BposChat) {
   if (process.env.CORVUS_DISABLE_CHAT === 'true') {
     return Response.json(
       { error: 'Chat is temporarily disabled.' },
@@ -114,13 +182,15 @@ export async function POST(req: Request) {
     )
   }
 
-  if (!isAllowedRequestSource(req)) {
+  if (!bpos && !isAllowedRequestSource(req)) {
     return Response.json({ error: 'Forbidden' }, { status: 403 })
   }
 
   const limits = getSecurityLimits()
   const ip = getRequestClientIp(req)
-  const viewer = await getViewer()
+  const viewer = bpos
+    ? { isAuthenticated: Boolean(bpos.userId), userId: bpos.userId }
+    : await getViewer()
 
   // Abuse limiter (unchanged mechanism, `checkChatLimits`): signed-in
   // requests are keyed by userId at a higher ceiling instead of sharing an
@@ -304,16 +374,34 @@ export async function POST(req: Request) {
   // A follow-up (#560) also hands over the previous user turn plus the latest
   // one. Retrieval searches it only when the latest turn's own window has
   // empty slots, and only to fill them, under the same gate.
+  let bposAtSpendLimit = false
+  const embedBposQuery: typeof embedQuery = async (value, options) => {
+    if (!bpos || bposAtSpendLimit) throw new Error('bpOS embedding unavailable')
+    try {
+      return await embedQuery(value, {
+        ...options,
+        model: bpos.provider.embeddingModel(getEmbeddingModelId()),
+        maxRetries: 0,
+      })
+    } catch (error) {
+      bposAtSpendLimit = isBposOpenAISpendLimit(error)
+      // Retrieval logs its errors. Keep provider details and credentials out.
+      throw new Error('bpOS embedding unavailable')
+    }
+  }
   const [snippets, hostDocument] = await Promise.all([
     retrieveCorvusContext({
       query: extractRetrievalQuery(windowed),
       contextQuery: extractContextQuery(windowed),
       isAuthenticated: viewer.isAuthenticated,
+      ...(bpos && { embed: embedBposQuery }),
     }),
     resolveHostDocument(parsedBody.pageContext, {
       isAuthenticated: viewer.isAuthenticated,
     }),
   ])
+
+  if (bposAtSpendLimit) return corvusResting()
 
   // Empty-reply fail-safe (#138), applied here and nowhere else. On the
   // Responses API the model's hidden reasoning is billed against the same
@@ -326,7 +414,13 @@ export async function POST(req: Request) {
   const buildTools = buildReader ? createBuildTools(buildReader) : undefined
   const groundedSystem = buildGroundedSystem(snippets, hostDocument)
   const result = streamText({
-    model: getCorvusModel(),
+    model: bpos ? bpos.provider(getCorvusModelId()) : getCorvusModel(),
+    ...(bpos && {
+      maxRetries: 0,
+      // The legacy default may log a provider response. bpOS maps stream
+      // failures through its own public error handler below.
+      onError: () => {},
+    }),
     system: buildTools
       ? `${groundedSystem}\n\n${buildToolInstructions}`
       : groundedSystem,
@@ -353,5 +447,11 @@ export async function POST(req: Request) {
     experimental_transform: createEmptyReplyFailsafe(),
   })
 
-  return result.toUIMessageStreamResponse()
+  if (!bpos) return result.toUIMessageStreamResponse()
+  return result.toUIMessageStreamResponse({
+    onError: (error) =>
+      isBposOpenAISpendLimit(error)
+        ? CORVUS_RESTING_CODE
+        : 'Corvus could not finish this response. Please try again.',
+  })
 }

@@ -15,6 +15,7 @@ vi.mock('@/lib/ai/corvus', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/ai/corvus')>()
   return {
     getCorvusModel: vi.fn(() => ({ modelId: 'mock-model' })),
+    getCorvusModelId: actual.getCorvusModelId,
     CORVUS_SYSTEM_PROMPT: 'You are Corvus.',
     // NOT stubbed (#138 option 2). The question these tests answer is which
     // object the route hands `streamText`, and a stub would answer it with
@@ -35,6 +36,18 @@ vi.mock('ai', () => ({
   convertToModelMessages: (...args: unknown[]) =>
     convertToModelMessagesMock(...args),
   validateUIMessages: (...args: unknown[]) => validateUIMessagesMock(...args),
+}))
+
+const getBposSessionMock = vi.fn()
+vi.mock('@/lib/ai/bpos/session', () => ({
+  getBposSession: (...args: unknown[]) => getBposSessionMock(...args),
+}))
+
+const createBposOpenAIMock = vi.fn()
+const BPOS_LIMIT = new Error('fixture spend limit')
+vi.mock('@/lib/ai/bpos/provider', () => ({
+  createBposOpenAI: (...args: unknown[]) => createBposOpenAIMock(...args),
+  isBposOpenAISpendLimit: (error: unknown) => error === BPOS_LIMIT,
 }))
 
 const getViewerMock = vi.fn()
@@ -103,6 +116,7 @@ const embedQueryMock = vi.fn()
 vi.mock('@/lib/ai/embeddings', () => ({
   EMBEDDING_TIMEOUT_MS: 10_000,
   embedQuery: (...args: unknown[]) => embedQueryMock(...args),
+  getEmbeddingModelId: () => 'text-embedding-3-small',
   toVectorLiteral: (v: number[]) => `[${v.join(',')}]`,
 }))
 
@@ -199,7 +213,7 @@ vi.mock('payload', () => ({
   })),
 }))
 
-import { POST } from '@/app/api/ai/chat/route'
+import { OPTIONS, POST } from '@/app/api/ai/chat/route'
 
 const ANON_IP = '203.0.113.42'
 
@@ -235,6 +249,9 @@ beforeEach(() => {
   vi.stubEnv('TURNSTILE_PROTECT_CHAT', undefined)
   vi.stubEnv('AI_CHAT_MODEL', undefined)
   vi.stubEnv('AI_CHAT_PROVIDER', undefined)
+  vi.stubEnv('BPOS_CORVUS_ALLOWED_ORIGINS', undefined)
+  vi.stubEnv('BPOS_CORVUS_OPENAI_API_KEY', undefined)
+  vi.stubEnv('BPOS_CORVUS_CLERK_ISSUER', undefined)
   vi.stubEnv('BUILD_CORVUS_TOKEN', undefined)
   vi.stubEnv('BUILD_CORVUS_STAGING_TOKEN', undefined)
   vi.stubEnv('VERCEL_TARGET_ENV', 'production')
@@ -280,6 +297,172 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks()
   vi.unstubAllEnvs()
+})
+
+describe('bpOS chat (#573)', () => {
+  const origin = 'https://bpos.brandonperfetti.com'
+  const key = 'fixture-bpos-key'
+  const model = { modelId: 'bpos-fixture-model' }
+  const embeddingModel = { modelId: 'bpos-fixture-embedding' }
+  const embedding = vi.fn(() => embeddingModel)
+  const provider = Object.assign(
+    vi.fn(() => model),
+    { embeddingModel: embedding },
+  )
+
+  function request(requestOrigin = origin, authorization?: string) {
+    return new Request('https://brandonperfetti.com/api/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify(validBody),
+      headers: {
+        Origin: requestOrigin,
+        'Content-Type': 'application/json',
+        ...(authorization && { Authorization: authorization }),
+      },
+    })
+  }
+
+  beforeEach(() => {
+    vi.stubEnv('BPOS_CORVUS_ALLOWED_ORIGINS', origin)
+    vi.stubEnv('BPOS_CORVUS_OPENAI_API_KEY', key)
+    vi.stubEnv('BPOS_CORVUS_CLERK_ISSUER', 'https://clerk.brandonperfetti.com')
+    isAllowedRequestSourceMock.mockReturnValue(false)
+    getBposSessionMock.mockResolvedValue({ kind: 'anonymous' })
+    createBposOpenAIMock.mockReturnValue(provider)
+    embedQueryMock.mockResolvedValue([0.1])
+  })
+
+  it('returns CORS only to the configured exact origin', async () => {
+    const options = (requestOrigin: string) =>
+      OPTIONS(
+        new Request('https://brandonperfetti.com/api/ai/chat', {
+          method: 'OPTIONS',
+          headers: { Origin: requestOrigin },
+        }),
+      )
+    const allowed = options(origin)
+    expect(allowed.status).toBe(204)
+    expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe(origin)
+    expect(allowed.headers.get('Access-Control-Allow-Headers')).toContain(
+      'Authorization',
+    )
+    expect(allowed.headers.has('Access-Control-Allow-Credentials')).toBe(false)
+    const denied = options('https://unknown.vercel.app')
+    expect(denied.status).toBe(403)
+    expect(denied.headers.has('Access-Control-Allow-Origin')).toBe(false)
+    const malformedCaller = await POST(
+      request('https://bp-os-preview.vercel.app'),
+    )
+    expect(malformedCaller.status).toBe(403)
+    expect(malformedCaller.headers.has('Access-Control-Allow-Origin')).toBe(
+      false,
+    )
+  })
+
+  it('uses the dedicated provider for chat and the shared anonymous allowance', async () => {
+    const response = await POST(request())
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe(origin)
+    expect(response.headers.get('Vary')).toBe('Origin')
+    expect(createBposOpenAIMock).toHaveBeenCalledWith(key, undefined)
+    expect(embedding).toHaveBeenCalledWith('text-embedding-3-small')
+    expect(embedQueryMock).toHaveBeenCalledWith(
+      'hi',
+      expect.objectContaining({
+        model: embeddingModel,
+        maxRetries: 0,
+      }),
+    )
+    expect(streamTextMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model,
+        maxRetries: 0,
+      }),
+    )
+    expect(getViewerMock).not.toHaveBeenCalled()
+    expect(checkChatLimitsMock).toHaveBeenCalledWith(
+      `ip:digest(${ANON_IP})`,
+      10,
+      0,
+    )
+    expect(peekAnonFreeMessageCountMock).toHaveBeenCalledWith(ANON_IP)
+    expect(incrementAnonFreeMessageCountMock).toHaveBeenCalledWith(ANON_IP)
+  })
+
+  it('uses the verified identity and skips the anonymous quota', async () => {
+    getBposSessionMock.mockResolvedValue({
+      kind: 'authenticated',
+      userId: 'user_fixture',
+    })
+
+    const response = await POST(request(origin, 'Bearer fixture'))
+
+    expect(response.status).toBe(200)
+    expect(getBposSessionMock).toHaveBeenCalledWith(
+      expect.any(Request),
+      origin,
+      expect.objectContaining({
+        expectedIssuer: 'https://clerk.brandonperfetti.com',
+      }),
+    )
+    expect(checkChatLimitsMock).toHaveBeenCalledWith(
+      'user:user_fixture',
+      30,
+      1000,
+    )
+    expect(peekAnonFreeMessageCountMock).not.toHaveBeenCalled()
+    expect(getViewerMock).not.toHaveBeenCalled()
+    expect(boundAuthFlag(executeMock.mock.calls[0]?.[0])).toBe(true)
+  })
+
+  it('keeps an invalid bearer and the exhausted anonymous gate separate from resting', async () => {
+    getBposSessionMock.mockResolvedValueOnce({ kind: 'invalid' })
+    const invalid = await POST(request(origin, 'Bearer invalid'))
+    expect(invalid.status).toBe(401)
+    expect(await invalid.json()).toMatchObject({ code: 'sign_in_required' })
+    expect(invalid.headers.get('Access-Control-Allow-Origin')).toBe(origin)
+    expect(checkChatLimitsMock).not.toHaveBeenCalled()
+
+    peekAnonFreeMessageCountMock.mockResolvedValue(3)
+    const exhausted = await POST(request())
+    expect(exhausted.status).toBe(401)
+    expect(await exhausted.json()).toMatchObject({ code: 'sign_in_required' })
+    expect(embedQueryMock).not.toHaveBeenCalled()
+    expect(streamTextMock).not.toHaveBeenCalled()
+  })
+
+  it('rests without reaching the default model when the provider is disabled', async () => {
+    createBposOpenAIMock.mockReturnValue(null)
+    const response = await POST(request())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ code: 'corvus_resting' })
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe(origin)
+    expect(embedQueryMock).not.toHaveBeenCalled()
+    expect(streamTextMock).not.toHaveBeenCalled()
+  })
+
+  it('returns resting before streaming when the dedicated embedding hits its cap', async () => {
+    embedQueryMock.mockRejectedValueOnce(BPOS_LIMIT)
+    const response = await POST(request())
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ code: 'corvus_resting' })
+    expect(streamTextMock).not.toHaveBeenCalled()
+  })
+
+  it('maps streaming spend errors to a resting code without leaking error details', async () => {
+    const toStream = vi.fn(() => new Response('stream'))
+    streamTextMock.mockReturnValue({ toUIMessageStreamResponse: toStream })
+    const response = await POST(request())
+    expect(response.status).toBe(200)
+    const [options] = toStream.mock.calls[0] as unknown as [
+      { onError: (error: unknown) => string },
+    ]
+    expect(options.onError(BPOS_LIMIT)).toBe('corvus_resting')
+    expect(options.onError(new Error('private provider detail'))).not.toContain(
+      'private provider detail',
+    )
+  })
 })
 
 describe('POST /api/ai/chat — Build showcase tools', () => {
