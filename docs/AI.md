@@ -273,12 +273,14 @@ exactly what the open decision below turns on.
 When a step finishes `length` having streamed no non-whitespace text, it
 injects one canned sentence in Corvus's voice
 (`CORVUS_EMPTY_REPLY_FAILSAFE`) as its own text block, immediately before the
-`finish-step` chunk. A visitor can never receive a blank turn, at any budget.
+`finish-step` chunk. The counter starts over for every step, so a Build tool
+preamble cannot hide a missing answer. An empty answer that stops normally
+after a tool step gets a retry message without a budget claim.
 
 A **truncated** (non-empty) `length` finish is deliberately left alone: a
 mid-sentence answer is still readable, and any marker would be noise on every
-long reply and wrong once the budget decision lands. Instead every non-`stop`
-finish logs `[corvus] finishReason=… textLength=… failsafe=…`, so the
+long reply and wrong once the budget decision lands. Every non-`stop`
+finish and injected fallback logs `[corvus] finishReason=… textLength=… failsafe=…`, so the
 production frequency of both symptoms — recorded on #138 as unknown — becomes
 a number.
 

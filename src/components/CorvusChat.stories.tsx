@@ -385,6 +385,14 @@ export const BuildActivityFormats: Story = {
       await expect(
         within(first).getByText(/2025-12-11 to 2026-12-10/),
       ).toBeVisible()
+      const plot = within(first).getByRole('application')
+      plot.focus()
+      await expect(
+        await within(first).findByText('2025-12-11 · Partial week'),
+      ).toBeVisible()
+      await userEvent.keyboard('{ArrowRight}')
+      await expect(await within(first).findByText('2025-12-15')).toBeVisible()
+
       const source = within(first).getByRole('button', {
         name: 'View source on Build',
       })

@@ -49,6 +49,12 @@ export default function BuildShippingPlot({
           />
           <Tooltip
             isAnimationActive={false}
+            labelFormatter={(date) => {
+              const row = chart.rows.find(({ start }) => start === date)
+              if (row?.current) return `${row.start} · Current week`
+              if (row && !row.complete) return `${row.start} · Partial week`
+              return date
+            }}
             itemStyle={{ color: 'inherit' }}
             contentStyle={{
               backgroundColor: 'var(--color-zinc-50)',
