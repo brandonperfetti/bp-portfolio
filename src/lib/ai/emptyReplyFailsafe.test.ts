@@ -350,7 +350,7 @@ describe('the fail-safe through a real streamText', () => {
 
       expect(body).toContain(preamble)
       expect(body).toContain('tool-output-available')
-      expect(body).toContain(fallback)
+      expect(body).toContain(JSON.stringify(`\n\n${fallback}`))
     },
   )
 
