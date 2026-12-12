@@ -1108,8 +1108,9 @@ bar chart, or accessible table, all using the same validated values. A
 format-only request such as “show that as a table” after a successful
 activity reply reuses the original snapshot in the open chat. Its rows,
 source, and freshness stay the same, with no new model or Build request.
-The native figure takes precedence over duplicate Mermaid XY chart code
-in the same reply. Build calls neither fetch repository files nor enqueue
+The native figure takes precedence over Mermaid XY chart code whose week
+starts and counts match the same snapshot. Other charts remain in the
+reply. Build calls neither fetch repository files nor enqueue
 fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):

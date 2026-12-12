@@ -375,10 +375,31 @@ export const BuildActivityFormats: Story = {
             controller.enqueue({
               type: 'text-delta',
               id: 'answer',
-              delta:
-                'Here are the weekly counts.\n\n```mermaid\nxychart-beta\ntitle "Weekly merged pull requests and published releases"\nline [' +
-                '260, '.repeat(53) +
-                '0]\n```',
+              delta: [
+                'Here are the weekly counts.',
+                '',
+                '```mermaid',
+                'xychart-beta',
+                'title "Weekly merged pull requests and published releases"',
+                'x-axis [' +
+                  chart.rows.map((row) => '"' + row.start + '"').join(', ') +
+                  ']',
+                'line [' +
+                  chart.rows.map((row) => row.mergedPullRequests).join(', ') +
+                  ']',
+                'bar [' +
+                  chart.rows.map((row) => row.publishedReleases).join(', ') +
+                  ']',
+                '```',
+                '',
+                '```mermaid',
+                'xychart',
+                'title "Merged pull requests in 2020"',
+                'line [' +
+                  Array.from({ length: 53 }, () => 260).join(', ') +
+                  ']',
+                '```',
+              ].join('\n'),
             })
             controller.enqueue({ type: 'text-end', id: 'answer' })
             controller.enqueue({ type: 'finish' })
@@ -422,6 +443,9 @@ export const BuildActivityFormats: Story = {
         canvas.getByText('Here are the weekly counts.'),
       ).toBeVisible()
       await expect(canvas.queryByText(/xychart-beta/)).not.toBeInTheDocument()
+      await expect(
+        canvas.getByText(/Merged pull requests in 2020/),
+      ).toBeVisible()
       const conversation = canvas.getByRole('log')
       await expect(conversation.scrollWidth).toBeLessThanOrEqual(
         conversation.clientWidth,
