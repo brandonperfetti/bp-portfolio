@@ -17,6 +17,34 @@ citation is a real same-tab anchor (see "Links in a reply" below).
   `AI_CHAT_MODEL`, defaulting to `gpt-5.6-luna` on OpenAI and
   `claude-sonnet-4-5` on Anthropic; `AI_MAX_COMPLETION_TOKENS` caps output.
 
+## bpOS Corvus (#573)
+
+`BPOS_CORVUS_ALLOWED_ORIGINS` enables an exact approved caller for this
+deployment. The production app at `https://bpos.brandonperfetti.com` uses
+the existing production Clerk instance. The protected
+`https://staging.bpos.brandonperfetti.com` can be enabled temporarily for
+the same-instance proof, then removed from the API allowlist. The ordinary
+`https://bp-os-preview.vercel.app` supports fixture and CORS checks.
+Its route does not call Clerk or the provider.
+
+- Approved callers use `BPOS_CORVUS_OPENAI_API_KEY` for chat and query
+  embeddings. Set the hard spend limit at the provider and repeat it when
+  rotating the key. A missing dedicated key or a non-OpenAI chat provider
+  keeps bpOS chat off and returns resting before any bearer is checked.
+  Main-site requests keep their own provider.
+- A request with no bearer uses the main site's shared anonymous allowance.
+  A verified Clerk bearer uses the existing per-user quota. The signed
+  issuer matches `BPOS_CORVUS_CLERK_ISSUER`, and its authorized party
+  matches the request's exact approved origin. When bpOS chat is enabled,
+  missing Clerk verification configuration or an invalid or expired
+  token returns HTTP 401 with `code: "sign_in_required"` for a bearer
+  request.
+- A detected spend limit before streaming returns HTTP 503 with
+  `code: "corvus_resting"`. A spend limit during an AI SDK stream emits
+  an error part whose `errorText` is `corvus_resting`. Other transient
+  provider errors use the normal retry UI. Provider diagnostics are
+  kept out of the response.
+
 ## The host page (#217 phase 2, 2026-11-25)
 
 A `corvusChat` block knows which document it sits on (`hostDoc`, the
