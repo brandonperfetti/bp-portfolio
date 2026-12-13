@@ -437,6 +437,8 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
   // fallbacks along with non-stop finishes. The model budget stays the same.
   const buildReader = getConfiguredBuildReader()
   const buildTools = buildReader ? createBuildTools(buildReader) : undefined
+  // bpOS currently renders text only. The Portfolio chat renders tool results.
+  const rendersNativeBuildActivity = !bpos
   const groundedSystem = buildGroundedSystem(snippets, hostDocument)
   const result = streamText({
     model: bpos ? bpos.provider(getCorvusModelId()) : getCorvusModel(),
@@ -447,7 +449,7 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
       onError: () => {},
     }),
     system: buildTools
-      ? `${groundedSystem}\n\n${buildToolInstructions}`
+      ? `${groundedSystem}\n\n${buildToolInstructions(rendersNativeBuildActivity)}`
       : groundedSystem,
     messages: await convertToModelMessages(windowed),
     ...(buildTools && {

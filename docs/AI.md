@@ -1136,6 +1136,8 @@ bar chart, or accessible table, all using the same validated values. A
 format-only request such as “show that as a table” after a successful
 activity reply reuses the original snapshot in the open chat. Its rows,
 source, and freshness stay the same, with no new model or Build request.
+In Portfolio chat, a successful activity lookup displays a native chart or
+table. The model is instructed to summarize it in prose and cite its source.
 The native figure takes precedence over Mermaid XY chart code whose week
 starts and counts match the same snapshot. Other charts remain in the
 reply. Build calls neither fetch repository files nor enqueue
