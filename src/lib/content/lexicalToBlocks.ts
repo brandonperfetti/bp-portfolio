@@ -58,11 +58,15 @@ const inlineToRichText = (children: LexicalNode[] = []): CmsRichText[] => {
   for (const child of children) {
     if (child.type === 'text') {
       out.push(textToRichText(child))
+    } else if (child.type === 'linebreak') {
+      out.push({ plainText: '\n' })
     } else if (child.type === 'link' || child.type === 'autolink') {
       const href = hrefFor((child.fields ?? {}) as Record<string, unknown>)
       for (const inner of (child.children as LexicalNode[]) ?? []) {
         if (inner.type === 'text') {
           out.push({ ...textToRichText(inner), href })
+        } else if (inner.type === 'linebreak') {
+          out.push({ plainText: '\n' })
         }
       }
     } else if (Array.isArray(child.children)) {

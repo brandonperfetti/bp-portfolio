@@ -1,6 +1,6 @@
 import type { CmsArticleBlock, CmsRichText } from '@/lib/cms/types'
 
-function formatRichText(values?: CmsRichText[]) {
+function formatRichText(values?: CmsRichText[], softBreak = '<br>') {
   if (!values?.length) {
     return ''
   }
@@ -10,6 +10,9 @@ function formatRichText(values?: CmsRichText[]) {
       const text = entry.plainText ?? ''
       if (!text) {
         return ''
+      }
+      if (text === '\n') {
+        return softBreak
       }
 
       let value = text
@@ -39,7 +42,7 @@ function formatRichText(values?: CmsRichText[]) {
 
 function renderListItem(block: CmsArticleBlock, marker: string, depth: number) {
   const indent = '  '.repeat(depth)
-  const text = formatRichText(block.richText)
+  const text = formatRichText(block.richText, ' ')
   const lines: string[] = [`${indent}${marker} ${text}`.trimEnd()]
 
   if (block.children?.length) {
@@ -52,11 +55,11 @@ function renderListItem(block: CmsArticleBlock, marker: string, depth: number) {
 function renderBlock(block: CmsArticleBlock, depth = 0): string {
   switch (block.type) {
     case 'heading_1':
-      return `# ${formatRichText(block.richText)}`
+      return `# ${formatRichText(block.richText, ' ')}`
     case 'heading_2':
-      return `## ${formatRichText(block.richText)}`
+      return `## ${formatRichText(block.richText, ' ')}`
     case 'heading_3':
-      return `### ${formatRichText(block.richText)}`
+      return `### ${formatRichText(block.richText, ' ')}`
     case 'paragraph':
       return formatRichText(block.richText)
     case 'quote':
@@ -68,7 +71,7 @@ function renderBlock(block: CmsArticleBlock, depth = 0): string {
         .join('\n')
     }
     case 'to_do':
-      return `- [${block.checked ? 'x' : ' '}] ${formatRichText(block.richText)}`
+      return `- [${block.checked ? 'x' : ' '}] ${formatRichText(block.richText, ' ')}`
     case 'code': {
       const language = (block.language || '').trim().toLowerCase()
       const code = (block.richText ?? [])

@@ -5,6 +5,31 @@ import type { CmsArticleBlock } from '@/lib/cms/types'
 import { articleBlocksToMarkdown } from './markdown'
 
 describe('articleBlocksToMarkdown', () => {
+  it.each([
+    ['heading_2', '## Before - After'],
+    ['bulleted_list_item', '- Before - After'],
+    ['to_do', '- [ ] Before - After'],
+    ['paragraph', 'Before<br>- After'],
+    ['quote', '> Before<br>- After'],
+  ])(
+    'keeps the Markdown structure of a %s with a soft break',
+    (type, markdown) => {
+      const blocks = [
+        {
+          id: type,
+          type,
+          richText: [
+            { plainText: 'Before' },
+            { plainText: '\n' },
+            { plainText: '- After' },
+          ],
+        },
+      ]
+
+      expect(articleBlocksToMarkdown(blocks)).toBe(markdown)
+    },
+  )
+
   it('treats undefined code rich-text plainText entries as empty strings', () => {
     const blocks = [
       {
