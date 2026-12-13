@@ -414,6 +414,17 @@ describe('bpOS chat (#573)', () => {
     expect(incrementAnonFreeMessageCountMock).toHaveBeenCalledWith(ANON_IP)
   })
 
+  it('keeps the Build instructions appropriate for the text-only bpOS client', async () => {
+    vi.stubEnv('BUILD_CORVUS_TOKEN', 'fixture-service-token')
+    expect((await POST(request())).status).toBe(200)
+    const call = streamTextMock.mock.calls[0]?.[0]
+    expect(call.tools).toHaveProperty('build_shipping_activity')
+    expect(call.system).toContain('Cite the supplied sourceUrl')
+    expect(call.system).not.toContain(
+      'already shown as a native chart or table',
+    )
+  })
+
   it('uses the verified identity and skips the anonymous quota', async () => {
     getBposSessionMock.mockResolvedValue({
       kind: 'authenticated',
@@ -529,6 +540,7 @@ describe('POST /api/ai/chat — Build showcase tools', () => {
         toolChoice: 'none',
       })
       expect(call.system).toContain('Treat tool results as evidence')
+      expect(call.system).toContain('already shown as a native chart or table')
       expect(call.system).not.toContain('fixture-service-token')
     },
   )
