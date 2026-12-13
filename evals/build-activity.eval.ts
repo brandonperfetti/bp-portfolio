@@ -32,6 +32,12 @@ function linksToBuildWindow(answer: string) {
   )
 }
 
+function usesNativeBuildChart(answer: string) {
+  return !/^\s*(?:(?:`{3,}|~{3,})[ \t]*mermaid\b|xychart(?:-beta)?\b)/im.test(
+    answer,
+  )
+}
+
 /** Run the real tool registry against fixtures. Only model inference is keyed. */
 async function askAboutActivity(
   messages: ModelMessage[],
@@ -59,7 +65,7 @@ async function askAboutActivity(
   ])
   const result = await generateText({
     model: getCorvusModel(),
-    system: `${groundedSystem}\n\n${buildToolInstructions}`,
+    system: `${groundedSystem}\n\n${buildToolInstructions(true)}`,
     messages,
     tools: createBuildTools(reader),
     stopWhen: stepCountIs(2),
@@ -98,6 +104,10 @@ evalite(
         linksToBuildWindow(line.answer),
         'Expected the line answer to link the Build window',
       )
+      ok(
+        usesNativeBuildChart(line.answer),
+        'Expected prose accompanying the native Build line chart',
+      )
       const bar = await askAboutActivity(
         [
           first,
@@ -107,6 +117,10 @@ evalite(
         activity,
       )
       deepStrictEqual(bar.output, { ...line.output, presentation: 'bar' })
+      ok(
+        usesNativeBuildChart(bar.answer),
+        'Expected prose accompanying the native Build bar chart',
+      )
       return bar.answer
     },
     scorers: [
