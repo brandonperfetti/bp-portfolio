@@ -47,17 +47,6 @@ function quotePrefix(line: string) {
   }
 }
 
-/** Leading indentation in columns, with tabs to CommonMark's 4-column stops. */
-function indentColumns(text: string) {
-  let columns = 0
-  for (const character of text) {
-    if (character === ' ') columns++
-    else if (character === '\t') columns += 4 - (columns % 4)
-    else break
-  }
-  return columns
-}
-
 const BUILD_CHART_TITLE =
   /\b(?:merged (?:pull requests|prs)|published releases|(?:build|shipping) activity)\b/i
 
@@ -157,8 +146,11 @@ export function withoutDuplicateBuildChart(
       ) &&
       matchesBuildSnapshot(block, rows)
     const nextLine = fenceClosed ? end + 1 : end
-    // Removing a list item's opening line would leave later lines indented
-    // for that item as an indented code block, so keep the chart instead.
+    // Removing a list item's opening line could leave later lines that were
+    // indented for that item as an indented code block. Counting columns
+    // through quotes and tabs is easy to get wrong, so any indented line
+    // after the chart keeps it: a kept duplicate is harmless, lost content
+    // is not.
     const following = lines
       .slice(nextLine)
       .map((line) => quotePrefix(line))
@@ -166,8 +158,7 @@ export function withoutDuplicateBuildChart(
     const continuesListItem =
       Boolean(listIndent) &&
       following !== undefined &&
-      following.depth === opening.depth &&
-      indentColumns(following.content) >= listIndent.length
+      (following.depth !== opening.depth || /^[ \t]/.test(following.content))
     if (!duplicate || continuesListItem)
       retained.push(...lines.slice(cursor, nextLine))
     cursor = nextLine - 1
