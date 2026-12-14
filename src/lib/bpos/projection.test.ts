@@ -163,14 +163,30 @@ describe('the v1 contract: keys and types (#568)', () => {
       endDate: '2022-01-01T00:00:00.000Z',
       current: false,
     } as unknown as WorkHistory
-    expect(shape(projectWorkHistory(entry, ctx))).toEqual({
+    const projected = projectWorkHistory(entry, ctx)
+    expect(shape(projected)).toEqual({
       id: 'number',
       company: 'string',
       title: 'string',
       description: 'string',
+      highlights: 'array',
       logo: 'object',
       startDate: 'string',
       endDate: 'string',
+    })
+    expect(projected.highlights).toEqual([])
+    expect(projected.description).toBe('Built things.')
+    expect(
+      projectWorkHistory(
+        {
+          ...entry,
+          highlights: [{ text: 'First' }, { text: ' ' }, { text: 'Second' }],
+        },
+        ctx,
+      ),
+    ).toMatchObject({
+      highlights: ['First', 'Second'],
+      description: 'Built things.',
     })
   })
 
