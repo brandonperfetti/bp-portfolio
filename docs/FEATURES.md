@@ -146,6 +146,8 @@ The field list is the bpOS lead's, recorded on #568.
   - a malformed certification `expiryDate` or `credentialUrl` becomes `null`;
   - a certification with no slug is left out (#566);
   - a case study with no visible text becomes `null` (#567).
+  - work-history `highlights` are ordered strings, with `[]` when empty.
+    bpOS can fall back to the existing `description` paragraph (#593).
 - **Versioning.** `v1` changes only additively. A breaking change ships as `v2`
   beside it, and `v1` stays until bpOS has moved.
 - **Caching.** The data is cached by tag and purged like every page. Each

@@ -74,6 +74,15 @@ export const WorkHistory: CollectionConfig = {
       type: 'textarea',
     },
     {
+      name: 'highlights',
+      type: 'array',
+      admin: {
+        description:
+          'Short résumé highlights in the order bpOS should show them.',
+      },
+      fields: [{ name: 'text', type: 'text', required: true }],
+    },
+    {
       name: 'logo',
       type: 'upload',
       relationTo: 'media',

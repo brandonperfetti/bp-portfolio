@@ -81,6 +81,7 @@ export interface BposWorkHistory {
   company: string
   title: string
   description: string | null
+  highlights: string[]
   logo: BposImage | null
   startDate: string
   endDate: string | null
@@ -316,6 +317,10 @@ export const projectWorkHistory = (
   company: entry.company,
   title: entry.title,
   description: text(entry.description),
+  highlights: (entry.highlights ?? []).flatMap((highlight) => {
+    const value = text(highlight.text)
+    return value === null ? [] : [value]
+  }),
   logo: projectImage(entry.logo, ctx),
   startDate: entry.startDate,
   endDate: text(entry.endDate),
