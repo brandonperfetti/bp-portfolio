@@ -1,7 +1,7 @@
 import type { Block } from 'payload'
 
 /**
- * Customer/partner/tool logo strip (ported from the Brytecore block set).
+ * Customer/partner/tool logo strip.
  * Scrolls as a seamless marquee or wraps as a static row; the marquee is
  * CSS-driven and disabled under reduced motion (§13).
  */

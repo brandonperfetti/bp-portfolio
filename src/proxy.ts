@@ -23,9 +23,8 @@ markProxyLoaded()
  * is legally required and writes it to the {@link CONSENT_REQUIRED_COOKIE}
  * cookie, which the client consent UI reads to decide whether to show the
  * banner (fail-closed on unknown). This replaces c15t's own (offline-mode
- * no-op) geolocation and the self-host backend, mirroring the Brytecore
- * middleware-cookie pattern. Refreshed each matched request; short TTL so a
- * travelling visitor re-resolves.
+ * no-op) geolocation and the self-host backend. Refreshed each matched request;
+ * short TTL so a travelling visitor re-resolves.
  */
 const CONSENT_COOKIE_MAX_AGE_SECONDS = 60 * 60
 

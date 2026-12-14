@@ -3,7 +3,7 @@ import type { Block } from 'payload'
 import { defaultLexical } from '@/fields/defaultLexical'
 
 /**
- * FAQ accordion (ported from the Brytecore block set). Renders native
+ * FAQ accordion. Renders native
  * disclosure elements plus FAQPage JSON-LD for rich results.
  */
 export const FaqList: Block = {

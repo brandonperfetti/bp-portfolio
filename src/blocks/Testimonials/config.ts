@@ -54,7 +54,7 @@ export function testimonialsLayoutField(): SelectField {
   }
 }
 
-/** Testimonial cards (ported from the Brytecore block set, simplified). */
+/** Testimonial cards. */
 export const Testimonials: Block = {
   slug: 'testimonials',
   interfaceName: 'TestimonialsBlock',

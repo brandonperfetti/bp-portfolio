@@ -71,20 +71,19 @@ approach).
 The banner shows **only where consent is legally required**; analytics run
 unconsented elsewhere. The authority is a `cookieConsentRequired` cookie written
 by `src/proxy.ts` from Vercel's edge geo headers (`x-vercel-ip-country`,
-`x-vercel-ip-country-region`), mirroring the Brytecore production pattern. This
-replaces c15t's own geolocation (a no-op in offline mode) and the self-host
-backend.
+`x-vercel-ip-country-region`). This replaces c15t's own geolocation (a no-op
+in offline mode) and the self-host backend.
 
 - **Required jurisdictions** (`src/lib/consent/jurisdiction.ts`, updatable
   constants): EU-27 + EEA (IS, LI, NO) + UK (GB) at the **country** level; and
-  the `bc-sites-api` **subdivision** set — US states
+  a **subdivision** set of US states with consumer-privacy laws —
   `CA CO CT DE DC IN IA KY MD MN MT NE NH NJ OK OR RI TN TX UT VA` + Québec `QC`.
   - **Footgun:** `CA` is **California** as a subdivision but **Canada** as a
     country. Country codes match only the EU/EEA+UK set; subdivision codes match
     only the subdivision set — never crossed. (Canada + Ontario ⇒ not required.)
   - **Fail-closed:** unknown/absent geo ⇒ required (banner shows). Only a
     confident `false` suppresses it.
-- **Analytics is opt-out-aware** (mirrors Brytecore `getEffectiveConsent`): where
+- **Analytics is opt-out-aware**: where
   consent is **not** required, `measurement` is granted by default so GA4 runs
   unconsented; where required (or unknown), it stays denied until the visitor
   grants it. The default grant is held in memory and never stored (#375,
