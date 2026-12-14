@@ -1,5 +1,8 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
+import { ArticleBody } from '@/components/cms/ArticleBody'
 import { lexicalToBlocks } from '@/lib/content/lexicalToBlocks'
 
 /**
@@ -16,6 +19,58 @@ const root = (children: unknown[]) => ({
 const mediaBlockNode = (media: unknown) => ({
   type: 'block',
   fields: { blockType: 'mediaBlock', media },
+})
+
+describe('lexicalToBlocks — soft line breaks (#599)', () => {
+  const children = [
+    { type: 'text', text: 'Before' },
+    { type: 'linebreak' },
+    { type: 'text', text: 'After' },
+  ]
+  const content = root([
+    {
+      type: 'paragraph',
+      children,
+    },
+  ])
+
+  it('preserves the break as a newline between inline text runs', () => {
+    const [paragraph] = lexicalToBlocks(content)
+    expect(paragraph.richText?.map((entry) => entry.plainText)).toEqual([
+      'Before',
+      '\n',
+      'After',
+    ])
+  })
+
+  it('renders the break in the body renderer shared by articles and case studies', () => {
+    const blocks = lexicalToBlocks(content)
+    const html = renderToStaticMarkup(createElement(ArticleBody, { blocks }))
+    expect(html).toContain('<p><span>Before</span><br/><span>After</span></p>')
+  })
+
+  it('preserves a break between two parts of a link', () => {
+    const [paragraph] = lexicalToBlocks(
+      root([
+        {
+          type: 'paragraph',
+          children: [
+            {
+              type: 'link',
+              fields: { linkType: 'custom', url: '/about' },
+              children,
+            },
+          ],
+        },
+      ]),
+    )
+
+    expect(paragraph.richText).toMatchObject([
+      { plainText: 'Before', href: '/about' },
+      { plainText: '\n' },
+      { plainText: 'After', href: '/about' },
+    ])
+  })
 })
 
 describe('lexicalToBlocks — embedded mediaBlock (#45)', () => {

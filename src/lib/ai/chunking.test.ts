@@ -209,6 +209,28 @@ describe('chunkPost', () => {
     expect(chunks[0].content).toContain('a short paragraph about ravens')
   })
 
+  it('preserves a word boundary at a Lexical soft line break', () => {
+    const [chunk] = chunkPost({
+      ...basePost,
+      content: {
+        root: {
+          children: [
+            {
+              type: 'paragraph',
+              children: [
+                { type: 'text', text: 'Before' },
+                { type: 'linebreak' },
+                { type: 'text', text: 'After' },
+              ],
+            },
+          ],
+        },
+      },
+    })
+
+    expect(chunk.content).toContain('before after')
+  })
+
   it('splits on block boundaries once past the target size', () => {
     const chunks = chunkPost({
       ...basePost,
