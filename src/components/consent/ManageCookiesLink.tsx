@@ -8,9 +8,9 @@ import { useConsentConfig } from './consent-context'
 import { CONSENT_TRIGGER_ATTR, captureConsentTrigger } from './consent-focus'
 
 /**
- * Persistent "Manage Cookies" entry point (the Brytecore `ManageCookiesLink`
- * pattern) — reopens the custom consent dialog from anywhere, including where
- * the banner is suppressed (jurisdictions that don't require consent).
+ * Persistent "Manage Cookies" entry point — reopens the custom consent dialog
+ * from anywhere, including where the banner is suppressed (jurisdictions that
+ * don't require consent).
  *
  * @remarks
  * A real button that drives c15t's `activeUI` state — it opens the dialog via

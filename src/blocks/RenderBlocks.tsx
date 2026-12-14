@@ -45,7 +45,7 @@ export type RenderableBlock = ColumnContentBlock | LayoutBlock
 
 /**
  * CMS page-builder dispatcher: maps each layout block's `blockType` to its
- * React component (the Brytecore/website-template pattern). Every block
+ * React component (the Payload website-template pattern). Every block
  * registered here has a matching Storybook story so the repo, Storybook,
  * and the admin block picker stay a 1:1 set.
  *

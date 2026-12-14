@@ -212,11 +212,10 @@ export function shouldShowBanner(input: {
  * Whether to auto-grant `measurement` (opt-out) before any explicit choice.
  *
  * @remarks
- * Mirrors Brytecore's `getEffectiveConsent(opt-out, isRequired)`: where consent
- * is confidently NOT required, analytics run unconsented — so `measurement` is
- * granted by default. Where required (or unknown), it stays denied until the
- * visitor grants it. An explicit saved choice always wins, so this only applies
- * before the visitor has consented.
+ * Opt-out aware: where consent is confidently NOT required, analytics run
+ * unconsented — so `measurement` is granted by default. Where required (or
+ * unknown), it stays denied until the visitor grants it. An explicit saved
+ * choice always wins, so this only applies before the visitor has consented.
  */
 export function shouldAutoGrantMeasurement(input: {
   consentRequired: boolean | null

@@ -5,9 +5,8 @@
  * @remarks
  * This replaces the c15t self-host backend / GeoIP service with a static table
  * driven by Vercel's edge geo headers (`x-vercel-ip-country`,
- * `x-vercel-ip-country-region`). It mirrors the Brytecore production pattern
- * (a middleware decision written to a `cookieConsentRequired` cookie), sourced
- * from Brandon's `bc-sites-api` scope (2026-08-25). Keep the two sets below as
+ * `x-vercel-ip-country-region`): a middleware decision written to a
+ * `cookieConsentRequired` cookie (2026-08-25). Keep the two sets below as
  * the single source of truth — they are a legal/scope decision, updatable here.
  *
  * FOOTGUN: `CA` is **California** as a US *subdivision* but **Canada** as a
@@ -70,7 +69,7 @@ export const EU_EEA_UK_COUNTRIES: ReadonlySet<string> = new Set([
 
 /**
  * Subdivision-level required jurisdictions (region/subdivision codes): the
- * `bc-sites-api` set of US states with consumer-privacy laws, plus Québec.
+ * set of US states with consumer-privacy laws, plus Québec.
  * Matched against `x-vercel-ip-country-region` (uppercased).
  */
 export const CONSENT_REQUIRED_SUBDIVISIONS: ReadonlySet<string> = new Set([

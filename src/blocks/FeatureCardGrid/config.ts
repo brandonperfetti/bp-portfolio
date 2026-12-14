@@ -3,10 +3,9 @@ import type { Block } from 'payload'
 import { link } from '@/fields/link'
 
 /**
- * Grid of feature cards (ported from the Brytecore block set, adapted to
- * this site's card language): optional icon, eyebrow, title, copy, and an
- * optional link per card. Simplified to plain text/textarea fields — the
- * Brytecore original nests rich text, which is overkill for card copy.
+ * Grid of feature cards in this site's card language: optional icon,
+ * eyebrow, title, copy, and an optional link per card. Plain text/textarea
+ * fields, since rich text is overkill for card copy.
  */
 export const FeatureCardGrid: Block = {
   slug: 'featureCardGrid',

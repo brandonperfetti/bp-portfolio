@@ -1,8 +1,7 @@
 /**
  * The geo-consent cookie — the authority for whether the consent banner is
  * shown. Written server-side by `src/proxy.ts` from Vercel edge geo, read
- * client-side by the consent UI. Mirrors the Brytecore `cookieConsentRequired`
- * cookie name/semantics.
+ * client-side by the consent UI.
  */
 export const CONSENT_REQUIRED_COOKIE = 'cookieConsentRequired'
 
