@@ -4,7 +4,12 @@ const BPOS_ORIGINS = [
   'https://bp-os-preview.vercel.app',
 ] as const
 
-/** Origins eligible for the Corvus-only deployment allowlist in #573. */
+/**
+ * Origins eligible for a per-surface bpOS allowlist: Corvus's
+ * `BPOS_CORVUS_ALLOWED_ORIGINS` (#573) and the contact form's
+ * `BPOS_CONTACT_ALLOWED_ORIGINS` (#571). Each surface reads only its own
+ * setting, so enabling one never opens the other.
+ */
 export type BposOrigin = (typeof BPOS_ORIGINS)[number]
 
 /**

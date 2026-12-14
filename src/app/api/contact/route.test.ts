@@ -61,10 +61,12 @@ const turnstileMock = vi.fn(async (_args: { token: string; ip: string }) => ({
   ok: true,
 }))
 
+const isAllowedRequestSourceMock = vi.fn((_req: Request) => true)
+
 vi.mock('@/lib/security/guardrails', () => ({
   getRequestClientIp: () => CLIENT_IP,
   getSecurityLimits: () => ({ mailingListRatePerMinute: RATE_PER_MINUTE }),
-  isAllowedRequestSource: () => true,
+  isAllowedRequestSource: (req: Request) => isAllowedRequestSourceMock(req),
   verifyRequestTurnstileToken: (args: { token: string; ip: string }) =>
     turnstileMock(args),
   applyRateLimit: vi.fn(),
@@ -93,6 +95,8 @@ beforeEach(() => {
   vi.stubEnv('UPSTASH_REDIS_REST_URL', 'https://example.upstash.io')
   vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', 'test-token')
   vi.stubEnv('PAYLOAD_SECRET', TEST_PAYLOAD_SECRET)
+  // Unset unless a test opts in, whatever the developer's .env.local says.
+  vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', undefined)
   sendMock.mockResolvedValue({ error: null })
 })
 
@@ -245,5 +249,247 @@ describe('POST /api/contact — limiter key and rate (#364)', () => {
     expect(new Set(limitMock.mock.calls.map(([key]) => key))).toEqual(
       new Set([EXPECTED_LIMITER_KEY]),
     )
+  })
+})
+
+describe('/api/contact — bpOS cross-origin allowlist (#571)', () => {
+  const BPOS = 'https://bpos.brandonperfetti.com'
+  const SITE = 'https://brandonperfetti.com'
+
+  /** A browser POST from another origin: no cookies, its Origin header. */
+  const crossOrigin = (origin: string, body: object = validBody) =>
+    new Request(`${SITE}/api/contact`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Origin: origin },
+      body: JSON.stringify({ ...body, turnstileToken: 'fixture-token' }),
+    })
+
+  const preflight = (origin: string) =>
+    new Request(`${SITE}/api/contact`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: origin,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    })
+
+  const loadRoute = async () => import('@/app/api/contact/route')
+
+  const corsHeaders = (res: Response) =>
+    [...res.headers.keys()].filter(
+      (name) => name.startsWith('access-control-') || name === 'vary',
+    )
+
+  beforeEach(async () => {
+    // The real source check, so "refused" means what production does.
+    const actual = await vi.importActual<
+      typeof import('@/lib/security/guardrails')
+    >('@/lib/security/guardrails')
+    isAllowedRequestSourceMock.mockImplementation(actual.isAllowedRequestSource)
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', SITE)
+    limitMock.mockResolvedValue({ success: true, remaining: 4, reset: 0 })
+  })
+
+  afterEach(() => {
+    isAllowedRequestSourceMock.mockImplementation(() => true)
+  })
+
+  it('sends the mail for an allowlisted origin with a valid Turnstile token, with CORS', async () => {
+    vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', BPOS)
+    const { POST } = await loadRoute()
+
+    const res = await POST(crossOrigin(BPOS))
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ message: 'Email sent successfully.' })
+    expect(sendMock).toHaveBeenCalledTimes(1)
+    expect(sendMock.mock.calls[0]?.[0]).toMatchObject({
+      replyTo: validBody.email,
+      subject: validBody.subject,
+    })
+    expect(turnstileMock).toHaveBeenCalledExactlyOnceWith({
+      token: 'fixture-token',
+      ip: CLIENT_IP,
+    })
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(BPOS)
+    expect(res.headers.get('Vary')).toBe('Origin')
+    expect(res.headers.has('Access-Control-Allow-Credentials')).toBe(false)
+  })
+
+  it('answers an allowlisted preflight for a JSON POST, without credentials', async () => {
+    vi.stubEnv(
+      'BPOS_CONTACT_ALLOWED_ORIGINS',
+      `${BPOS}, https://unrelated.test`,
+    )
+    const { OPTIONS } = await loadRoute()
+
+    const res = OPTIONS(preflight(BPOS))
+
+    expect(res.status).toBe(204)
+    expect(Object.fromEntries(res.headers)).toEqual({
+      'access-control-allow-headers': 'Content-Type',
+      'access-control-allow-methods': 'POST',
+      'access-control-allow-origin': BPOS,
+      vary: 'Origin',
+    })
+  })
+
+  it.each([
+    'https://evil.example',
+    'https://staging.bpos.brandonperfetti.com',
+    'https://bpos.brandonperfetti.com.evil.test',
+    'http://bpos.brandonperfetti.com',
+    'null',
+  ])(
+    'refuses a POST and a preflight from %s, with no CORS headers',
+    async (origin) => {
+      vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', BPOS)
+      const { OPTIONS, POST } = await loadRoute()
+
+      const res = await POST(crossOrigin(origin))
+      expect(res.status).toBe(403)
+      expect(await res.json()).toEqual({ message: 'Forbidden' })
+      expect(corsHeaders(res)).toEqual([])
+      expect(limitMock).not.toHaveBeenCalled()
+      expect(sendMock).not.toHaveBeenCalled()
+
+      const pre = OPTIONS(preflight(origin))
+      expect(pre.status).toBe(204)
+      expect(Object.fromEntries(pre.headers)).toEqual({
+        allow: 'OPTIONS, POST',
+      })
+    },
+  )
+
+  it('never lets an allowlist entry outside the approved bpOS origins in', async () => {
+    vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', 'https://evil.example, *')
+    const { POST } = await loadRoute()
+
+    const res = await POST(crossOrigin('https://evil.example'))
+
+    expect(res.status).toBe(403)
+    expect(corsHeaders(res)).toEqual([])
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  describe('with the allowlist unset', () => {
+    it('refuses the bpOS origin as before, with no CORS headers', async () => {
+      const { POST } = await loadRoute()
+
+      const res = await POST(crossOrigin(BPOS))
+
+      expect(res.status).toBe(403)
+      expect(corsHeaders(res)).toEqual([])
+      expect(sendMock).not.toHaveBeenCalled()
+    })
+
+    it("answers OPTIONS exactly as Next's generated handler did", async () => {
+      const { autoImplementMethods } =
+        await import('next/dist/server/route-modules/app-route/helpers/auto-implement-methods')
+      const route = await loadRoute()
+      // What the route answered before it had its own OPTIONS.
+      const generated = autoImplementMethods({
+        POST: route.POST,
+      } as never).OPTIONS(preflight(BPOS), undefined as never) as Response
+
+      for (const origin of [BPOS, SITE]) {
+        const res = route.OPTIONS(preflight(origin))
+        expect(res.status).toBe(generated.status)
+        expect(Object.fromEntries(res.headers)).toEqual(
+          Object.fromEntries(generated.headers),
+        )
+        expect(res.body).toBeNull()
+      }
+    })
+
+    it('answers a same-origin POST with the same headers as an allowlisted deployment does', async () => {
+      const same = () =>
+        new Request(`${SITE}/api/contact`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Origin: SITE },
+          body: JSON.stringify(validBody),
+        })
+      const unset = await (await loadRoute()).POST(same())
+      vi.resetModules()
+      vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', BPOS)
+      const set = await (await loadRoute()).POST(same())
+
+      expect(unset.status).toBe(200)
+      expect(corsHeaders(unset)).toEqual([])
+      expect(Object.fromEntries(set.headers)).toEqual(
+        Object.fromEntries(unset.headers),
+      )
+    })
+  })
+
+  it('rate-limits a cross-origin request in the same per-IP bucket, with CORS on the 429', async () => {
+    vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', BPOS)
+    let count = 0
+    limitMock.mockImplementation(async () => {
+      count += 1
+      return {
+        success: count <= RATE_PER_MINUTE,
+        limit: RATE_PER_MINUTE,
+        remaining: Math.max(0, RATE_PER_MINUTE - count),
+        reset: Date.now() + 30_000,
+      }
+    })
+    const { POST } = await loadRoute()
+
+    for (let i = 0; i < RATE_PER_MINUTE; i += 1) {
+      expect((await POST(crossOrigin(BPOS))).status).toBe(200)
+    }
+    const over = await POST(crossOrigin(BPOS))
+
+    expect(over.status).toBe(429)
+    expect(Number(over.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1)
+    expect(over.headers.get('Access-Control-Allow-Origin')).toBe(BPOS)
+    expect(sendMock).toHaveBeenCalledTimes(RATE_PER_MINUTE)
+    expect(new Set(limitMock.mock.calls.map(([key]) => key))).toEqual(
+      new Set([EXPECTED_LIMITER_KEY]),
+    )
+  })
+
+  it('fails closed on a limiter outage for a cross-origin request', async () => {
+    vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', BPOS)
+    limitMock.mockRejectedValue(new TypeError('store down'))
+    const { POST } = await loadRoute()
+
+    const res = await POST(crossOrigin(BPOS))
+
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(BPOS)
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses a cross-origin request whose Turnstile check fails, sending nothing', async () => {
+    vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', BPOS)
+    turnstileMock.mockResolvedValueOnce({ required: true, ok: false })
+    const { POST } = await loadRoute()
+
+    const res = await POST(crossOrigin(BPOS))
+
+    expect(res.status).toBe(403)
+    expect(((await res.json()) as { message: string }).message).toMatch(
+      /verification failed/i,
+    )
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(BPOS)
+    expect(turnstileMock).toHaveBeenCalledExactlyOnceWith({
+      token: 'fixture-token',
+      ip: CLIENT_IP,
+    })
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  it('still validates the body after the guards for a cross-origin request', async () => {
+    vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', BPOS)
+    const { POST } = await loadRoute()
+
+    const res = await POST(crossOrigin(BPOS, { ...validBody, email: 'nope' }))
+
+    expect(res.status).toBe(400)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(BPOS)
+    expect(sendMock).not.toHaveBeenCalled()
   })
 })

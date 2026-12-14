@@ -156,6 +156,29 @@ it('passes only the exact bpOS chat request to its route-owned auth', async () =
   )
 })
 
+it("lets the contact form's allowlisted bpOS request through to the route (#571)", async () => {
+  vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', 'https://bpos.brandonperfetti.com')
+  // A browser's cross-origin fetch: no cookies, no document navigation.
+  const headers = {
+    Origin: 'https://bpos.brandonperfetti.com',
+    accept: '*/*',
+    'content-type': 'application/json',
+    'sec-fetch-dest': 'empty',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-site': 'same-site',
+  }
+  for (const method of ['OPTIONS', 'POST']) {
+    const res = await request('/api/contact', { method, headers })
+    // Clerk hands a signed-out API request on to the same route, unredirected.
+    expect(res.status).toBe(200)
+    expect(res.headers.has('location')).toBe(false)
+    expect(res.headers.get('x-middleware-rewrite')).toBe(
+      'https://brandonperfetti.com/api/contact',
+    )
+    expect(res.headers.get('x-clerk-auth-status')).toBe('signed-out')
+  }
+})
+
 describe('src/proxy.ts on a cold first request (#498)', () => {
   const paths = [
     '/',

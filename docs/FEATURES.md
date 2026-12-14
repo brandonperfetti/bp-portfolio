@@ -109,6 +109,9 @@
   (`/api/clerk/webhook`, svix verified) captures a sign-up's email as a
   Resend contact only when the sign-up ticked the same opt-in (#362), which
   sits inside the site's own sign-up form (#377; `docs/AUTH.md`).
+  bpOS's Contact app may post to the same route from an origin listed in
+  `BPOS_CONTACT_ALLOWED_ORIGINS` (#571; `docs/SECURITY.md`), through the
+  same guards and into the same inbox.
 - `/api/newsletter` POST is the Newsletter Signup block's form (#367; it
   replaces v3's `/api/mailinglist`). It is double opt-in (#411): a submit
   emails the address a sealed, three-day link to `/newsletter/confirm`, and
