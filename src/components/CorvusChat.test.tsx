@@ -1,8 +1,30 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CorvusChat from '@/components/CorvusChat'
+import { requestedBuildPresentation } from '@/components/corvus/buildPresentation'
+import { activityResponse } from '@/lib/ai/build/contract'
+import { BuildShippingResult } from '@/components/corvus/BuildShippingResult'
+import okActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
+import partialActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.partial.json'
+import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
+
+type ActivityPart = {
+  type: 'tool-build_shipping_activity'
+  toolCallId: string
+} & (
+  | { state: 'input-available' }
+  | {
+      state: 'output-available'
+      output: {
+        status: 'ok'
+        presentation: 'line' | 'bar' | 'table'
+        chart: ReturnType<typeof projectWeeklyShipping>
+        sourceUrl: string
+      }
+    }
+)
 
 // useChat is mocked so each test controls transport state (status, messages,
 // error) without a network; the component's own composer/submit/copy logic
@@ -13,9 +35,17 @@ type ChatState = {
   messages: Array<{
     id: string
     role: 'user' | 'assistant'
-    parts: Array<{ type: 'text'; text: string }>
+    parts: Array<
+      | { type: 'text'; text: string }
+      | ActivityPart
+      | {
+          type: 'data-build-presentation'
+          data: { messageId: string; presentation: string }
+        }
+    >
   }>
   sendMessage: ReturnType<typeof vi.fn>
+  setMessages: ReturnType<typeof vi.fn>
   status: 'ready' | 'submitted' | 'streaming' | 'error'
   error?: Error
 }
@@ -23,6 +53,7 @@ type ChatState = {
 const chatState: ChatState = {
   messages: [],
   sendMessage: vi.fn(),
+  setMessages: vi.fn(),
   status: 'ready',
   error: undefined,
 }
@@ -49,6 +80,15 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/motion/usePrefersReducedMotion', () => ({
   usePrefersReducedMotion: () => true,
 }))
+const turnstile = vi.hoisted(() => ({
+  getToken: (): Promise<string | null> => Promise.resolve(null),
+}))
+vi.mock('@/lib/security/useTurnstileToken', () => ({
+  useTurnstileToken: () => ({
+    containerRef: { current: null },
+    getToken: () => turnstile.getToken(),
+  }),
+}))
 
 const assistantMessage = (id: string, text: string) => ({
   id,
@@ -56,11 +96,57 @@ const assistantMessage = (id: string, text: string) => ({
   parts: [{ type: 'text' as const, text }],
 })
 
+function fixtureShippingRows() {
+  const input = activityResponse.parse(partialActivity)
+  if (input.status !== 'ok') throw new Error('Expected parsed activity')
+  return projectWeeklyShipping(input)
+}
+
+function buildMermaidBody() {
+  const { rows } = fixtureShippingRows()
+  return [
+    'xychart-beta',
+    'title "Weekly merged pull requests"',
+    'x-axis "Week" [' +
+      rows.map((row) => '"' + row.start + '"').join(', ') +
+      ']',
+    'line [' + rows.map((row) => row.mergedPullRequests).join(', ') + ']',
+  ]
+}
+
+function activityAnswer(...parts: ChatState['messages'][number]['parts']) {
+  return {
+    id: 'build-answer',
+    role: 'assistant' as const,
+    parts: [
+      ...parts,
+      {
+        type: 'tool-build_shipping_activity' as const,
+        state: 'output-available' as const,
+        toolCallId: 'build-activity',
+        output: {
+          status: 'ok' as const,
+          presentation: 'line' as const,
+          chart: fixtureShippingRows(),
+          sourceUrl:
+            'https://build.brandonperfetti.com/dashboard/activity?range=365',
+        },
+      },
+    ],
+  }
+}
+
 beforeEach(() => {
   chatState.messages = []
   chatState.sendMessage = vi.fn()
+  chatState.setMessages = vi.fn(
+    (update: (messages: ChatState['messages']) => ChatState['messages']) => {
+      chatState.messages = update(chatState.messages)
+    },
+  )
   chatState.status = 'ready'
   chatState.error = undefined
+  turnstile.getToken = () => Promise.resolve(null)
   // jsdom has no Element#scrollTo; the component scroll-follows messages.
   Element.prototype.scrollTo = vi.fn()
 })
@@ -139,6 +225,194 @@ describe('CorvusChat', () => {
     await user.type(input, 'another question')
     await user.keyboard('{Enter}')
     expect(chatState.sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('replaces Build tool progress with the measured table and its source', () => {
+    const input = activityResponse.parse(partialActivity)
+    if (input.status !== 'ok') throw new Error('Expected parsed activity')
+    const chart = projectWeeklyShipping(input)
+    chatState.status = 'streaming'
+    chatState.messages = [
+      {
+        id: 'answer',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'tool-build_shipping_activity',
+            toolCallId: 'build-activity',
+            state: 'input-available',
+          },
+        ],
+      },
+    ]
+
+    const { rerender } = render(<CorvusChat />)
+    expect(screen.getByText('Checking Build…')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).toBeNull()
+
+    chatState.status = 'error'
+    rerender(<CorvusChat />)
+    expect(screen.queryByText('Checking Build…')).toBeNull()
+
+    chatState.status = 'streaming'
+    chatState.messages[0].parts = [
+      {
+        type: 'tool-build_shipping_activity',
+        toolCallId: 'build-activity',
+        state: 'output-available',
+        output: {
+          status: 'ok',
+          presentation: 'table',
+          chart,
+          sourceUrl:
+            'https://build.brandonperfetti.com/dashboard/activity?range=365',
+        },
+      },
+    ]
+    rerender(<CorvusChat />)
+
+    expect(screen.queryByText('Checking Build…')).toBeNull()
+    expect(
+      screen.getByRole('table', { name: 'Weekly Build activity' }),
+    ).toBeVisible()
+    expect(screen.getAllByRole('cell', { name: '0' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('cell', { name: 'Unavailable' })).toHaveLength(
+      chart.rows.length,
+    )
+    expect(
+      screen.getByRole('button', { name: 'View source on Build' }),
+    ).toHaveAttribute('data-corvus-link', 'external')
+    expect(screen.getByText(chart.definitions.mergedPullRequests)).toBeVisible()
+  })
+
+  it('reads ordinary format wording as a format request', () => {
+    expect(
+      requestedBuildPresentation('Could I see that as a table instead?'),
+    ).toBe('table')
+    expect(
+      requestedBuildPresentation('Could I see that as a table, instead?'),
+    ).toBe('table')
+    expect(
+      requestedBuildPresentation('Could I see releases as a table?'),
+    ).toBeUndefined()
+  })
+
+  it('distinguishes release bars by shape and lets a keyboard scroll the weeks', () => {
+    const input = activityResponse.parse(okActivity)
+    if (input.status !== 'ok') throw new Error('Expected parsed activity')
+    render(
+      <BuildShippingResult
+        chart={projectWeeklyShipping(input)}
+        presentation="bar"
+        sourceLink={null}
+      />,
+    )
+    const region = screen.getByRole('region', {
+      name: 'Weekly Build activity table',
+    })
+    expect(region).toHaveAttribute('tabindex', '0')
+    // The base [tabindex] focus rule (teal-600 / teal-400) draws the ring.
+    expect(region.className).not.toMatch(/focus-visible:/)
+    const swatch = document.querySelector(
+      '[data-swatch="bar-publishedReleases"]',
+    )
+    expect(swatch?.className).toContain('border-dashed')
+    expect(swatch?.className).not.toContain('border-t-2')
+  })
+
+  it('keeps a model-drawn chart beside the native figure', () => {
+    // Removing a duplicate chart from the reply's raw text changed the
+    // Markdown around it in review, so the reply stays as the model wrote it.
+    chatState.messages = [
+      activityAnswer({
+        type: 'text',
+        text: [
+          'A real answer.',
+          '',
+          '```mermaid',
+          ...buildMermaidBody(),
+          '```',
+          '',
+          'The source is Build.',
+        ].join('\n'),
+      }),
+    ]
+
+    render(<CorvusChat />)
+
+    expect(screen.getByText(/A real answer/)).toHaveTextContent('xychart-beta')
+    expect(screen.getByText(/A real answer/)).toHaveTextContent(
+      'The source is Build.',
+    )
+    expect(screen.getByRole('figure')).toHaveTextContent(
+      'Build activity by week',
+    )
+  })
+
+  it('reformats the latest chart locally and sends changed-window questions normally', async () => {
+    const user = userEvent.setup()
+    const original = activityAnswer()
+    chatState.messages = [original]
+    const { rerender } = render(<CorvusChat />)
+    const input = screen.getByRole('textbox', { name: 'Message Corvus' })
+
+    await user.type(input, 'Can you show me that as a table?{Enter}')
+    expect(chatState.sendMessage).not.toHaveBeenCalled()
+    expect(chatState.messages[0]).toBe(original)
+    expect(chatState.messages[2].parts).toContainEqual({
+      type: 'data-build-presentation',
+      data: { messageId: original.id, presentation: 'table' },
+    })
+    rerender(<CorvusChat />)
+    const [line, table] = screen.getAllByRole('figure')
+    const renderedTable = within(table).getByRole('table', {
+      name: 'Weekly Build activity',
+    })
+    expect(renderedTable).toBeVisible()
+    expect(renderedTable.textContent).toBe(
+      line.querySelector('table')?.textContent,
+    )
+
+    await user.type(input, 'Show the same period as bars.{Enter}')
+    expect(chatState.sendMessage).not.toHaveBeenCalled()
+    expect(chatState.messages[4].parts).toContainEqual({
+      type: 'data-build-presentation',
+      data: { messageId: original.id, presentation: 'bar' },
+    })
+
+    await user.type(input, 'Show the last 30 days as a table{Enter}')
+    await vi.waitFor(() =>
+      expect(chatState.sendMessage).toHaveBeenCalledWith({
+        text: 'Show the last 30 days as a table',
+      }),
+    )
+  })
+
+  it('holds a format request while a new turn waits for its token', async () => {
+    const user = userEvent.setup()
+    let release: (token: string | null) => void = () => {}
+    turnstile.getToken = () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+    const original = activityAnswer()
+    chatState.messages = [original]
+    render(<CorvusChat />)
+    const input = screen.getByRole('textbox', { name: 'Message Corvus' })
+
+    await user.type(input, 'Show the last 30 days as a table{Enter}')
+    await user.type(input, 'Show that as bars{Enter}')
+    expect(chatState.messages).toEqual([original])
+    expect(chatState.sendMessage).not.toHaveBeenCalled()
+
+    release('token')
+    await vi.waitFor(() =>
+      expect(chatState.sendMessage).toHaveBeenCalledWith(
+        { text: 'Show the last 30 days as a table' },
+        { body: { turnstileToken: 'token' } },
+      ),
+    )
+    expect(chatState.messages).toEqual([original])
   })
 
   it('shows the generic error state as an alert', () => {

@@ -1,8 +1,12 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/nextjs-vite'
+import { createUIMessageStreamResponse, type UIMessageChunk } from 'ai'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 
 import { ViewerFirstNameProvider } from '@/components/auth/ViewerFirstName'
 import CorvusChat from '@/components/CorvusChat'
+import { activityResponse } from '@/lib/ai/build/contract'
+import buildActivityFixture from '@/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
+import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
 
 /**
  * Corvus chat surface (Vercel AI SDK). `Idle` renders the empty state —
@@ -301,6 +305,220 @@ function stubAssistantReply(markdown: string) {
   return () => {
     window.fetch = originalFetch
   }
+}
+
+export const BuildActivityFormats: Story = {
+  decorators: [
+    (Story) => (
+      <div className="mx-auto w-full max-w-80">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    // Load the real plot before the interaction so CI module transforms
+    // do not race the assertions for the rendered chart.
+    await import('./corvus/BuildShippingPlot')
+    const activity = activityResponse.parse(buildActivityFixture)
+    if (activity.status !== 'ok')
+      throw new Error('Expected a Build activity fixture')
+    const chart = projectWeeklyShipping(activity)
+    const originalFetch = window.fetch
+    const canvas = within(canvasElement)
+    let finishFirstRead: (() => void) | undefined
+    let requests = 0
+    let nextRequestTexts: string[] = []
+
+    window.fetch = (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : input,
+        window.location.href,
+      )
+      if (url.pathname !== '/api/ai/chat') return originalFetch(input, init)
+
+      requests += 1
+      if (requests === 2 && typeof init?.body === 'string') {
+        const body = JSON.parse(init.body) as {
+          messages: Array<{ parts: Array<{ type: string; text?: string }> }>
+        }
+        nextRequestTexts = body.messages.flatMap((message) =>
+          message.parts.flatMap((part) =>
+            part.type === 'text' && part.text ? [part.text] : [],
+          ),
+        )
+        return Promise.resolve(new Response(null, { status: 503 }))
+      }
+      const presentation = 'line'
+      const toolCallId = 'build-activity'
+      const stream = new ReadableStream<UIMessageChunk>({
+        start(controller) {
+          controller.enqueue({ type: 'start' })
+          controller.enqueue({
+            type: 'tool-input-available',
+            toolCallId,
+            toolName: 'build_shipping_activity',
+            input: { rangeDays: 365, presentation },
+          })
+          const sendResult = () => {
+            controller.enqueue({
+              type: 'tool-output-available',
+              toolCallId,
+              output: {
+                status: 'ok',
+                presentation,
+                chart,
+                sourceUrl:
+                  'https://build.brandonperfetti.com/dashboard/activity?range=365',
+              },
+            })
+            controller.enqueue({ type: 'text-start', id: 'answer' })
+            controller.enqueue({
+              type: 'text-delta',
+              id: 'answer',
+              delta: [
+                'Here are the weekly counts.',
+                '',
+                '```mermaid',
+                'xychart',
+                'title "Merged pull requests in 2020"',
+                'line [' +
+                  Array.from({ length: 53 }, () => 260).join(', ') +
+                  ']',
+                '```',
+              ].join('\n'),
+            })
+            controller.enqueue({ type: 'text-end', id: 'answer' })
+            controller.enqueue({ type: 'finish' })
+            controller.close()
+          }
+          finishFirstRead = sendResult
+        },
+      })
+      return Promise.resolve(createUIMessageStreamResponse({ stream }))
+    }
+
+    try {
+      await userEvent.type(
+        canvas.getByPlaceholderText('Ask Corvus...'),
+        'Chart merged PRs and releases over the last year.',
+      )
+      const send = canvas.getByRole('button', { name: /send/i })
+      await userEvent.click(send)
+      await expect(await canvas.findByText('Checking Build…')).toBeVisible()
+      if (!finishFirstRead) throw new Error('Expected a pending Build read')
+      finishFirstRead()
+      finishFirstRead = undefined
+
+      const first = await canvas.findByRole('figure')
+      await waitFor(() =>
+        expect(first.querySelector('.recharts-line-curve')).toBeInTheDocument(),
+      )
+      await expect(
+        within(first).getByText(/2025-12-11 to 2026-12-10/),
+      ).toBeVisible()
+      const plot = within(first).getByRole('application')
+      plot.focus()
+      const tooltip = within(await within(first).findByRole('status'))
+      await expect(
+        await tooltip.findByText('2025-12-11 · Partial week'),
+      ).toBeVisible()
+      await userEvent.keyboard('{ArrowRight}')
+      await expect(await tooltip.findByText('2025-12-15')).toBeVisible()
+
+      await expect(
+        canvas.getByText('Here are the weekly counts.'),
+      ).toBeVisible()
+      await expect(
+        canvas.getByText(/Merged pull requests in 2020/),
+      ).toBeVisible()
+      const conversation = canvas.getByRole('log')
+      await expect(conversation.scrollWidth).toBeLessThanOrEqual(
+        conversation.clientWidth,
+      )
+
+      const source = within(first).getByRole('button', {
+        name: 'View source on Build',
+      })
+      await userEvent.click(source)
+      const confirmation = await screen.findByRole('dialog', {
+        name: 'Open external link?',
+      })
+      await expect(confirmation).toHaveTextContent(
+        'https://build.brandonperfetti.com/dashboard/activity?range=365',
+      )
+      await userEvent.click(
+        within(confirmation).getByRole('button', { name: 'Cancel' }),
+      )
+      await waitFor(() => expect(source).toHaveFocus())
+
+      await userEvent.type(
+        canvas.getByPlaceholderText('Ask Corvus...'),
+        'Show the same period as bars.',
+      )
+      await userEvent.click(send)
+      await waitFor(() => expect(canvas.getAllByRole('figure')).toHaveLength(2))
+      const second = canvas.getAllByRole('figure')[1]
+      await waitFor(() =>
+        expect(
+          second.querySelector('.recharts-bar-rectangle'),
+        ).toBeInTheDocument(),
+      )
+      await expect(
+        within(second).getByText(/2025-12-11 to 2026-12-10/),
+      ).toBeVisible()
+      await userEvent.click(within(second).getByText('Weekly data'))
+      const table = within(second).getByRole('table', {
+        name: 'Weekly Build activity',
+      })
+      await expect(table).toBeVisible()
+      await expect(within(table).getAllByRole('row')).toHaveLength(
+        chart.rows.length + 1,
+      )
+      await expect(requests).toBe(1)
+      await userEvent.type(
+        canvas.getByPlaceholderText('Ask Corvus...'),
+        'Make that a table.',
+      )
+      await userEvent.click(send)
+      await waitFor(() => expect(canvas.getAllByRole('figure')).toHaveLength(3))
+      const third = canvas.getAllByRole('figure')[2]
+      const reformatted = within(third).getByRole('table', {
+        name: 'Weekly Build activity',
+      })
+      await expect(reformatted).toBeVisible()
+      await expect(reformatted.textContent).toBe(table.textContent)
+      await expect(requests).toBe(1)
+      const figureWidth = second.getBoundingClientRect().width
+      const cardWidth =
+        canvasElement
+          .querySelector('[data-slot="chat-card"]')
+          ?.getBoundingClientRect().width ?? 0
+      await expect(figureWidth).toBeGreaterThan(0)
+      await expect(figureWidth).toBeLessThan(cardWidth)
+
+      await userEvent.type(
+        canvas.getByPlaceholderText('Ask Corvus...'),
+        'Show the last 30 days as a table.',
+      )
+      await userEvent.click(send)
+      await waitFor(() => expect(requests).toBe(2))
+      await expect(nextRequestTexts).toHaveLength(3)
+      await expect(nextRequestTexts[0]).toBe(
+        'Chart merged PRs and releases over the last year.',
+      )
+      await expect(nextRequestTexts[2]).toBe(
+        'Show the last 30 days as a table.',
+      )
+    } finally {
+      finishFirstRead?.()
+      window.fetch = originalFetch
+    }
+  },
+}
+
+export const BuildActivityFormatsDark: Story = {
+  ...BuildActivityFormats,
+  globals: { theme: 'dark' },
 }
 
 export const Idle: Story = {

@@ -59,6 +59,7 @@ const EVALITE_INCLUDE = ['**/*.eval.?(m)ts']
  * one thing this file refuses to do.
  */
 const REQUIRED_EVAL_FILES = [
+  'build-activity.eval.ts',
   'matrix.eval.ts',
   'persona.eval.ts',
   'safety.eval.ts',

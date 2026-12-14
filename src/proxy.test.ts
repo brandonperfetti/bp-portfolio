@@ -137,6 +137,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('passes only the exact bpOS chat request to its route-owned auth', async () => {
+  vi.stubEnv(
+    'BPOS_CORVUS_ALLOWED_ORIGINS',
+    'https://staging.bpos.brandonperfetti.com',
+  )
+  const headers = { Origin: 'https://staging.bpos.brandonperfetti.com' }
+  const preflight = await request('/api/ai/chat', {
+    method: 'OPTIONS',
+    headers,
+  })
+  expect(preflight.headers.get('x-middleware-next')).toBe('1')
+  expect(preflight.headers.get('set-cookie')).toBeNull()
+
+  const elsewhere = await request('/api/ai/image', { method: 'POST', headers })
+  expect(elsewhere.headers.get('set-cookie')).toContain(
+    'cookieConsentRequired=true',
+  )
+})
+
 describe('src/proxy.ts on a cold first request (#498)', () => {
   const paths = [
     '/',

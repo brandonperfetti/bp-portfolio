@@ -1307,6 +1307,15 @@ export interface WorkHistory {
   company: string;
   title: string;
   description?: string | null;
+  /**
+   * Short résumé highlights in the order bpOS should show them.
+   */
+  highlights?:
+    | {
+        text: string;
+        id?: string | null;
+      }[]
+    | null;
   logo?: (number | null) | Media;
   startDate: string;
   /**
@@ -2887,6 +2896,12 @@ export interface WorkHistorySelect<T extends boolean = true> {
   company?: T;
   title?: T;
   description?: T;
+  highlights?:
+    | T
+    | {
+        text?: T;
+        id?: T;
+      };
   logo?: T;
   startDate?: T;
   endDate?: T;

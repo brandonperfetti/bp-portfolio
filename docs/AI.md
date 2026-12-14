@@ -17,6 +17,34 @@ citation is a real same-tab anchor (see "Links in a reply" below).
   `AI_CHAT_MODEL`, defaulting to `gpt-5.6-luna` on OpenAI and
   `claude-sonnet-4-5` on Anthropic; `AI_MAX_COMPLETION_TOKENS` caps output.
 
+## bpOS Corvus (#573)
+
+`BPOS_CORVUS_ALLOWED_ORIGINS` enables an exact approved caller for this
+deployment. The production app at `https://bpos.brandonperfetti.com` uses
+the existing production Clerk instance. The protected
+`https://staging.bpos.brandonperfetti.com` can be enabled temporarily for
+the same-instance proof, then removed from the API allowlist. The ordinary
+`https://bp-os-preview.vercel.app` supports fixture and CORS checks.
+Its route does not call Clerk or the provider.
+
+- Approved callers use `BPOS_CORVUS_OPENAI_API_KEY` for chat and query
+  embeddings. Set the hard spend limit at the provider and repeat it when
+  rotating the key. A missing dedicated key or a non-OpenAI chat provider
+  keeps bpOS chat off and returns resting before any bearer is checked.
+  Main-site requests keep their own provider.
+- A request with no bearer uses the main site's shared anonymous allowance.
+  A verified Clerk bearer uses the existing per-user quota. The signed
+  issuer matches `BPOS_CORVUS_CLERK_ISSUER`, and its authorized party
+  matches the request's exact approved origin. When bpOS chat is enabled,
+  missing Clerk verification configuration or an invalid or expired
+  token returns HTTP 401 with `code: "sign_in_required"` for a bearer
+  request.
+- A detected spend limit before streaming returns HTTP 503 with
+  `code: "corvus_resting"`. A spend limit during an AI SDK stream emits
+  an error part whose `errorText` is `corvus_resting`. Other transient
+  provider errors use the normal retry UI. Provider diagnostics are
+  kept out of the response.
+
 ## The host page (#217 phase 2, 2026-11-25)
 
 A `corvusChat` block knows which document it sits on (`hostDoc`, the
@@ -54,7 +82,8 @@ visitor is on, so "this page" and "this article" have a referent.
 **Sent.** Each chat turn sends the provider the server-built system prompt
 (with any retrieval snippets, and the host page's title and path when the chat
 is a page-builder block), the visitor's conversation — the most recent
-`maxMessages`, earlier replies included — and the reasoning-effort cap. The
+`maxMessages`, earlier replies included — and the reasoning-effort cap. When a
+turn uses Build, the validated showcase result also goes to the chat model. The
 retrieval query also goes to OpenAI embeddings (`src/lib/ai/embeddings.ts`),
 whatever the chat provider. The site keeps no copy: the chat route writes
 nothing to the database and `CorvusChat` uses no browser storage.
@@ -272,12 +301,14 @@ exactly what the open decision below turns on.
 When a step finishes `length` having streamed no non-whitespace text, it
 injects one canned sentence in Corvus's voice
 (`CORVUS_EMPTY_REPLY_FAILSAFE`) as its own text block, immediately before the
-`finish-step` chunk. A visitor can never receive a blank turn, at any budget.
+`finish-step` chunk. The counter starts over for every step, so a Build tool
+preamble cannot hide a missing answer. An empty answer that stops normally
+after a tool step gets a retry message without a budget claim.
 
 A **truncated** (non-empty) `length` finish is deliberately left alone: a
 mid-sentence answer is still readable, and any marker would be noise on every
-long reply and wrong once the budget decision lands. Instead every non-`stop`
-finish logs `[corvus] finishReason=… textLength=… failsafe=…`, so the
+long reply and wrong once the budget decision lands. Every non-`stop`
+finish and injected fallback logs `[corvus] finishReason=… textLength=… failsafe=…`, so the
 production frequency of both symptoms — recorded on #138 as unknown — becomes
 a number.
 
@@ -1098,12 +1129,20 @@ shape `corvus-backfill.yml` uses for `pnpm corvus:backfill` — the script is th
 one place the entry point is spelled, so the workflow, these docs and an operator
 at a terminal cannot drift apart on it.
 
-**No live tool calls from the chat route:** `docs/SECURITY.md` § Corvus (AI
-chat). Reading a README at answer time would add per-turn latency, rate-limit exposure and a live prompt-injection
-surface — README text entering the prompt unreviewed, from a source the site
-does not control. Indexing at sync time keeps every passage inspectable in
-`corvus_embeddings` before a visitor can be answered from it. Staleness is
-bounded by the cadence, which is the trade #147 chose explicitly.
+Corvus reads repository file content from its index. The two optional Build
+tools read the prepared showcase projection, which supplies shipment
+examples and weekly activity. Activity results can render as a line chart,
+bar chart, or accessible table, all using the same validated values. A
+format-only request such as “show that as a table” after a successful
+activity reply reuses the original snapshot in the open chat. Its rows,
+source, and freshness stay the same, with no new model or Build request.
+In Portfolio chat, a successful activity lookup displays a native chart or
+table. The model is instructed to summarize it in prose and cite its source.
+The model is told not to redraw the same data, and the Build activity eval
+checks it. If a reply still holds a Mermaid copy of the chart, the copy stays
+beside the native figure: Corvus does not edit the reply's Markdown, because
+removing a block from the raw text can change the blocks around it. Build calls neither fetch repository files nor enqueue
+fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
 `SUPABASE_DB_URL_PROD` and `OPENAI_API_KEY`, both already used by

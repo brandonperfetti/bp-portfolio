@@ -482,9 +482,28 @@ stay there.
   server-resolved path (a bare URL in a title still appears as quoted text)
   [source: `src/lib/ai/pageContext.ts`, `src/lib/ai/groundedSystem.ts`,
   `src/app/api/ai/chat/route.test.ts`].
-- **Never a live tool call from the chat route.** _Moved from § Public
-  GitHub repos as a collection._ `[measured 2026-09-27]` the route passes no
-  `tools` to the model (`git grep -n tool` on the route: no hits).
+- **bpOS cross-origin chat (#573).** The proxy sends only exact,
+  configured bpOS origins directly to the chat route's own auth path.
+  CORS echoes that origin and permits a Clerk bearer without browser
+  credentials. The route verifies a Clerk session token against the
+  deployment's configured issuer and the exact requesting origin. The
+  shared anonymous quota and existing authenticated quota still apply.
+  bpOS uses a separate OpenAI key for both chat and retrieval embeddings.
+  See [AI](AI.md#bpos-corvus-573) for the response contract and proof scope.
+- **The chat route may read Build's prepared public showcase (#585).** The
+  server offers two fixed reads on the Vercel production and staging targets.
+  Production uses `BUILD_CORVUS_TOKEN` for the production Build origin, and
+  staging uses `BUILD_CORVUS_STAGING_TOKEN` and a short-lived Vercel workload
+  token for its protected origin. The cross-project Trusted Sources rule
+  allows Portfolio staging to reach Build staging. The workload token stays
+  on the server, and Sentry strips its request header and span attribute.
+  Other targets have no Build tools. The existing viewer and quota checks
+  run before a tool is offered. Each answer can spend one outbound lookup, with a three-second deadline and
+  a validated response. Endpoints are fixed and redirects are refused.
+  Client-supplied tool history is stripped before model conversion. A
+  private shipment row can carry the showcase short name and title when
+  Build discloses them, with no repository identifier or link. The chat
+  route never requests GitHub, repository files or raw private records.
 - **Nothing is ever read from a private repository's files** (#193). A
   private repository reaches the index only as a summary on the allowlist in
   `src/lib/ai/privateRepoSummaries.ts` (named entries only, no wildcard),
