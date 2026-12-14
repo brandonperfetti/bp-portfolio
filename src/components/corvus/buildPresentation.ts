@@ -47,6 +47,11 @@ function quotePrefix(line: string) {
   }
 }
 
+/** A missing line (start or end of the reply) or one holding only quote markers. */
+function isBlank(line: string | undefined) {
+  return line === undefined || !quotePrefix(line).content.trim()
+}
+
 const BUILD_CHART_TITLE =
   /\b(?:merged (?:pull requests|prs)|published releases|(?:build|shipping) activity)\b/i
 
@@ -85,7 +90,8 @@ function matchesBuildSnapshot(block: string[], rows: ShippingRows): boolean {
 
 /**
  * Remove only Mermaid XY charts with the same weekly dates and counts. A chart
- * that opens a list item is kept, so removal never changes the list's content.
+ * that opens a list item, or has text right above or below it, is kept: a
+ * blank line or the start or end of the reply must sit on each side.
  */
 export function withoutDuplicateBuildChart(
   text: string,
@@ -149,11 +155,14 @@ export function withoutDuplicateBuildChart(
       ) &&
       matchesBuildSnapshot(block, rows)
     const nextLine = fenceClosed ? end + 1 : end
-    // A chart that opens a list item always stays. Removing that line could
-    // leave the item's later lines as an indented code block, and telling
-    // which lines continue the item through quotes and tabs is easy to get
-    // wrong: a kept duplicate is harmless, lost content is not.
-    if (!duplicate || listIndent)
+    // A chart that opens a list item always stays: removing that line could
+    // leave the item's later lines as an indented code block. A chart with
+    // text right above or below it stays too, because joining those lines can
+    // turn a paragraph and a following `---` into a heading. Telling which
+    // removals are safe in other cases is easy to get wrong: a kept duplicate
+    // is harmless, changed content is not.
+    const separated = isBlank(lines[cursor - 1]) && isBlank(lines[nextLine])
+    if (!duplicate || listIndent || !separated)
       retained.push(...lines.slice(cursor, nextLine))
     cursor = nextLine - 1
   }
