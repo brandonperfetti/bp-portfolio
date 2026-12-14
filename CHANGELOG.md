@@ -66,10 +66,10 @@ Release PR [#608](https://github.com/brandonperfetti/bp-portfolio/pull/608) ·
   share the portfolio's anonymous and signed-in limits, signed-in requests
   carry a verified Clerk bearer, and a dedicated OpenAI project key serves
   both the model and query embeddings. A missing or disabled provider, or a
-  detected spend limit, answers `corvus_resting`; other provider errors get
-  the normal retry message. An invalid bearer answers `sign_in_required`. The
-  route takes this path only for an origin listed in
-  `BPOS_CORVUS_ALLOWED_ORIGINS` (#604).
+  detected spend limit, answers `corvus_resting`; other errors while the
+  answer streams get the normal retry message. An invalid bearer answers
+  `sign_in_required`. The route takes this path only for an origin listed
+  in `BPOS_CORVUS_ALLOWED_ORIGINS` (#604).
 - New dependencies: `recharts` and `react-is` for the Build chart, and
   `@vercel/oidc` for the staging identity (#601, #602).
 
