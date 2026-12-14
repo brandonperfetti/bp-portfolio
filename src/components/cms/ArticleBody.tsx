@@ -18,6 +18,9 @@ function RichText({ values }: { values?: CmsRichText[] }) {
         if (!content) {
           return null
         }
+        if (content === '\n') {
+          return <br key={`break-${index}`} />
+        }
 
         let node: React.ReactNode = content
 
