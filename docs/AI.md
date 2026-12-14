@@ -934,8 +934,10 @@ higher:
 - **Any other question sorts exactly as before.** The pattern is built from
   career words, not from "work", because "How does Brandon work?", "What work
   has Brandon done with Next.js?" and "How does Brandon use AI in his
-  engineering work?" belong to other pages. A named employer ("What did Brandon
-  do at Northwind?", #208) is not matched; its window is already the role's.
+  engineering work?" belong to other pages. An employer's name plays no part in
+  the match: "What did Brandon do at Northwind?" (#208) has no career word, so
+  it is not matched, and its window is already the role's; "What roles has
+  Brandon held at Northwind?" is matched through "roles".
 - **No query, no index change, no chunk change.** It reorders the 4× over-fetch
   Postgres already returns, so nothing re-embeds and no backfill is needed.
 - **Page context (#217) is untouched.** The nudge changes passage order only;
