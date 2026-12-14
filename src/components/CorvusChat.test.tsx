@@ -412,6 +412,41 @@ describe('CorvusChat', () => {
     ).toBe(quotedTab)
   })
 
+  it('keeps a duplicate with text right above or below it', () => {
+    // Removing these charts would join a paragraph to `---` and make it a
+    // heading (the release fix review's F3 counterexample).
+    const inItem = [
+      '- Keep this paragraph.',
+      '  ~~~mermaid',
+      ...buildMermaidBody().map((line) => '  ' + line),
+      '  ~~~',
+      '  ---',
+    ].join('\n')
+    const plain = [
+      'Keep this paragraph.',
+      '~~~mermaid',
+      ...buildMermaidBody(),
+      '~~~',
+      '---',
+    ].join('\n')
+    const quoted = plain
+      .split('\n')
+      .map((line) => '> ' + line)
+      .join('\n')
+    for (const markdown of [inItem, plain, quoted]) {
+      expect(
+        withoutDuplicateBuildChart(markdown, fixtureShippingRows().rows),
+      ).toBe(markdown)
+    }
+    const separated = plain.replace('~~~mermaid', '\n~~~mermaid')
+    expect(
+      withoutDuplicateBuildChart(
+        separated.replace('\n---', '\n\n---'),
+        fixtureShippingRows().rows,
+      ),
+    ).toBe('Keep this paragraph.\n\n\n---')
+  })
+
   it('distinguishes release bars by shape and lets a keyboard scroll the weeks', () => {
     const input = activityResponse.parse(okActivity)
     if (input.status !== 'ok') throw new Error('Expected parsed activity')

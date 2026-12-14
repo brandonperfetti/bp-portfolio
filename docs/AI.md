@@ -1140,8 +1140,9 @@ In Portfolio chat, a successful activity lookup displays a native chart or
 table. The model is instructed to summarize it in prose and cite its source.
 The native figure takes precedence over Mermaid XY chart code whose week
 starts and counts match the same snapshot. Other charts remain in the
-reply, and so does a matching chart that opens a list item, because removing
-it could change the rest of the list. Build calls neither fetch repository files nor enqueue
+reply. So does a matching chart that opens a list item or has text right
+above or below it, because removing it there could change the Markdown around
+it. Build calls neither fetch repository files nor enqueue
 fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
