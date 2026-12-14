@@ -862,7 +862,9 @@ const SEED = {
       'https://res.cloudinary.com/dgwdyrmsn/image/upload/v1683142617/bp-spotlight/images/avatar_jeycju.jpg',
   },
   // The current role is not seeded: it is maintained in the CMS admin, and a
-  // re-run here would only add a second, divergent copy of it.
+  // re-run here would only add a second, divergent copy of it. On a clean
+  // database, add it after seeding (admin → Work History, with `current` on),
+  // or the home page's Work card shows only these past roles.
   workHistory: [
     {
       company: 'Lone Wolf Technologies',
