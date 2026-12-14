@@ -352,18 +352,16 @@ describe('CorvusChat', () => {
     ).toBe(markdown)
   })
 
-  it('handles a list-fenced duplicate and ordinary format wording', () => {
-    expect(
-      withoutDuplicateBuildChart(
-        [
-          '- ```mermaid',
-          ...buildMermaidBody().map((line) => '  ' + line),
-          '  ```',
-          '- Keep this.',
-        ].join('\n'),
-        fixtureShippingRows().rows,
-      ),
-    ).toBe('- Keep this.')
+  it('keeps a list-fenced duplicate and reads ordinary format wording', () => {
+    const listed = [
+      '- ```mermaid',
+      ...buildMermaidBody().map((line) => '  ' + line),
+      '  ```',
+      '- Keep this.',
+    ].join('\n')
+    expect(withoutDuplicateBuildChart(listed, fixtureShippingRows().rows)).toBe(
+      listed,
+    )
     expect(
       requestedBuildPresentation('Could I see that as a table instead?'),
     ).toBe('table')
@@ -375,7 +373,7 @@ describe('CorvusChat', () => {
     ).toBeUndefined()
   })
 
-  it('keeps a list-fenced duplicate when later lines continue its item', () => {
+  it('keeps a list-fenced duplicate whatever follows its item', () => {
     const markdown = [
       '100. ~~~mermaid',
       ...buildMermaidBody().map((line) => '     ' + line),
@@ -398,6 +396,20 @@ describe('CorvusChat', () => {
     expect(withoutDuplicateBuildChart(quoted, fixtureShippingRows().rows)).toBe(
       quoted,
     )
+    // A tab right after the quote marker hid this continuation from the
+    // earlier guard (the release fix review's F2 counterexample).
+    const quotedTab = [
+      '> - ~~~mermaid',
+      ...buildMermaidBody().map((line) => '>   ' + line),
+      '>   ~~~',
+      '>',
+      '>\tSee [source](/articles).',
+      '>',
+      '>      Further [details](/articles).',
+    ].join('\n')
+    expect(
+      withoutDuplicateBuildChart(quotedTab, fixtureShippingRows().rows),
+    ).toBe(quotedTab)
   })
 
   it('distinguishes release bars by shape and lets a keyboard scroll the weeks', () => {
