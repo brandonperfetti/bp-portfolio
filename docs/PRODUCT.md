@@ -144,7 +144,7 @@ source states none, it says so.
 
 ### A served page always has a served parent (#180)
 
-- **Context:** nested URLs (`/work/brytecore`) come from a page's Parent.
+- **Context:** nested URLs (`/work/northwind`) come from a page's Parent.
 - **Choice:** publishing checks the parent, unpublishing checks the children,
   re-parenting a live page checks the new parent — each refuses rather than
   cascading (`docs/FEATURES.md` § Pages and sections).

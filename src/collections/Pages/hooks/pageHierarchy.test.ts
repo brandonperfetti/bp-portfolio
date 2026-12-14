@@ -90,7 +90,7 @@ beforeEach(() => {
   rows = [
     { id: 1, slug: 'home', path: 'home', parent: null },
     { id: 2, slug: 'work', path: 'work', parent: null },
-    { id: 3, slug: 'brytecore', path: 'work/brytecore', parent: 2 },
+    { id: 3, slug: 'northwind', path: 'work/northwind', parent: 2 },
     { id: 4, slug: 'tech', path: 'tech', parent: null },
   ]
 })
@@ -120,7 +120,7 @@ describe('computePagePath', () => {
 
   it('stores a depth-3 path under a grandchild', async () => {
     const out = await computePagePath(args({ slug: 'deep', parent: 3 }))
-    expect(out).toMatchObject({ path: 'work/brytecore/deep' })
+    expect(out).toMatchObject({ path: 'work/northwind/deep' })
   })
 
   it('omits the root segment for a child of the site root', async () => {
@@ -132,16 +132,16 @@ describe('computePagePath', () => {
 
   it('keeps the stored placement when a PATCH sends only a title', async () => {
     const out = await computePagePath(
-      args({ title: 'Renamed' }, { id: 3, slug: 'brytecore', parent: 2 }),
+      args({ title: 'Renamed' }, { id: 3, slug: 'northwind', parent: 2 }),
     )
-    expect(out).toMatchObject({ path: 'work/brytecore' })
+    expect(out).toMatchObject({ path: 'work/northwind' })
   })
 
   it('honours an explicit parent: null that unplaces a child', async () => {
     const out = await computePagePath(
-      args({ parent: null }, { id: 3, slug: 'brytecore', parent: 2 }),
+      args({ parent: null }, { id: 3, slug: 'northwind', parent: 2 }),
     )
-    expect(out).toMatchObject({ path: 'brytecore' })
+    expect(out).toMatchObject({ path: 'northwind' })
   })
 
   it('leaves data alone when there is no slug yet', async () => {
@@ -169,7 +169,7 @@ describe('validatePageHierarchy', () => {
   it('accepts re-saving a page that already owns its path', async () => {
     await expect(
       validatePageHierarchy(
-        args({ slug: 'brytecore' }, { id: 3, slug: 'brytecore', parent: 2 }),
+        args({ slug: 'northwind' }, { id: 3, slug: 'northwind', parent: 2 }),
       ),
     ).resolves.toBeTruthy()
   })
@@ -195,7 +195,7 @@ describe('validatePageHierarchy', () => {
   })
 
   it('rejects a parent that is a descendant of the page (cycle)', async () => {
-    // Making `work` a child of its own child `brytecore` would loop.
+    // Making `work` a child of its own child `northwind` would loop.
     await expect(
       validatePageHierarchy(
         args({ slug: 'work', parent: 3 }, { id: 2, slug: 'work' }),
@@ -207,7 +207,7 @@ describe('validatePageHierarchy', () => {
     rows.push({
       id: 5,
       slug: 'deep',
-      path: 'work/brytecore/deep',
+      path: 'work/northwind/deep',
       parent: 3,
     })
     await expect(
@@ -254,8 +254,8 @@ describe('validatePageHierarchy', () => {
 
   it('rejects a path another page already serves', async () => {
     await expect(
-      validatePageHierarchy(args({ slug: 'brytecore', parent: 2 })),
-    ).rejects.toThrow(/already serves \/work\/brytecore/i)
+      validatePageHierarchy(args({ slug: 'northwind', parent: 2 })),
+    ).rejects.toThrow(/already serves \/work\/northwind/i)
   })
 
   it('rejects a path that collides with a Post’s /articles URL', async () => {
@@ -345,8 +345,8 @@ describe('cascadePagePaths', () => {
 
   /** A depth-3 subtree under `work`, plus one decoy that merely contains it. */
   const subtree = (): Doc[] => [
-    { collection: 'pages', id: 2, path: 'work/brytecore' },
-    { collection: 'pages', id: 3, path: 'work/brytecore/team' },
+    { collection: 'pages', id: 2, path: 'work/northwind' },
+    { collection: 'pages', id: 3, path: 'work/northwind/team' },
     { collection: 'posts', id: 20, path: 'work/launch' },
     // `ILIKE '%work/%'` matches this too. The cascade must not renumber it.
     { collection: 'pages', id: 99, path: 'homework/deep' },
@@ -461,8 +461,8 @@ describe('cascadePagePaths', () => {
   /**
    * Shallowest first, and it is the ONLY thing making the recomputation
    * correct now that no path is supplied: `computePagePath` composes a child's
-   * path from its PARENT's stored path, so writing `work/brytecore/team`
-   * before `work/brytecore` recomputes the old prefix straight back in.
+   * path from its PARENT's stored path, so writing `work/northwind/team`
+   * before `work/northwind` recomputes the old prefix straight back in.
    */
   it('updates parents before their own children', async () => {
     const { req, updates } = harness()
@@ -484,9 +484,9 @@ describe('cascadePagePaths', () => {
     await move(req)
 
     expect(cacheMocks.revalidatePath.mock.calls.map(([p]) => p)).toEqual([
-      '/work/brytecore',
+      '/work/northwind',
       '/work/launch',
-      '/work/brytecore/team',
+      '/work/northwind/team',
     ])
   })
 
@@ -633,16 +633,16 @@ describe('cascadePagePaths', () => {
     // The loop did not stop at the throwing descendant — the one AFTER it in
     // the order was still purged.
     expect(cacheMocks.revalidatePath.mock.calls.map(([p]) => p)).toEqual([
-      '/work/brytecore',
+      '/work/northwind',
       '/work/launch',
-      '/work/brytecore/team',
+      '/work/northwind/team',
     ])
 
     // Exactly one failure, naming exactly the descendant that failed.
     expect(req.payload.logger.error).toHaveBeenCalledTimes(1)
     const [payload, message] = req.payload.logger.error.mock.calls[0]
     expect(message).toContain('/work/launch')
-    expect(message).not.toContain('/work/brytecore')
+    expect(message).not.toContain('/work/northwind')
     expect((payload.err as Error).message).toContain(
       'static generation store missing',
     )

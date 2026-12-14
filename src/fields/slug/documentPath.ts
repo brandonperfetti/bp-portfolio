@@ -18,7 +18,7 @@ import type { Page } from '@/payload-types'
  * the cross-collection collision rule are all statements about **one URL
  * namespace** that Pages and Posts now share. Two copies of any of them is two
  * chances for a page and a placed post to end up agreeing that they both serve
- * `/work/brytecore`. This module lives beside `publicPathFor` for the same
+ * `/work/northwind`. This module lives beside `publicPathFor` for the same
  * reason that function does: it is the one place that knows how a public path
  * is built, and the collections call in rather than re-deriving.
  */
@@ -344,7 +344,7 @@ export const assertPathFreeInCollection = async (
  * check and is the one that needs an id.
  *
  * @remarks **Pages and Posts are separate tables, so no unique index can span
- * them.** A page at `work/brytecore` and a post placed at `work/brytecore` are
+ * them.** A page at `work/northwind` and a post placed at `work/northwind` are
  * each legal to their own table and only one of them can win the URL — so the
  * rule has to live in code, and it has to be symmetric or the loser is simply
  * whichever document was saved second.
@@ -352,7 +352,7 @@ export const assertPathFreeInCollection = async (
  * Two shapes of collision exist, and both are checked:
  *
  * 1. **Path against path.** Since #153 a post can carry a `path`, so a page
- *    saving at `work/brytecore` must see a post already placed there, and vice
+ *    saving at `work/northwind` must see a post already placed there, and vice
  *    versa.
  * 2. **Path against the `/articles/<slug>` namespace.** An *unplaced* post has
  *    no `path` at all, yet it still occupies `/articles/<slug>`. A page whose

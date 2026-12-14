@@ -122,10 +122,10 @@ describe('resolvePageSocialImage — generated-card URL is path-keyed (#148)', (
   it('keys a PLACED page by its full nested path', () => {
     expect(
       resolvePageSocialImage(
-        { ...generated, slug: 'brytecore', path: 'work/brytecore' },
+        { ...generated, slug: 'northwind', path: 'work/northwind' },
         settings,
       ),
-    ).toBe('https://example.com/api/og/page/work/brytecore')
+    ).toBe('https://example.com/api/og/page/work/northwind')
   })
 
   it('keys the root page by the root slug, since / carries no segment', () => {

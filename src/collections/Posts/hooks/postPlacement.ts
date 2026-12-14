@@ -33,7 +33,7 @@ import type { Post } from '@/payload-types'
  * `@/fields/slug/documentPath`, shared with the Pages hierarchy, because a page
  * and a placed post compete for the *same* URL namespace and a second copy of
  * any of those rules is a second chance for both to think they own
- * `/work/brytecore`.
+ * `/work/northwind`.
  */
 
 /**

@@ -62,7 +62,7 @@ const WORK_HISTORY: SiteFixtureDoc[] = [
     collection: 'work-history',
     doc: {
       id: 1,
-      company: 'Brytecore',
+      company: 'Northwind',
       title: 'Senior Frontend Engineer',
       startDate: '2024-09-02T12:00:00.000Z',
       endDate: null,
@@ -461,7 +461,7 @@ const lexicalNode = (type: 'heading' | 'paragraph', text: string) => ({
  *
  * @remarks One role Page, trimmed to its lead and its first two prose
  * sections, verbatim. It is here so the evals see what #208 changed: the
- * narrative on `/work/brytecore` (the Strapi CMS behind each tenant, the
+ * narrative on `/work/northwind` (the Strapi CMS behind each tenant, the
  * GraphQL layer) is in no other fixture, so the case that asks for it can
  * only pass through `chunkPage`. The `workHistoryCard` block is kept so the
  * fixture also exercises the skip of a block that renders another collection.
@@ -471,16 +471,16 @@ const PAGES: SiteFixtureDoc[] = [
     collection: 'pages',
     doc: {
       id: 19,
-      title: 'Brytecore',
+      title: 'Northwind',
       subtitle: 'Senior Frontend Engineer, 2024 – present.',
-      slug: 'brytecore',
-      path: 'work/brytecore',
+      slug: 'northwind',
+      path: 'work/northwind',
       publishedAt: '2026-09-06T22:41:46.916Z',
       _status: 'published',
       layout: [
         {
           blockType: 'lead',
-          text: "I lead frontend engineering for Brytecore's multi-tenant real-estate platform — Next.js and TypeScript sites for brokerages across North America, built on a shared component architecture I own.",
+          text: "I lead frontend engineering for Northwind's multi-tenant real-estate platform — Next.js and TypeScript sites for brokerages across North America, built on a shared component architecture I own.",
         },
         { blockType: 'workHistoryCard', entry: 1 },
         {
@@ -523,14 +523,14 @@ export const CURRENT_WORK_HISTORY_FIXTURE_DOCS: SiteFixtureDoc[] = [
     collection: 'work-history',
     doc: {
       id: 1,
-      company: 'Brytecore',
+      company: 'Northwind',
       title: 'Senior Frontend Engineer',
-      slug: 'brytecore',
+      slug: 'northwind',
       startDate: '2024-09-02T12:00:00.000Z',
       endDate: null,
       current: true,
       description:
-        "Leads frontend for Brytecore's multi-tenant real-estate platform: Next.js and TypeScript sites for brokerages across North America, all consuming a shared component package — design system, listing search and mapping, and edge middleware for bot detection, consent, and visitor identity. Owns fleet-scale technical SEO, consent and analytics integrity, and shared Vitest/Playwright test infrastructure. Joined September 2024 as a Frontend Developer; took the frontend lead in May 2025.",
+        "Leads frontend for Northwind's multi-tenant real-estate platform: Next.js and TypeScript sites for brokerages across North America, all consuming a shared component package — design system, listing search and mapping, and edge middleware for bot detection, consent, and visitor identity. Owns fleet-scale technical SEO, consent and analytics integrity, and shared Vitest/Playwright test infrastructure. Joined September 2024 as a Frontend Developer; took the frontend lead in May 2025.",
     },
   },
   {

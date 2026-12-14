@@ -31,7 +31,7 @@ type RouteContext = { params: Promise<{ segments?: string[] }> }
  *
  * The emitter agrees: `resolvePageSocialImage` builds this URL from the page's
  * public path via `publicPathFor`, so a nested page's card is requested at
- * `/api/og/page/work/brytecore`. An unknown or unpublished path 404s rather than
+ * `/api/og/page/work/northwind`. An unknown or unpublished path 404s rather than
  * emitting a blank card.
  */
 export async function GET(_request: Request, { params }: RouteContext) {

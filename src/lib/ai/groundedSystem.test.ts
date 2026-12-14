@@ -699,7 +699,7 @@ describe('buildGroundedSystem — approved accounts (#559)', () => {
  * host adds.
  */
 describe('buildGroundedSystem — the host page (#217 phase 2)', () => {
-  const host = { title: 'Brytecore', path: '/work/brytecore' }
+  const host = { title: 'Northwind', path: '/work/northwind' }
   const line = hostPageContextLine(host)
 
   it('uses the same prompt for absent and null hosts, grounded or not', () => {
@@ -816,8 +816,8 @@ describe('buildGroundedSystem — the host page (#217 phase 2)', () => {
   })
 
   it('names the page, allows linking it, and claims nothing about its text', () => {
-    expect(line).toContain('"Brytecore" at /work/brytecore')
-    expect(line).toContain('[this page](/work/brytecore)')
+    expect(line).toContain('"Northwind" at /work/northwind')
+    expect(line).toContain('[this page](/work/northwind)')
     expect(line).toMatch(/does not say what the page contains/)
   })
 })

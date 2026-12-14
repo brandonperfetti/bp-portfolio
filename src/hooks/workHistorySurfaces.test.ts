@@ -85,12 +85,12 @@ describe('workHistoryCardPaths', () => {
       collection === 'pages'
         ? {
             docs: [
-              { slug: 'brytecore', path: 'work/brytecore' },
+              { slug: 'northwind', path: 'work/northwind' },
               { slug: 'home', path: 'home' },
               // A second page at the same path cannot exist, but a page and a
               // placed post can both resolve to one string; the Set is what
               // keeps `revalidatePath` from firing twice inside a transaction.
-              { slug: 'brytecore', path: 'work/brytecore' },
+              { slug: 'northwind', path: 'work/northwind' },
             ],
           }
         : { docs: [{ slug: 'a-post', path: null }] },
@@ -98,7 +98,7 @@ describe('workHistoryCardPaths', () => {
     const { req } = mkReq(find)
 
     expect(await workHistoryCardPaths({ id: 7, req })).toEqual([
-      '/work/brytecore',
+      '/work/northwind',
       // The root page is `/`, resolved by `publicPathFor`, never `/home`.
       '/',
       // An unplaced post keeps its v3 URL shape.
@@ -133,7 +133,7 @@ describe('captureWorkHistorySurfaces (beforeDelete) / readCapturedWorkHistorySur
   it('parks the derived paths on req.context, keyed by id', async () => {
     const find = vi.fn(async ({ collection }: { collection: string }) =>
       collection === 'pages'
-        ? { docs: [{ slug: 'brytecore', path: 'work/brytecore' }] }
+        ? { docs: [{ slug: 'northwind', path: 'work/northwind' }] }
         : emptyResult,
     )
     const { req } = mkReq(find)
@@ -141,10 +141,10 @@ describe('captureWorkHistorySurfaces (beforeDelete) / readCapturedWorkHistorySur
     await captureWorkHistorySurfaces({ id: 7, req } as never)
 
     expect(req.context[WORK_HISTORY_SURFACES_CONTEXT_KEY]).toEqual({
-      '7': ['/work/brytecore'],
+      '7': ['/work/northwind'],
     })
     expect(await readCapturedWorkHistorySurfaces({ id: 7, req })).toEqual([
-      '/work/brytecore',
+      '/work/northwind',
     ])
   })
 

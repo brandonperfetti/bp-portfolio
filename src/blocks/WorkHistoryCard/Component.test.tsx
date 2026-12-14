@@ -19,9 +19,9 @@ const entry = (
 ): NonNullable<WorkHistoryCardBlock['entry']> =>
   ({
     id: 1,
-    company: 'Brytecore',
+    company: 'Northwind',
     title: 'Senior Frontend Engineer',
-    slug: 'brytecore',
+    slug: 'northwind',
     startDate: '2024-09-02T12:00:00.000Z',
     endDate: null,
     current: true,
@@ -36,7 +36,7 @@ describe('WorkHistoryCardComponent · mode selection (#137)', () => {
     render(<WorkHistoryCardComponent />)
 
     expect(screen.getByTestId('resume-card')).toBeInTheDocument()
-    expect(screen.queryByText('Brytecore')).not.toBeInTheDocument()
+    expect(screen.queryByText('Northwind')).not.toBeInTheDocument()
   })
 
   it('renders one role’s facts when an entry is picked', () => {
@@ -44,7 +44,7 @@ describe('WorkHistoryCardComponent · mode selection (#137)', () => {
 
     expect(screen.queryByTestId('resume-card')).not.toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Brytecore' }),
+      screen.getByRole('heading', { level: 2, name: 'Northwind' }),
     ).toBeInTheDocument()
     expect(screen.getByText('Senior Frontend Engineer')).toBeInTheDocument()
     expect(screen.getByText('Front-end platform work.')).toBeInTheDocument()
@@ -82,7 +82,7 @@ describe('WorkHistoryCardComponent · mode selection (#137)', () => {
     ).toBeInTheDocument()
     // The chrome heading owns the h2, so the company steps down to h3.
     expect(
-      screen.getByRole('heading', { level: 3, name: 'Brytecore' }),
+      screen.getByRole('heading', { level: 3, name: 'Northwind' }),
     ).toBeInTheDocument()
   })
 })

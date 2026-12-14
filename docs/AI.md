@@ -629,7 +629,7 @@ blocks only (§ Pages: text blocks only, below).
 
 D8(b)'s reason expired when `/work` shipped: each role Page carries a few
 hundred words of narrative that exist in no other collection, and Corvus could
-link `/work/brytecore` without being able to quote a word of it. Of the three
+link `/work/<role>` without being able to quote a word of it. Of the three
 shapes #208 offered, the third was taken — **chunk only a Page's text blocks** —
 because production's own Pages showed the chrome and the prose are separable by
 block type, so no editor-facing knob is needed `[measured, public /api/pages,
@@ -649,7 +649,7 @@ over a card grid.
   no chunk at all, which is what keeps `/work`, `/now`, `/uses` and the other
   chrome Pages out of every window.
 - **Chunks** pack exactly as a post's do (same packer, same overlap), under a
-  `title — subtitle` prefix, cited at the Page's served path (`/work/brytecore`,
+  `title — subtitle` prefix, cited at the Page's served path (`/work/<role>`,
   `/` for the root).
 - **Drafts are never retrievable.** Pages are drafts-enabled, and so are
   Projects since #581 (`CORVUS_DRAFTED_COLLECTIONS` in `chunking.ts`), so
@@ -934,8 +934,8 @@ higher:
 - **Any other question sorts exactly as before.** The pattern is built from
   career words, not from "work", because "How does Brandon work?", "What work
   has Brandon done with Next.js?" and "How does Brandon use AI in his
-  engineering work?" belong to other pages. A named employer ("What did Brandon
-  do at Brytecore?", #208) is not matched; its window is already the role's.
+  engineering work?" belong to other pages. A question naming one employer
+  (#208) is not matched; its window is already the role's.
 - **No query, no index change, no chunk change.** It reorders the 4× over-fetch
   Postgres already returns, so nothing re-embeds and no backfill is needed.
 - **Page context (#217) is untouched.** The nudge changes passage order only;
@@ -961,8 +961,8 @@ and descriptions), plus `/about` and the profile repository. "What has Brandon
 done in his career?" is left out of that block, because no fixture passage
 shares a word with it, so it would measure a forced decline. The citation
 readers (`citedPaths`, `linkedCitedPaths`) now drop CommonMark backslash
-escapes first: the keyed run's model wrote `\/work\/brytecore`, which renders
-as `/work/brytecore` but was scored as an invented `/brytecore`.
+escapes first: the keyed run's model wrote `\/work\/<role>`, which renders
+as `/work/<role>` but was scored as an invented `/<role>`.
 
 What it does to live answers is a signed-in production check after release,
 recorded on #236.
@@ -970,10 +970,10 @@ recorded on #236.
 ### Follow-ups: the previous turn fills empty slots (#560, 2026-12-08)
 
 A follow-up often leaves its subject in the turn before it. On staging
-(2026-12-08), "What is Brandon's current role at Brytecore?" answered well, but
+(2026-12-08), a question about Brandon's current role answered well, but
 "What did he do before he stepped into the lead role there?" left out the
 tenant-site and CMS work, moved lead-era scope into his first months, invented
-a title date and cited nothing. The `/work/brytecore` Page states all of it.
+a title date and cited nothing. That role's `/work` Page states all of it.
 The cause was the query: only the latest turn was embedded, and that sentence
 names no company. Over production's public corpus with
 `text-embedding-3-small`, only two work-history rows cleared the floor for it,
@@ -989,8 +989,8 @@ the latest turn's own window has empty slots, and only fills them
 
 - **The latest turn keeps every slot it fills.** Joining the turns into one
   query fixed the follow-ups but evicted three to five of the right passages
-  on four of six topic switches ("…at Brytecore?" then "What does this site run
-  on?"). Filling kept every switch's window whole.
+  on four of six topic switches (a question about his current role, then
+  "What does this site run on?"). Filling kept every switch's window whole.
 - **A full window costs nothing new.** It makes the one embedding and one query
   it always did. A thin turn pays one more bounded embedding and query before
   its first token.

@@ -46,7 +46,7 @@
 ## Pages and sections (`/[...segments]`)
 
 - A page gets a nested URL by pointing its **Parent** at another page —
-  `/work/brytecore`, `/tech/ai` — up to three levels deep, with no code and no
+  `/work/northwind`, `/tech/ai` — up to three levels deep, with no code and no
   deploy. The Slug sidebar shows the full path the page will be served at.
 - A whole section can be drafted top-down: create `work`, then everything under
   it, and publish when the section is ready. Nothing about placement is

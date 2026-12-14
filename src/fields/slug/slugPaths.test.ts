@@ -48,8 +48,8 @@ describe('publicPathFor', () => {
 
     it('serves a child page at /<parent>/<child>', () => {
       expect(
-        publicPathFor('pages', { slug: 'brytecore', path: 'work/brytecore' }),
-      ).toBe('/work/brytecore')
+        publicPathFor('pages', { slug: 'northwind', path: 'work/northwind' }),
+      ).toBe('/work/northwind')
     })
 
     it('serves a depth-3 page at its full path', () => {

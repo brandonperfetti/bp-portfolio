@@ -135,11 +135,12 @@ function Role({ role }: { role: Role }) {
 // {@link CurrentYearTime}, keeping `Resume` server-prerenderable. Only reached
 // on an empty work-history CMS; CMS roles carry a concrete (cached) year.
 function buildDefaultResume(): Array<Role> {
+  // The ongoing role's employer is a neutral placeholder: the real one lives
+  // in the CMS, and this list never renders while the collection has rows.
   return [
     {
-      company: 'Brytecore',
+      company: 'Northwind',
       title: 'Senior Frontend Engineer',
-      logo: 'https://res.cloudinary.com/dgwdyrmsn/image/upload/v1774040299/bp-portfolio/logos/footer-brytecore-bug_xsf8iw.webp',
       start: '2024',
       end: {
         label: 'Present',

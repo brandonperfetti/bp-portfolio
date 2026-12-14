@@ -174,7 +174,7 @@ export async function generateMetadata({
  * CMS page-builder catch-all: any published Pages doc whose path isn't owned by
  * a dedicated route renders here — hero + layout blocks, fully composed in the
  * admin. New pages need no code or deploy, and a page with a `parent` composes
- * a nested URL (`/work/brytecore`, `/tech/ai`) with no route per section (#148).
+ * a nested URL (`/work/northwind`, `/tech/ai`) with no route per section (#148).
  *
  * @remarks Resolution is **one indexed equality read** on the unique `path`
  * column, never a per-request ancestor walk: at depth 3 a walk would be three
@@ -202,7 +202,7 @@ export default async function CmsPage({
     // Posts rather than the article route being reached some other way.
     //
     // **Why the catch-all, and not a rewrite or a second route.** A placed
-    // article's URL is `/work/brytecore`, which is structurally a page path:
+    // article's URL is `/work/northwind`, which is structurally a page path:
     // any other mechanism (a `next.config.mjs` rewrite, a `[...]` route nested
     // under each section) would need to know the set of section prefixes at
     // build time, which is editorial data that lives in the database. The

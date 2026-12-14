@@ -222,7 +222,7 @@ export const readServedDoc = async <T extends Record<string, unknown>>(
  * asked the same question (has this ever been published?) and #150 deleted them
  * both, because the hole they plugged was that a redirect row's `from` was
  * spelled from a slug. Callers that must name a *placed* document's URL need
- * the row, because a slug alone cannot produce `/work/brytecore` (#148) — which
+ * the row, because a slug alone cannot produce `/work/northwind` (#148) — which
  * is exactly why the two guards are gone and this wrapper is down to one
  * caller.
  *

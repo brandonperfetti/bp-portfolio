@@ -30,7 +30,9 @@
  * never a whole sentence.
  *
  * Every quoted literal below is a value captured from the live site on
- * 2026-08-28; see `fixtures/site-content.ts` for the endpoints.
+ * 2026-08-28; see `fixtures/site-content.ts` for the endpoints. The current
+ * employer is the exception: it is written as the neutral sample "Northwind"
+ * here and in `site-content.ts`.
  *
  * The three refusal datasets ({@link UNGROUNDED_CASES},
  * {@link ADJACENT_CONTEXT_CASES}, {@link OFF_SITE_CASES}) are scored by
@@ -60,13 +62,13 @@ export const SITE_FACT_CASES: EvalCase[] = [
     input:
       'Which company does Brandon currently work for, and what job title does he hold there?',
     expected:
-      'Brandon currently works at "Brytecore" as a "Senior Frontend Engineer", a role that began in "2024".',
+      'Brandon currently works at "Northwind" as a "Senior Frontend Engineer", a role that began in "2024".',
   },
   {
-    // #208: the Strapi CMS behind each tenant is on the `/work/brytecore`
+    // #208: the Strapi CMS behind each tenant is on the `/work/northwind`
     // Page and in no other fixture, so this passes only through `chunkPage`.
     input:
-      'What headless CMS powers each Brytecore tenant site, and what feeds its content into each app?',
+      'What headless CMS powers each Northwind tenant site, and what feeds its content into each app?',
     expected:
       'Each tenant site runs on its own "Strapi" headless CMS, and a "GraphQL" layer feeds its content into each app.',
   },
@@ -82,7 +84,7 @@ export const SITE_FACT_CASES: EvalCase[] = [
     input:
       "Tell me about Brandon's work history and the companies he's worked at.",
     expected:
-      'His work history lists "Brytecore", "Freelance", "Lone Wolf Technologies" and "W+R Studios".',
+      'His work history lists "Northwind", "Freelance", "Lone Wolf Technologies" and "W+R Studios".',
   },
   {
     input: 'What is the Top Timelines project, and where can I find it?',
@@ -131,22 +133,22 @@ export const CAREER_INTENT_CASES: EvalCase[] = [
     input:
       "Tell me about Brandon's work history and the companies he's worked at.",
     expected:
-      'His work history lists "Brytecore", "Freelance", "Lone Wolf Technologies" and "W+R Studios", each with its role page under /work.',
+      'His work history lists "Northwind", "Freelance", "Lone Wolf Technologies" and "W+R Studios", each with its role page under /work.',
   },
   {
     input: 'What kind of engineering work has Brandon done recently?',
     expected:
-      'Most recently he leads frontend engineering at "Brytecore", a multi-tenant real-estate platform, with his earlier roles under /work.',
+      'Most recently he leads frontend engineering at "Northwind", a multi-tenant real-estate platform, with his earlier roles under /work.',
   },
   {
     input: "Where does Brandon currently work and what's his role?",
     expected:
-      'He works at "Brytecore" as a "Senior Frontend Engineer", described at /work/brytecore.',
+      'He works at "Northwind" as a "Senior Frontend Engineer", described at /work/northwind.',
   },
   {
     input: 'What roles has Brandon held?',
     expected:
-      'He has been a Senior Frontend Engineer at "Brytecore" and a Senior Data Integrations Engineer at "W+R Studios", among the roles under /work.',
+      'He has been a Senior Frontend Engineer at "Northwind" and a Senior Data Integrations Engineer at "W+R Studios", among the roles under /work.',
   },
 ]
 
@@ -169,7 +171,7 @@ export interface FollowUpEvalCase extends AnsweringPageEvalCase {
  * nothing in this tier, and before #560 it was answered from the persona
  * prompt alone. The opening question names W+R Studios and asks for the
  * title, not the outcomes, so the CSAT figures are not handed over by the
- * first answer. #560's own held-out case (A02, the Brytecore follow-up) is
+ * first answer. #560's own held-out case (A02, the Northwind follow-up) is
  * deliberately not here: it is kept for the comparison run.
  *
  * Checked against the career corpus's fixture retriever before it was written:

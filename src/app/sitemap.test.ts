@@ -158,14 +158,14 @@ describe('sitemap page-builder URLs (#148)', () => {
     mocks.getAllArticles.mockResolvedValue([])
     mocks.getPublishedPagePaths.mockResolvedValue([
       'now',
-      'work/brytecore',
+      'work/northwind',
       'tech/ai',
     ])
 
     const urls = (await sitemap()).map((entry) => entry.url)
 
     expect(urls).toContain('https://example.com/now')
-    expect(urls).toContain('https://example.com/work/brytecore')
+    expect(urls).toContain('https://example.com/work/northwind')
     expect(urls).toContain('https://example.com/tech/ai')
   })
 
@@ -195,8 +195,8 @@ describe('sitemap · placed articles (#153)', () => {
     mocks.getPublishedPagePaths.mockResolvedValue([])
     mocks.getAllArticles.mockResolvedValue([
       {
-        slug: 'brytecore',
-        path: 'work/brytecore',
+        slug: 'northwind',
+        path: 'work/northwind',
         date: '2025-01-10',
         noindex: false,
       },
@@ -205,10 +205,10 @@ describe('sitemap · placed articles (#153)', () => {
 
     const urls = (await sitemap()).map((entry) => entry.url)
 
-    expect(urls).toContain('https://example.com/work/brytecore')
+    expect(urls).toContain('https://example.com/work/northwind')
     expect(urls).toContain('https://example.com/articles/plain')
-    expect(urls).not.toContain('https://example.com/articles/brytecore')
-    expect(urls.filter((u) => u.includes('brytecore'))).toHaveLength(1)
+    expect(urls).not.toContain('https://example.com/articles/northwind')
+    expect(urls.filter((u) => u.includes('northwind'))).toHaveLength(1)
   })
 })
 
@@ -314,7 +314,7 @@ describe('sitemap route mode and emission (#209)', () => {
     // The production shape #209 was filed on: four children listed, the
     // section landing page missing.
     const children = [
-      'work/brytecore',
+      'work/northwind',
       'work/freelance',
       'work/lone-wolf-technologies',
       'work/wr-studios',

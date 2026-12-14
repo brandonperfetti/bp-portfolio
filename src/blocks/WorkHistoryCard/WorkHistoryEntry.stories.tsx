@@ -8,11 +8,11 @@ import {
 
 /**
  * A current role, from the real corpus (`/api/work-history`, the same four
- * rows the homepage renders) so the story shows what a `/work/brytecore` page
+ * rows the homepage renders) so the story shows what a `/work/northwind` page
  * actually renders rather than an invented shape.
  */
 const CURRENT_ROLE: WorkHistoryEntryFacts = {
-  company: 'Brytecore',
+  company: 'Northwind',
   title: 'Senior Frontend Engineer',
   startYear: '2024',
   endYear: null,
@@ -76,7 +76,7 @@ export const CurrentRole: Story = {
     const canvas = within(canvasElement)
 
     await expect(
-      canvas.getByRole('heading', { level: 2, name: 'Brytecore' }),
+      canvas.getByRole('heading', { level: 2, name: 'Northwind' }),
     ).toBeInTheDocument()
     await expect(canvas.getByText('Senior Frontend Engineer')).toBeVisible()
     // A role still held reads "Present" — never a rendered current year, which
@@ -114,7 +114,7 @@ export const WithCardChrome: Story = {
       canvas.getByRole('heading', { level: 2, name: 'Where I’ve worked' }),
     ).toBeInTheDocument()
     await expect(
-      canvas.getByRole('heading', { level: 3, name: 'Brytecore' }),
+      canvas.getByRole('heading', { level: 3, name: 'Northwind' }),
     ).toBeInTheDocument()
   },
 }
@@ -142,7 +142,7 @@ export const WithLogo: Story = {
     facts: {
       ...CURRENT_ROLE,
       logoUrl:
-        'https://res.cloudinary.com/dgwdyrmsn/image/upload/v1774040299/bp-portfolio/logos/footer-brytecore-bug_xsf8iw.webp',
+        'https://res.cloudinary.com/dgwdyrmsn/image/upload/v1713562788/bp-portfolio/images/logos/lone-wolf_hpftff_fsqe3o.png',
     },
   },
   play: async ({ canvasElement }) => {

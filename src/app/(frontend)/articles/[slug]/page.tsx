@@ -139,7 +139,7 @@ export default async function ArticlePage({ params }: PageProps) {
   }
 
   // Placed-article check (#153). The article resolved, but it may no longer
-  // LIVE here: a placed article's public path is `/work/brytecore`, and this
+  // LIVE here: a placed article's public path is `/work/northwind`, and this
   // route can only ever be `/articles/<slug>`. Comparing the two is what moves
   // the URL.
   //

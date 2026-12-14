@@ -119,7 +119,7 @@ export type PathableDoc = {
  * @param collectionSlug - Payload collection slug (e.g. `posts`).
  * @param doc - The document, or any projection carrying `slug`/`path`.
  * @returns A site-relative path with a leading slash and no trailing slash
- *   (`/`, `/about`, `/work/brytecore`, `/articles/hello`), or `null`.
+ *   (`/`, `/about`, `/work/northwind`, `/articles/hello`), or `null`.
  *
  * @remarks The contract, case by case:
  *
@@ -189,7 +189,7 @@ export const publicPathFor = (
  * the same function is what closed the vocabulary conflict #132 recorded, where
  * this function said `/home` while `revalidatePage` said `/`. Both now say `/`.
  * For a *placed* page the wrapper is necessarily wrong — a slug alone cannot
- * name `/work/brytecore` — so prefer {@link publicPathFor} wherever the document
+ * name `/work/northwind` — so prefer {@link publicPathFor} wherever the document
  * is in hand.
  */
 export const publicPathForSlug = (

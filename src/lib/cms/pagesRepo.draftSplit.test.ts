@@ -62,13 +62,13 @@ describe('getPageBySlugDraftAware draft-split (#76 B2)', () => {
   it('resolves a nested page on the full path, in ONE indexed equality read', async () => {
     // Never a per-request ancestor walk: at depth 3 that would be three
     // sequential round trips on a route that is supposed to prerender.
-    await getPageByPathDraftAware('work/brytecore')
+    await getPageByPathDraftAware('work/northwind')
     expect(find).toHaveBeenCalledTimes(1)
     expect(find).toHaveBeenCalledWith(
       expect.objectContaining({
         collection: 'pages',
         draft: false,
-        where: { path: { equals: 'work/brytecore' } },
+        where: { path: { equals: 'work/northwind' } },
       }),
     )
   })
@@ -92,7 +92,7 @@ describe('getPublishedPagePaths (#148)', () => {
         { path: 'tech', slug: 'tech' },
         { path: 'tech/ai', slug: 'ai' },
         { path: 'work', slug: 'work' },
-        { path: 'work/brytecore', slug: 'brytecore' },
+        { path: 'work/northwind', slug: 'northwind' },
         { path: null, slug: 'pre-migration' },
       ],
     })
@@ -100,7 +100,7 @@ describe('getPublishedPagePaths (#148)', () => {
     await expect(getPublishedPagePaths()).resolves.toEqual([
       'tech/ai',
       'work',
-      'work/brytecore',
+      'work/northwind',
       'pre-migration',
     ])
     expect(find).toHaveBeenCalledWith(
@@ -134,7 +134,7 @@ describe('isReservedPagePath (#148)', () => {
     expect(isReservedPagePath(['tech'])).toBe(true)
     expect(isReservedPagePath(['about'])).toBe(true)
     expect(isReservedPagePath(['tech', 'ai'])).toBe(false)
-    expect(isReservedPagePath(['work', 'brytecore'])).toBe(false)
+    expect(isReservedPagePath(['work', 'northwind'])).toBe(false)
     expect(isReservedPagePath(['colophon'])).toBe(false)
     expect(isReservedPagePath([])).toBe(false)
   })

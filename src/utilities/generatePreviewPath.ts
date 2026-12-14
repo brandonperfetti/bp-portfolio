@@ -16,7 +16,7 @@ import type { SlugRoutedCollection } from '@/fields/slug/slugPaths'
  *   the only form that can name a nested URL, for either collection.
  * - `slug` is the arm for a caller that holds no document, and it is kept for
  *   that reason. It is necessarily wrong for a placed document of either kind:
- *   a slug alone cannot spell `/work/brytecore`, and for a post it can only
+ *   a slug alone cannot spell `/work/northwind`, and for a post it can only
  *   ever produce `/articles/<slug>`.
  */
 type PreviewTarget =
@@ -40,7 +40,7 @@ type Props = PreviewTarget & {
  * of `SLUG_ROUTED_COLLECTIONS` that drifted from `slugPaths.ts` by construction.
  * It is deleted: the preview path is now the same string `publicPathFor`
  * produces for the live URL, so previewing a placed page opens
- * `/work/brytecore` rather than the `/brytecore` that never existed (#148).
+ * `/work/northwind` rather than the `/northwind` that never existed (#148).
  *
  * An **unplaced** post renders at `/articles/[slug]` — the v3 URL surface,
  * preserved, and still the state of the whole corpus. A **placed** one renders

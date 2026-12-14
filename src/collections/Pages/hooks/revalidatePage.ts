@@ -94,7 +94,7 @@ const PAGE_SURFACES = 'the pages tag and /sitemap.xml'
  * does not purge a rename's old path: whoever writes a redirect row purges that
  * row's `from`; this hook purges the document's own paths. What changed is only
  * that both now spell those paths identically. Placement makes that mandatory
- * rather than merely tidy — a placed page's path is `/work/brytecore`, which no
+ * rather than merely tidy — a placed page's path is `/work/northwind`, which no
  * `/`+slug template can produce.
  *
  * The autosave gap on the unpublish branch was identical to the Posts one and

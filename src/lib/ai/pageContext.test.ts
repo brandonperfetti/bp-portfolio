@@ -53,7 +53,7 @@ describe('pageContextSchema', () => {
 
 describe('cleanHostTitle', () => {
   it('keeps an ordinary title as it is', () => {
-    expect(cleanHostTitle('Brytecore')).toBe('Brytecore')
+    expect(cleanHostTitle('Northwind')).toBe('Northwind')
   })
 
   it('flattens line breaks and control characters to one line', () => {
@@ -101,13 +101,13 @@ describe('resolveHostDocument', () => {
         {
           isAuthenticated: false,
           find: finds({
-            title: 'Brytecore',
-            slug: 'brytecore',
-            path: 'work/brytecore',
+            title: 'Northwind',
+            slug: 'northwind',
+            path: 'work/northwind',
           }),
         },
       ),
-    ).resolves.toEqual({ title: 'Brytecore', path: '/work/brytecore' })
+    ).resolves.toEqual({ title: 'Northwind', path: '/work/northwind' })
   })
 
   it('cites the root Page at /, and an unplaced post under /articles', async () => {

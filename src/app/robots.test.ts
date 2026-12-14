@@ -84,14 +84,14 @@ describe('robots (#221)', () => {
     // The generated social cards and media bytes stay fetchable: og:image and
     // article JSON-LD point at /api/og/, and images are indexable content.
     ['/api/og/article/some-slug', true],
-    ['/api/og/page/work/brytecore', true],
+    ['/api/og/page/work/northwind', true],
     ['/api/media/file/cover.png', true],
     // Prefixes never swallow a page the catch-all could serve.
     ['/administration', true],
     ['/api-design', true],
     ['/', true],
     ['/articles/some-slug', true],
-    ['/work/brytecore', true],
+    ['/work/northwind', true],
     ['/sitemap.xml', true],
   ])('%s is allowed: %s', (path, expected) => {
     expect(isAllowed(path, emittedRules())).toBe(expected)

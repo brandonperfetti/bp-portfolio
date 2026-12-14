@@ -327,7 +327,7 @@ open. Both had finished before that release merged.
 **Known limits.** Only the previous question is searched, and some
 follow-ups still miss: "At which job did that start for him?" after an AI
 question is missed by every strategy measured (#562). Asked for a career
-overview, Corvus sometimes puts Brytecore's Senior Frontend Engineer title in
+overview, Corvus sometimes puts the current role's Senior Frontend Engineer title in
 2025, the year Brandon stepped up to lead; the page dates the title from 2024.
 Two of three staging trials did. #562 does not change that one-turn answer;
 it is tracked on #560, and #552 covers the title disagreement behind it.
