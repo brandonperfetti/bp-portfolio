@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto'
 
+import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -391,7 +392,10 @@ describe('/api/contact — bpOS cross-origin allowlist (#571)', () => {
       // What the route answered before it had its own OPTIONS.
       const generated = autoImplementMethods({
         POST: route.POST,
-      } as never).OPTIONS(preflight(BPOS), undefined as never) as Response
+      } as never).OPTIONS(
+        new NextRequest(preflight(BPOS)),
+        undefined as never,
+      ) as Response
 
       for (const origin of [BPOS, SITE]) {
         const res = route.OPTIONS(preflight(origin))
