@@ -3,10 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CorvusChat from '@/components/CorvusChat'
-import {
-  requestedBuildPresentation,
-  withoutDuplicateBuildChart,
-} from '@/components/corvus/buildPresentation'
+import { requestedBuildPresentation } from '@/components/corvus/buildPresentation'
 import { activityResponse } from '@/lib/ai/build/contract'
 import { BuildShippingResult } from '@/components/corvus/BuildShippingResult'
 import okActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
@@ -288,80 +285,7 @@ describe('CorvusChat', () => {
     expect(screen.getByText(chart.definitions.mergedPullRequests)).toBeVisible()
   })
 
-  it('preserves markdown indentation around a duplicate Mermaid chart', () => {
-    const indentedCode = '    const value = 1'
-    expect(
-      withoutDuplicateBuildChart(
-        [indentedCode, '', '```mermaid', ...buildMermaidBody(), '```'].join(
-          '\n',
-        ),
-        fixtureShippingRows().rows,
-      ),
-    ).toBe(indentedCode + '\n')
-  })
-
-  it('leaves an unrelated Mermaid XY example intact', () => {
-    const example =
-      '```mermaid\nxychart-beta\ntitle "Fibonacci sequence"\nline [0, 1, 1, 2, 3]\n```'
-    expect(
-      withoutDuplicateBuildChart(example, fixtureShippingRows().rows),
-    ).toBe(example)
-  })
-
-  it('keeps a chart for a different window even when its Build metric matches', () => {
-    const [directive, title, dates, counts] = buildMermaidBody()
-    const otherWindow = [
-      '~~~mermaid',
-      directive,
-      title.replace(
-        '"Weekly merged pull requests"',
-        '"Merged pull requests in 2020"',
-      ),
-      dates.replaceAll('2025-', '2020-').replaceAll('2026-', '2021-'),
-      counts,
-      '~~~',
-    ].join('\n')
-    chatState.messages = [activityAnswer({ type: 'text', text: otherWindow })]
-
-    render(<CorvusChat />)
-
-    expect(screen.getByText(/Merged pull requests in 2020/)).toBeVisible()
-    expect(screen.getByRole('figure')).toBeVisible()
-  })
-
-  it('keeps matched dates with different counts and titles without dates', () => {
-    const [directive, title, dates, counts] = buildMermaidBody()
-    const differentCounts = counts.replace(/\d+/, '99999')
-    const markdown = [
-      '~~~mermaid',
-      directive,
-      title,
-      dates,
-      differentCounts,
-      '~~~',
-      '',
-      '~~~mermaid',
-      directive,
-      title,
-      counts,
-      '~~~',
-    ].join('\n')
-
-    expect(
-      withoutDuplicateBuildChart(markdown, fixtureShippingRows().rows),
-    ).toBe(markdown)
-  })
-
-  it('keeps a list-fenced duplicate and reads ordinary format wording', () => {
-    const listed = [
-      '- ```mermaid',
-      ...buildMermaidBody().map((line) => '  ' + line),
-      '  ```',
-      '- Keep this.',
-    ].join('\n')
-    expect(withoutDuplicateBuildChart(listed, fixtureShippingRows().rows)).toBe(
-      listed,
-    )
+  it('reads ordinary format wording as a format request', () => {
     expect(
       requestedBuildPresentation('Could I see that as a table instead?'),
     ).toBe('table')
@@ -371,80 +295,6 @@ describe('CorvusChat', () => {
     expect(
       requestedBuildPresentation('Could I see releases as a table?'),
     ).toBeUndefined()
-  })
-
-  it('keeps a list-fenced duplicate whatever follows its item', () => {
-    const markdown = [
-      '100. ~~~mermaid',
-      ...buildMermaidBody().map((line) => '     ' + line),
-      '     ~~~',
-      '     See [source](/articles).',
-    ].join('\n')
-    expect(
-      withoutDuplicateBuildChart(markdown, fixtureShippingRows().rows),
-    ).toBe(markdown)
-    const tabbed = markdown.replace('     See [source]', '\n\t See [source]')
-    expect(withoutDuplicateBuildChart(tabbed, fixtureShippingRows().rows)).toBe(
-      tabbed,
-    )
-    const quoted = [
-      '> 100. ~~~mermaid',
-      ...buildMermaidBody().map((line) => '>      ' + line),
-      '>      ~~~',
-      '>   \tSee [source](/articles).',
-    ].join('\n')
-    expect(withoutDuplicateBuildChart(quoted, fixtureShippingRows().rows)).toBe(
-      quoted,
-    )
-    // A tab right after the quote marker hid this continuation from the
-    // earlier guard (the release fix review's F2 counterexample).
-    const quotedTab = [
-      '> - ~~~mermaid',
-      ...buildMermaidBody().map((line) => '>   ' + line),
-      '>   ~~~',
-      '>',
-      '>\tSee [source](/articles).',
-      '>',
-      '>      Further [details](/articles).',
-    ].join('\n')
-    expect(
-      withoutDuplicateBuildChart(quotedTab, fixtureShippingRows().rows),
-    ).toBe(quotedTab)
-  })
-
-  it('keeps a duplicate with text right above or below it', () => {
-    // Removing these charts would join a paragraph to `---` and make it a
-    // heading (the release fix review's F3 counterexample).
-    const inItem = [
-      '- Keep this paragraph.',
-      '  ~~~mermaid',
-      ...buildMermaidBody().map((line) => '  ' + line),
-      '  ~~~',
-      '  ---',
-    ].join('\n')
-    const plain = [
-      'Keep this paragraph.',
-      '~~~mermaid',
-      ...buildMermaidBody(),
-      '~~~',
-      '---',
-    ].join('\n')
-    const quoted = plain
-      .split('\n')
-      .map((line) => '> ' + line)
-      .join('\n')
-    for (const markdown of [inItem, plain, quoted]) {
-      expect(
-        withoutDuplicateBuildChart(markdown, fixtureShippingRows().rows),
-      ).toBe(markdown)
-    }
-    const separated = plain.replace('~~~mermaid', '\n~~~mermaid')
-    expect(
-      withoutDuplicateBuildChart(
-        separated.replace('\n---', '\n\n---'),
-        fixtureShippingRows().rows,
-      ),
-    ).toBe('Keep this paragraph.\n\n\n---')
   })
 
   it('distinguishes release bars by shape and lets a keyboard scroll the weeks', () => {
@@ -470,22 +320,9 @@ describe('CorvusChat', () => {
     expect(swatch?.className).not.toContain('border-t-2')
   })
 
-  it('removes a quoted duplicate chart without swallowing following prose', () => {
-    expect(
-      withoutDuplicateBuildChart(
-        [
-          '> ```mermaid',
-          ...buildMermaidBody().map((line) => '> ' + line),
-          '> ```',
-          '',
-          'Source: Build.',
-        ].join('\n'),
-        fixtureShippingRows().rows,
-      ),
-    ).toBe('\nSource: Build.')
-  })
-
-  it('removes duplicate Mermaid chart source while keeping prose and other diagrams', () => {
+  it('keeps a model-drawn chart beside the native figure', () => {
+    // Removing a duplicate chart from the reply's raw text changed the
+    // Markdown around it in review, so the reply stays as the model wrote it.
     chatState.messages = [
       activityAnswer({
         type: 'text',
@@ -496,11 +333,6 @@ describe('CorvusChat', () => {
           ...buildMermaidBody(),
           '```',
           '',
-          '```mermaid',
-          'flowchart LR',
-          'A-->B',
-          '```',
-          '',
           'The source is Build.',
         ].join('\n'),
       }),
@@ -508,8 +340,7 @@ describe('CorvusChat', () => {
 
     render(<CorvusChat />)
 
-    expect(screen.queryByText(/xychart/)).not.toBeInTheDocument()
-    expect(screen.getByText(/A real answer/)).toHaveTextContent('flowchart LR')
+    expect(screen.getByText(/A real answer/)).toHaveTextContent('xychart-beta')
     expect(screen.getByText(/A real answer/)).toHaveTextContent(
       'The source is Build.',
     )

@@ -34,7 +34,6 @@ import { useViewerFirstName } from '@/components/auth/ViewerFirstName'
 import { BuildShippingResult } from '@/components/corvus/BuildShippingResult'
 import {
   requestedBuildPresentation,
-  withoutDuplicateBuildChart,
   type BuildPresentation,
 } from '@/components/corvus/buildPresentation'
 import { RavenMark } from '@/components/corvus/RavenMark'
@@ -849,10 +848,7 @@ export default function CorvusChat({
               ? buildChartForMessage(message, messages)
               : undefined
             const rawText = messageText(message)
-            const visibleText = buildChart
-              ? withoutDuplicateBuildChart(rawText, buildChart.chart.rows)
-              : rawText
-            const text = buildChart && !visibleText.trim() ? '' : visibleText
+            const text = buildChart && !rawText.trim() ? '' : rawText
             return (
               <Message key={message.id} from={from}>
                 {isAssistant && (

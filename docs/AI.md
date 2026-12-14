@@ -1138,11 +1138,10 @@ activity reply reuses the original snapshot in the open chat. Its rows,
 source, and freshness stay the same, with no new model or Build request.
 In Portfolio chat, a successful activity lookup displays a native chart or
 table. The model is instructed to summarize it in prose and cite its source.
-The native figure takes precedence over Mermaid XY chart code whose week
-starts and counts match the same snapshot. Other charts remain in the
-reply. So does a matching chart that opens a list item or has text right
-above or below it, because removing it there could change the Markdown around
-it. Build calls neither fetch repository files nor enqueue
+The model is told not to redraw the same data, and the Build activity eval
+checks it. If a reply still holds a Mermaid copy of the chart, the copy stays
+beside the native figure: Corvus does not edit the reply's Markdown, because
+removing a block from the raw text can change the blocks around it. Build calls neither fetch repository files nor enqueue
 fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
