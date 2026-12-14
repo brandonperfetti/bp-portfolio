@@ -12,6 +12,79 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.14
+
+Line breaks in articles and case studies stay where the editor put them.
+Work History gains ordered résumé highlights for bpOS. Corvus gains Build
+activity answers and a bpOS chat path. Both Corvus additions ship switched
+off in production and turn on in later rollouts.
+
+Release PR [#608](https://github.com/brandonperfetti/bp-portfolio/pull/608) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.14).
+
+**Visitors**
+
+- A line break an editor places inside a paragraph of an article or a project
+  case study now renders as a break, including inside a link. Before, the
+  text on either side could run together. The article's copy-as-Markdown
+  action keeps the break in paragraphs and quotes (#606).
+
+**CMS admin**
+
+- **Work History** gains an optional **Highlights** list: short résumé bullets
+  in the order bpOS should show them. Existing entries ship with an empty
+  list and keep their description paragraph (#607).
+
+**External clients**
+
+- The v1 snapshot's `workHistory[].highlights` returns each entry's
+  highlights as ordered strings, and `[]` when an entry has none. The
+  `description` field is unchanged, so bpOS can fall back to it. The change
+  is additive (#607).
+
+**Developers**
+
+- One migration runs in the production build:
+  `20261213_194800_issue_593_work_history_highlights` adds
+  `work_history_highlights` with row-level security. Rolling it back drops
+  that table and any highlights in it. Work History rows and their
+  descriptions survive (#607).
+- Corvus can read Brandon's shipping activity from Build: up to ten recent
+  shipments, or weekly merged pull requests and published releases for up to
+  365 days. The chat renders the result as a chart or table with its date
+  window, its metric definitions and a link to the Build view. A follow-up
+  that only asks for a line, bar or table reuses the same data. Corvus
+  summarizes that chart in prose instead of drawing a second one (#601,
+  #603, #605).
+- The Build reader is server-only and reads fixed hosts. Each deployment
+  target needs its own token: staging reads `BUILD_CORVUS_STAGING_TOKEN` and
+  also sends Vercel's Trusted Sources identity, and production reads
+  `BUILD_CORVUS_TOKEN` and sends the bearer alone. Without the token,
+  `getConfiguredBuildReader` returns nothing, Corvus registers no tools and
+  its prompt is unchanged. Sentry redacts the identity header (#601, #602).
+- The chat route can serve Corvus to approved bpOS origins. bpOS visitors
+  share the portfolio's anonymous and signed-in limits, signed-in requests
+  carry a verified Clerk bearer, and a dedicated OpenAI project key serves
+  both the model and query embeddings. An unavailable or exhausted provider
+  answers `corvus_resting`; an invalid bearer answers `sign_in_required`. The
+  route takes this path only for an origin listed in
+  `BPOS_CORVUS_ALLOWED_ORIGINS` (#604).
+- New dependencies: `recharts` and `react-is` for the Build chart, and
+  `@vercel/oidc` for the staging identity (#601, #602).
+
+**Known limits**
+
+- Corvus's Build tools stay off in production. Only
+  `BUILD_CORVUS_STAGING_TOKEN` is set in Vercel, so production Corvus answers
+  as before. They turn on after Build's own release ships and
+  `BUILD_CORVUS_TOKEN` is set for production (#585).
+- The bpOS chat path is off in every deployment: no `BPOS_CORVUS_*` variable
+  is set, so every chat request takes the existing portfolio path. Turning it
+  on follows the release: a spend-limit check on the dedicated provider, then
+  a signed-in test from bpOS staging (#573).
+- The highlights list ships empty. The approved bullets are entered in the
+  CMS after the release (#593).
+
 ## v2026.12.11
 
 Published projects can have their own case-study pages. RSS and bpOS use the
