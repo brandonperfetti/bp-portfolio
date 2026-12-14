@@ -83,7 +83,10 @@ function matchesBuildSnapshot(block: string[], rows: ShippingRows): boolean {
   )
 }
 
-/** Remove only Mermaid XY charts with the same weekly dates and counts. */
+/**
+ * Remove only Mermaid XY charts with the same weekly dates and counts. A chart
+ * that opens a list item is kept, so removal never changes the list's content.
+ */
 export function withoutDuplicateBuildChart(
   text: string,
   rows: ShippingRows,
@@ -146,20 +149,11 @@ export function withoutDuplicateBuildChart(
       ) &&
       matchesBuildSnapshot(block, rows)
     const nextLine = fenceClosed ? end + 1 : end
-    // Removing a list item's opening line could leave later lines that were
-    // indented for that item as an indented code block. Counting columns
-    // through quotes and tabs is easy to get wrong, so any indented line
-    // after the chart keeps it: a kept duplicate is harmless, lost content
-    // is not.
-    const following = lines
-      .slice(nextLine)
-      .map((line) => quotePrefix(line))
-      .find((line) => line.content.trim())
-    const continuesListItem =
-      Boolean(listIndent) &&
-      following !== undefined &&
-      (following.depth !== opening.depth || /^[ \t]/.test(following.content))
-    if (!duplicate || continuesListItem)
+    // A chart that opens a list item always stays. Removing that line could
+    // leave the item's later lines as an indented code block, and telling
+    // which lines continue the item through quotes and tabs is easy to get
+    // wrong: a kept duplicate is harmless, lost content is not.
+    if (!duplicate || listIndent)
       retained.push(...lines.slice(cursor, nextLine))
     cursor = nextLine - 1
   }
