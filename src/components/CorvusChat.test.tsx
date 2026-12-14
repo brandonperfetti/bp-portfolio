@@ -389,6 +389,15 @@ describe('CorvusChat', () => {
     expect(withoutDuplicateBuildChart(tabbed, fixtureShippingRows().rows)).toBe(
       tabbed,
     )
+    const quoted = [
+      '> 100. ~~~mermaid',
+      ...buildMermaidBody().map((line) => '>      ' + line),
+      '>      ~~~',
+      '>   \tSee [source](/articles).',
+    ].join('\n')
+    expect(withoutDuplicateBuildChart(quoted, fixtureShippingRows().rows)).toBe(
+      quoted,
+    )
   })
 
   it('distinguishes release bars by shape and lets a keyboard scroll the weeks', () => {
