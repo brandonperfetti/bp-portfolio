@@ -27,7 +27,7 @@ Release PR [#608](https://github.com/brandonperfetti/bp-portfolio/pull/608) ·
 - A line break an editor places inside a paragraph of an article or a project
   case study now renders as a break, including inside a link. Before, the
   text on either side could run together. The article's copy-as-Markdown
-  action keeps the break in paragraphs and quotes (#606).
+  action keeps the break in paragraphs and quotes (#606, closes #599).
 
 **CMS admin**
 
@@ -65,8 +65,9 @@ Release PR [#608](https://github.com/brandonperfetti/bp-portfolio/pull/608) ·
 - The chat route can serve Corvus to approved bpOS origins. bpOS visitors
   share the portfolio's anonymous and signed-in limits, signed-in requests
   carry a verified Clerk bearer, and a dedicated OpenAI project key serves
-  both the model and query embeddings. An unavailable or exhausted provider
-  answers `corvus_resting`; an invalid bearer answers `sign_in_required`. The
+  both the model and query embeddings. A missing or disabled provider, or a
+  detected spend limit, answers `corvus_resting`; other provider errors get
+  the normal retry message. An invalid bearer answers `sign_in_required`. The
   route takes this path only for an origin listed in
   `BPOS_CORVUS_ALLOWED_ORIGINS` (#604).
 - New dependencies: `recharts` and `react-is` for the Build chart, and
