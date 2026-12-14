@@ -47,6 +47,17 @@ function quotePrefix(line: string) {
   }
 }
 
+/** Leading indentation in columns, with tabs to CommonMark's 4-column stops. */
+function indentColumns(text: string) {
+  let columns = 0
+  for (const character of text) {
+    if (character === ' ') columns++
+    else if (character === '\t') columns += 4 - (columns % 4)
+    else break
+  }
+  return columns
+}
+
 const BUILD_CHART_TITLE =
   /\b(?:merged (?:pull requests|prs)|published releases|(?:build|shipping) activity)\b/i
 
@@ -156,7 +167,7 @@ export function withoutDuplicateBuildChart(
       Boolean(listIndent) &&
       following !== undefined &&
       following.depth === opening.depth &&
-      following.content.startsWith(listIndent)
+      indentColumns(following.content) >= listIndent.length
     if (!duplicate || continuesListItem)
       retained.push(...lines.slice(cursor, nextLine))
     cursor = nextLine - 1

@@ -385,6 +385,10 @@ describe('CorvusChat', () => {
     expect(
       withoutDuplicateBuildChart(markdown, fixtureShippingRows().rows),
     ).toBe(markdown)
+    const tabbed = markdown.replace('     See [source]', '\n\t See [source]')
+    expect(withoutDuplicateBuildChart(tabbed, fixtureShippingRows().rows)).toBe(
+      tabbed,
+    )
   })
 
   it('distinguishes release bars by shape and lets a keyboard scroll the weeks', () => {
@@ -401,6 +405,8 @@ describe('CorvusChat', () => {
       name: 'Weekly Build activity table',
     })
     expect(region).toHaveAttribute('tabindex', '0')
+    // The base [tabindex] focus rule (teal-600 / teal-400) draws the ring.
+    expect(region.className).not.toMatch(/focus-visible:/)
     const swatch = document.querySelector(
       '[data-swatch="bar-publishedReleases"]',
     )

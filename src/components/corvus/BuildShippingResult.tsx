@@ -75,7 +75,7 @@ export function BuildShippingResult({
         {/* Focusable so a keyboard can scroll the clipped weeks. */}
         <div
           aria-label="Weekly Build activity table"
-          className="max-h-56 overflow-auto rounded focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:outline-none"
+          className="max-h-56 overflow-auto rounded"
           role="region"
           tabIndex={0}
         >
