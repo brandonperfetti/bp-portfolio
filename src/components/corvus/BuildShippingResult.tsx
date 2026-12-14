@@ -43,10 +43,15 @@ export function BuildShippingResult({
             {presentation !== 'table' && series.status === 'ok' && (
               <span
                 aria-hidden="true"
+                data-swatch={`${presentation}-${series.metric}`}
                 className={
-                  series.metric === 'mergedPullRequests'
-                    ? 'mr-1 inline-block w-3 border-t-2 border-teal-600 align-middle'
-                    : 'mr-1 inline-block w-3 border-t-2 border-dashed border-violet-500 align-middle'
+                  presentation === 'bar'
+                    ? series.metric === 'mergedPullRequests'
+                      ? 'mr-1 inline-block size-2.5 bg-teal-600 align-middle'
+                      : 'mr-1 inline-block size-2.5 border-[1.5px] border-dashed border-violet-500 align-middle'
+                    : series.metric === 'mergedPullRequests'
+                      ? 'mr-1 inline-block w-3 border-t-2 border-teal-600 align-middle'
+                      : 'mr-1 inline-block w-3 border-t-2 border-dashed border-violet-500 align-middle'
                 }
               />
             )}
@@ -67,7 +72,13 @@ export function BuildShippingResult({
         <summary className="cursor-pointer py-1 font-medium">
           Weekly data
         </summary>
-        <div className="max-h-56 overflow-auto">
+        {/* Focusable so a keyboard can scroll the clipped weeks. */}
+        <div
+          aria-label="Weekly Build activity table"
+          className="max-h-56 overflow-auto rounded focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:outline-none"
+          role="region"
+          tabIndex={0}
+        >
           <table className="w-full text-left tabular-nums">
             <caption className="sr-only">Weekly Build activity</caption>
             <thead className="sticky top-0 bg-white dark:bg-zinc-900">

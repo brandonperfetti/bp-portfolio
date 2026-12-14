@@ -8,6 +8,8 @@ import {
   withoutDuplicateBuildChart,
 } from '@/components/corvus/buildPresentation'
 import { activityResponse } from '@/lib/ai/build/contract'
+import { BuildShippingResult } from '@/components/corvus/BuildShippingResult'
+import okActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
 import partialActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.partial.json'
 import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
 
@@ -81,6 +83,15 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/motion/usePrefersReducedMotion', () => ({
   usePrefersReducedMotion: () => true,
 }))
+const turnstile = vi.hoisted(() => ({
+  getToken: (): Promise<string | null> => Promise.resolve(null),
+}))
+vi.mock('@/lib/security/useTurnstileToken', () => ({
+  useTurnstileToken: () => ({
+    containerRef: { current: null },
+    getToken: () => turnstile.getToken(),
+  }),
+}))
 
 const assistantMessage = (id: string, text: string) => ({
   id,
@@ -138,6 +149,7 @@ beforeEach(() => {
   )
   chatState.status = 'ready'
   chatState.error = undefined
+  turnstile.getToken = () => Promise.resolve(null)
   // jsdom has no Element#scrollTo; the component scroll-follows messages.
   Element.prototype.scrollTo = vi.fn()
 })
@@ -356,8 +368,44 @@ describe('CorvusChat', () => {
       requestedBuildPresentation('Could I see that as a table instead?'),
     ).toBe('table')
     expect(
+      requestedBuildPresentation('Could I see that as a table, instead?'),
+    ).toBe('table')
+    expect(
       requestedBuildPresentation('Could I see releases as a table?'),
     ).toBeUndefined()
+  })
+
+  it('keeps a list-fenced duplicate when later lines continue its item', () => {
+    const markdown = [
+      '100. ~~~mermaid',
+      ...buildMermaidBody().map((line) => '     ' + line),
+      '     ~~~',
+      '     See [source](/articles).',
+    ].join('\n')
+    expect(
+      withoutDuplicateBuildChart(markdown, fixtureShippingRows().rows),
+    ).toBe(markdown)
+  })
+
+  it('distinguishes release bars by shape and lets a keyboard scroll the weeks', () => {
+    const input = activityResponse.parse(okActivity)
+    if (input.status !== 'ok') throw new Error('Expected parsed activity')
+    render(
+      <BuildShippingResult
+        chart={projectWeeklyShipping(input)}
+        presentation="bar"
+        sourceLink={null}
+      />,
+    )
+    const region = screen.getByRole('region', {
+      name: 'Weekly Build activity table',
+    })
+    expect(region).toHaveAttribute('tabindex', '0')
+    const swatch = document.querySelector(
+      '[data-swatch="bar-publishedReleases"]',
+    )
+    expect(swatch?.className).toContain('border-dashed')
+    expect(swatch?.className).not.toContain('border-t-2')
   })
 
   it('removes a quoted duplicate chart without swallowing following prose', () => {
@@ -440,9 +488,38 @@ describe('CorvusChat', () => {
     })
 
     await user.type(input, 'Show the last 30 days as a table{Enter}')
-    expect(chatState.sendMessage).toHaveBeenCalledWith({
-      text: 'Show the last 30 days as a table',
-    })
+    await vi.waitFor(() =>
+      expect(chatState.sendMessage).toHaveBeenCalledWith({
+        text: 'Show the last 30 days as a table',
+      }),
+    )
+  })
+
+  it('holds a format request while a new turn waits for its token', async () => {
+    const user = userEvent.setup()
+    let release: (token: string | null) => void = () => {}
+    turnstile.getToken = () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+    const original = activityAnswer()
+    chatState.messages = [original]
+    render(<CorvusChat />)
+    const input = screen.getByRole('textbox', { name: 'Message Corvus' })
+
+    await user.type(input, 'Show the last 30 days as a table{Enter}')
+    await user.type(input, 'Show that as bars{Enter}')
+    expect(chatState.messages).toEqual([original])
+    expect(chatState.sendMessage).not.toHaveBeenCalled()
+
+    release('token')
+    await vi.waitFor(() =>
+      expect(chatState.sendMessage).toHaveBeenCalledWith(
+        { text: 'Show the last 30 days as a table' },
+        { body: { turnstileToken: 'token' } },
+      ),
+    )
+    expect(chatState.messages).toEqual([original])
   })
 
   it('shows the generic error state as an alert', () => {

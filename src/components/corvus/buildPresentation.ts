@@ -9,7 +9,7 @@ export function requestedBuildPresentation(
   const request = text
     .trim()
     .replace(/[.!?]+$/, '')
-    .replace(/(?:,?\s+please|\s+instead)+$/i, '')
+    .replace(/(?:,?\s+(?:please|instead))+$/i, '')
   const subject = request
     .replace(/^(?:(?:now|please)\s+)*/i, '')
     .replace(
@@ -146,7 +146,19 @@ export function withoutDuplicateBuildChart(
       ) &&
       matchesBuildSnapshot(block, rows)
     const nextLine = fenceClosed ? end + 1 : end
-    if (!duplicate) retained.push(...lines.slice(cursor, nextLine))
+    // Removing a list item's opening line would leave later lines indented
+    // for that item as an indented code block, so keep the chart instead.
+    const following = lines
+      .slice(nextLine)
+      .map((line) => quotePrefix(line))
+      .find((line) => line.content.trim())
+    const continuesListItem =
+      Boolean(listIndent) &&
+      following !== undefined &&
+      following.depth === opening.depth &&
+      following.content.startsWith(listIndent)
+    if (!duplicate || continuesListItem)
+      retained.push(...lines.slice(cursor, nextLine))
     cursor = nextLine - 1
   }
   return retained.join('\n')
