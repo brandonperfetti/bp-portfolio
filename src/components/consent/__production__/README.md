@@ -1,7 +1,7 @@
 # Production's consent code before #375 (a frozen test baseline)
 
 These five files are `src/components/consent/` as it stood before #375, at
-`64708f34`: the code production runs until the #375 change ships. Only their
+`53ae149a`: the code production runs until the #375 change ships. Only their
 imports of unchanged siblings were rewritten (`./consent-content` →
 `../consent-content`, and the same for `consent-focus` and `consent-inset`).
 

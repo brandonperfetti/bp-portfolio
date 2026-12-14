@@ -359,7 +359,7 @@ describe('what public output may carry (#328 security review F2)', () => {
   })
 })
 
-describe('public report lines (#328 re-review of b0ab4b7, finding 5)', () => {
+describe('public report lines (#328 re-review of 4a68be9, finding 5)', () => {
   const marker = 'SYNTHETIC_PRIVATE_MARKER'
   const key = `manifests/2026-11-14/media-manifest-2026-11-14T093012Z.json`
   const entryOf = (status: 'copied' | 'error' | 'missing' | 'retained') => ({
@@ -634,7 +634,7 @@ describe('backup', () => {
   })
 
   it('keeps a recorded loss through runs that do not name the file, so its return is never clean on older bytes', async () => {
-    // Re-review of b0ab4b7, finding 3: a run without the row dropped the loss.
+    // Re-review of 4a68be9, finding 3: a run without the row dropped the loss.
     const blob = new Map([
       ['a.png', png('A1')],
       ['b.png', png('B1')],
@@ -705,7 +705,7 @@ describe('backup', () => {
   })
 
   it('keeps the mapping when R2 cannot be asked, rather than recording a loss', async () => {
-    // Re-review of b0ab4b7, finding 4: a transient R2 error became permanent.
+    // Re-review of 4a68be9, finding 4: a transient R2 error became permanent.
     const blob = new Map([['a.png', png('A1')]])
     const { deps } = fakes(blob)
     const run = (previous: Manifest | null) =>

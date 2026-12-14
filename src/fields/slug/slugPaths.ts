@@ -60,7 +60,7 @@ export const hasStoredPath = (
  * 2. **A `rootPage` relationship on the `site-settings` global** — the root is
  *    whichever document the global points at.
  *
- * (1) wins on four counts, all measured against the tree at `c973b54`:
+ * (1) wins on four counts, all measured against the tree at `06e9d18`:
  *
  * - **`publicPathFor` must stay synchronous and pure.** It is called from
  *   `beforeValidate`/`beforeChange` field hooks, from `CMSLink` during a server

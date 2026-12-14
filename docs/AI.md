@@ -262,7 +262,7 @@ scheme that hands off to another application is no.
 still opened by streamdown with `window.open(href, '_blank', 'noreferrer')`
 and still rendered as a `<button>` — measured in jsdom against the streamdown
 dist (2026-09-02) and reproduced on production by Brandon during the wave-5
-release smoke (2026-09-04, master `31be240`): the "technology page" citation
+release smoke (2026-09-04, master `dad8447`): the "technology page" citation
 and the "Read the full stack breakdown" article link both opened a new tab. It
 was never a regression — streamdown's un-guarded branch is `<a
 target="_blank">` too, so new-tab was its baseline in both branches — it was
@@ -339,7 +339,7 @@ The same change removes the undocumented 0.5 floor in the ungrounded
 keyed run is a **new baseline**: an answer that refuses nothing now scores 0
 there, as its grounded namesake in `scorers.ts` always has.
 
-> **Corrected 2026-09-15 (#138, `72d737e`).** The decision record below names
+> **Corrected 2026-09-15 (#138, `7ef0309`).** The decision record below names
 > `minimal` as the rung and stays as written, but it should not be relied on
 > for what production runs today. On 2026-09-15 the deployed model
 > (`gpt-5.6-luna`) began rejecting `minimal` outright — `[measured, Vercel
@@ -487,7 +487,7 @@ these two.
 `pnpm eval:ci` at `--threshold 80` over the other 50 cases, because a rung that
 thinks less could cost a `site-facts` or `scope` answer what it gained on the
 refusal — has now run. `[measured, keyed, 2026-09-11]` it scored **91%** with
-**zero truncations locally**, and the CI Evalite check is green on `8d2dc7f` at
+**zero truncations locally**, and the CI Evalite check is green on `37d01a0` at
 `minimal` / 2048 `[measured, CI, 2026-09-11]` (run 34642530697). No block regressed below the
 threshold, so the `low` + 2048 fallback was not taken.
 
@@ -1309,7 +1309,7 @@ a removal can be written back by the other run, and stays until the next run.
 repository document describes what **this site** is built on. Before #147 only
 the first was indexed, so the corpus could not tell them apart:
 `[measured, 2026-09-02, preview of feat/sections-grounding-correctness at
-7f35583]` "What technologies does this site run on?" was answered with "Remix,
+c0b03ee]` "What technologies does this site run on?" was answered with "Remix,
 TanStack, Fly.io, Netlify, DigitalOcean" and cited `/tech` — a real citation and
 the wrong list.
 

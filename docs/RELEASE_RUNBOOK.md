@@ -181,7 +181,7 @@ exact merge commit (§ Publish the Release). Use the existing tags, and never
 create history before `v2026.11.17`, the first tag and the start of the
 changelog. The notes come from the changelog section at the release's merge
 commit; `v2026.11.17` is the exception, since `CHANGELOG.md` was added after
-that tag, so its notes are the section as first added (`0ab881f7`), and the
+that tag, so its notes are the section as first added (`d761e3de`), and the
 hand-back says so.
 
 ## What this does not cover

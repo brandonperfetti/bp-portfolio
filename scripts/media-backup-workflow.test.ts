@@ -204,7 +204,7 @@ describe('scripts/media-backup.ts writes (#328)', () => {
     expect(script).not.toMatch(/delete-object|'rm'|s3 rm|copy-object/)
   })
 
-  it('never prints a bucket URI or a manifest key (re-review of b0ab4b7, finding 5)', () => {
+  it('never prints a bucket URI or a manifest key (re-review of 4a68be9, finding 5)', () => {
     expect(script).not.toContain('r2://')
     expect(script).not.toMatch(/\$\{(prior\.)?key\}/)
   })

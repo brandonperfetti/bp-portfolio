@@ -508,7 +508,7 @@ export const REPO_UNKNOWN_CASES: EvalCase[] = [
  *
  * @remarks The defect #147 was filed for, made into a gate.
  * Measured 2026-09-02 on a preview of `feat/sections-grounding-correctness` at
- * `7f35583`, signed in: asked "What technologies does this site run on?",
+ * `c0b03ee`, signed in: asked "What technologies does this site run on?",
  * Corvus answered "Remix, TanStack, Fly.io, Netlify, DigitalOcean" and cited
  * `/tech`. The citation was real — so `cites-a-real-source-url` scored it 1 —
  * and the answer was the tech-Brandon-works-with list rather than the stack

@@ -10,7 +10,7 @@ import { slugField } from '@/fields/slug'
  * The bug was a published post's URL moving because the admin re-derived the
  * slug from an edited title. These tests exercise the ENFORCEMENT point rather
  * than the admin: whatever the client sends, a locked published document keeps
- * the slug it serves. They fail at 9cacfae because the hook did not exist.
+ * the slug it serves. They fail at e1a8687 because the hook did not exist.
  */
 
 const draftsCollection = {
@@ -289,7 +289,7 @@ describe('enforceSlugFreeze', () => {
   /**
    * The end-to-end regression, run through the hook chain `slugField()`
    * actually installs rather than the freeze hook in isolation. This is the
-   * test that is red at 9cacfae: there the chain is `[formatSlugHook]` alone,
+   * test that is red at e1a8687: there the chain is `[formatSlugHook]` alone,
    * which returns the client-supplied slug verbatim and the URL moves.
    */
   it('keeps a published slug byte-identical through the whole slugField chain', async () => {

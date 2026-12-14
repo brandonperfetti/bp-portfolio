@@ -100,7 +100,7 @@ always-load: gtag.js is installed for every visitor and left to police itself
 through Consent Mode v2, which still sends Google a cookieless `page_view`
 (page URL and title, screen size, language, browser and OS versions) while
 storage is denied. That ran from #83 until #361 `[measured on production
-2026-11-18, at 561a5bf]`, under a banner that says "Google Analytics only with
+2026-11-18, at 2fa1223]`, under a banner that says "Google Analytics only with
 your consent".
 
 - **Before a grant:** c15t skips the script and all of its setup. No
