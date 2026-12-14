@@ -71,11 +71,14 @@ export default function BuildShippingPlot({
                   key={metric}
                   dataKey={metric}
                   name={name}
-                  fill={
-                    isPullRequests
-                      ? 'var(--color-teal-600)'
-                      : 'var(--color-violet-500)'
+                  // Releases are hollow with a dashed outline, so the two
+                  // series differ by shape as well as color.
+                  fill={isPullRequests ? 'var(--color-teal-600)' : 'none'}
+                  stroke={
+                    isPullRequests ? undefined : 'var(--color-violet-500)'
                   }
+                  strokeDasharray={isPullRequests ? undefined : '3 2'}
+                  strokeWidth={isPullRequests ? 0 : 1.5}
                   isAnimationActive={false}
                 />
               ) : (

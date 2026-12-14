@@ -594,7 +594,10 @@ export default function CorvusChat({
     enabled: process.env.NEXT_PUBLIC_TURNSTILE_PROTECT_CHAT === 'true',
   })
 
-  const isBusy = status === 'submitted' || status === 'streaming'
+  // A new turn awaiting its Turnstile token has not reached `status` yet.
+  const [awaitingToken, setAwaitingToken] = useState(false)
+  const isBusy =
+    awaitingToken || status === 'submitted' || status === 'streaming'
   // Friendly sign-in prompt, not an error: the server rejected this message
   // because the anonymous free-message budget is spent (#74). Composer stays
   // disabled while this is showing — resubmitting would just hit the same
@@ -712,12 +715,19 @@ export default function CorvusChat({
       ])
     } else {
       // Tokens are single-use. Only a new server turn needs one.
+      // Busy until sendMessage runs, so a format request cannot reuse the
+      // snapshot this turn is about to replace or land ahead of it.
+      setAwaitingToken(true)
       void (async () => {
-        const turnstileToken = await getToken()
-        if (turnstileToken) {
-          void sendMessage({ text }, { body: { turnstileToken } })
-        } else {
-          void sendMessage({ text })
+        try {
+          const turnstileToken = await getToken()
+          if (turnstileToken) {
+            void sendMessage({ text }, { body: { turnstileToken } })
+          } else {
+            void sendMessage({ text })
+          }
+        } finally {
+          setAwaitingToken(false)
         }
       })()
     }
