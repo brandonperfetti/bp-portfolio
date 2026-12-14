@@ -53,9 +53,10 @@ Release PR [#608](https://github.com/brandonperfetti/bp-portfolio/pull/608) ·
   shipments, or weekly merged pull requests and published releases for up to
   365 days. The chat renders the result as a chart or table with its date
   window, its metric definitions and a link to the Build view. A follow-up
-  that only asks for a line, bar or table reuses the same data. Corvus
-  summarizes that chart in prose instead of drawing a second one (#601,
-  #603, #605).
+  that only asks for a line, bar or table reuses the same data. Corvus is
+  told to summarize that chart in prose instead of drawing a second one. If a
+  reply still draws one in Mermaid, the copy stays beside the native chart
+  (#601, #603, #605; #610 tracks hiding it).
 - The Build reader is server-only and reads fixed hosts. Each deployment
   target needs its own token: staging reads `BUILD_CORVUS_STAGING_TOKEN` and
   also sends Vercel's Trusted Sources identity, and production reads
