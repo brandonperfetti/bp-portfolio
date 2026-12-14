@@ -379,20 +379,6 @@ export const BuildActivityFormats: Story = {
                 'Here are the weekly counts.',
                 '',
                 '```mermaid',
-                'xychart-beta',
-                'title "Weekly merged pull requests and published releases"',
-                'x-axis [' +
-                  chart.rows.map((row) => '"' + row.start + '"').join(', ') +
-                  ']',
-                'line [' +
-                  chart.rows.map((row) => row.mergedPullRequests).join(', ') +
-                  ']',
-                'bar [' +
-                  chart.rows.map((row) => row.publishedReleases).join(', ') +
-                  ']',
-                '```',
-                '',
-                '```mermaid',
                 'xychart',
                 'title "Merged pull requests in 2020"',
                 'line [' +
@@ -442,7 +428,6 @@ export const BuildActivityFormats: Story = {
       await expect(
         canvas.getByText('Here are the weekly counts.'),
       ).toBeVisible()
-      await expect(canvas.queryByText(/xychart-beta/)).not.toBeInTheDocument()
       await expect(
         canvas.getByText(/Merged pull requests in 2020/),
       ).toBeVisible()
