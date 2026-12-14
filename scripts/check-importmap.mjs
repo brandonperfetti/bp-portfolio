@@ -90,7 +90,7 @@ export const CONFIG_SOURCE_DIR = 'src'
 /**
  * Floor on total importMap entries.
  *
- * @remarks Measured at 31 on `7f35583` (2026-09-02): 2 declared by this repo,
+ * @remarks Measured at 31 on `c0b03ee` (2026-09-02): 2 declared by this repo,
  * the rest `@payloadcms/richtext-lexical` client and RSC entries. The floor
  * sits below that with headroom so deliberately dropping a lexical feature does
  * not trip a gate that is not about feature count — while still being far above

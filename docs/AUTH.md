@@ -425,7 +425,7 @@ unsafeMetadata })`, then `signUp.verifications.sendEmailCode()`, the
   exporting `<HandleSSOCallback />`.
 
 - **Live staging sign-up, 2026-11-24.** On deployment
-  `dpl_6dZTqjYL1mAPecsa3Yd6XR1pEnFa` at `f4ae457e`, Brandon signed up
+  `dpl_6dZTqjYL1mAPecsa3Yd6XR1pEnFa` at `f2950cd1`, Brandon signed up
   with email on mobile. The code reached the Kody test inbox, verification
   succeeded, and the new account landed signed in on the staging home
   page. Google sign-up and mailing-list delivery were outside this
@@ -561,7 +561,7 @@ has no step for` with the task's name. The prebuilt `<SignIn>` showed these
   `page.test.tsx` pin the callback and the server redirect. **Not proven by
   any test:** a real sign-in against Clerk, a real code, the trip to Google.
   **Live staging hand-run, 2026-11-23–24.** On deployment
-  `dpl_6dZTqjYL1mAPecsa3Yd6XR1pEnFa` at `f4ae457e`, password sign-in,
+  `dpl_6dZTqjYL1mAPecsa3Yd6XR1pEnFa` at `f2950cd1`, password sign-in,
   email-code sign-in, password reset and the signed-in redirect passed.
   A password sign-in in a distinct Clerk client returned
   `needs_client_trust`. Clerk emailed a code, accepted it, established a
@@ -674,7 +674,7 @@ two settings, the Clerk connection first, then the flag.
      still sign in.
 
    **2026-11-24 staging hand-run.** On deployment
-   `dpl_2ESqH8oVBEHUDcCm6kq2PkJ8Azbq` at `0b10ac86`, Brandon saw
+   `dpl_2ESqH8oVBEHUDcCm6kq2PkJ8Azbq` at `642f416c`, Brandon saw
    **Continue with GitHub** on both forms, completed GitHub sign-in, and
    returned to the staging home page with an active Clerk session. The
    gated-article redirect, confirmation that the original Clerk user ID

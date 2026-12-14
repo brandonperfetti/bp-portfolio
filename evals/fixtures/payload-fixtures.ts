@@ -12,7 +12,7 @@ import type { Payload } from 'payload'
  * snapshot filters on `zz-`, and all three writing files sweep their own rows
  * with `slug like %MARKER%` where every `MARKER` starts `zz-`.
  *
- * Wave 6 fixed the assertion (commit `384403f`, baseline-by-id) and wrote the
+ * Wave 6 fixed the assertion (commit `8800687`, baseline-by-id) and wrote the
  * prefix down in a docblock. A docblock is not a guard: a new fixture with an
  * unprefixed slug typechecks, passes its own file, and then silently widens
  * every sibling file's baseline — a failure that surfaces in someone else's

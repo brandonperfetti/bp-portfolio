@@ -15,7 +15,7 @@ import { interactUntil } from './support/hydration'
  * This MUST run against the real `(frontend)` app shell (built + `next start`),
  * not Storybook/jsdom — the bug only exists under the global `html.h-full`
  * + `body` layout, which neither of those mounts. See the handoff for why the
- * prior Storybook play-fn guard (0f7bd362) passed while the app jumped.
+ * prior Storybook play-fn guard (4e4df65e) passed while the app jumped.
  */
 
 // This spec is *about* the consent dialog, so it needs the banner present.

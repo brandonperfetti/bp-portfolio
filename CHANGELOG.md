@@ -660,7 +660,7 @@ Production has an `AI_CHAT_MODEL` setting. The effective model still
 needs confirmation after deploy (#238).
 
 **Consent verification before release.** Checks 4 and 6 passed on staging
-at `e7dc8e3d`. Check 6 used a simulated old browser record. Checks 1, 2, 3
+at `6734d3a0`. Check 6 used a simulated old browser record. Checks 1, 2, 3
 and 5 passed on the same runtime in a local production build with simulated
 regions and the real Google tag. The browser intercepted measurement requests.
 Brandon accepted the combined evidence. Google Analytics is configured only
@@ -694,7 +694,7 @@ off. Partial Prefetching is a separate follow-up (#436).
 **Not proven before release:** Fresh GitHub sign-up, continuity of the original
 Clerk user ID, cancellation and recovery, sign-in that transfers to sign-up,
 and live mailing-list consent. Brandon completed GitHub sign-in and returned
-to the staging home page signed in on `0b10ac86`. Production smoke checks
+to the staging home page signed in on `642f416c`. Production smoke checks
 follow the merge.
 
 ## v2026.11.24
@@ -1410,7 +1410,7 @@ which was not done.
   fail React's resume check: the shell recorded Clerk's provider under one
   name and the fresh server rendered it under another, so React dropped the
   shell and rendered the whole page in the browser (Sentry BP-PORTFOLIO-S,
-  seen once on staging at `c5e86f2`; whether production does it today is
+  seen once on staging at `0a6ce9a`; whether production does it today is
   not known). The provider now has the same name in the build's shell and
   on a cold server, which is what the resume check compares; that is proven
   by a test over React's real prerender and resume, not on a deployment.

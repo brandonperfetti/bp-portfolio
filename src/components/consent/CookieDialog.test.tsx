@@ -174,7 +174,7 @@ describe('CookieDialog return focus (#112)', () => {
     expect(takeConsentTrigger()).toBeNull()
   })
 
-  it('returns focus to the footer trigger on close (0f7bd362 behavior kept)', async () => {
+  it('returns focus to the footer trigger on close (4e4df65e behavior kept)', async () => {
     const user = userEvent.setup()
     await renderDialog()
     const trigger = screen.getByRole('button', { name: 'Manage Cookies' })

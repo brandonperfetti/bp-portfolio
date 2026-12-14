@@ -2,8 +2,8 @@
 
 The security standard for this repo: the rules a change is held to, by its
 author and by review. Each rule is true of the tree as measured on
-2026-09-27 — re-measured that day on the whole wave-9 branch at `ee81049`,
-first written against `ef07dbd` — unless it is marked **Intended**,
+2026-09-27 — re-measured that day on the whole wave-9 branch at `60d0db3`,
+first written against `9007b5a` — unless it is marked **Intended**,
 and each names the file or check that holds it. **Operational** rules govern
 handling outside the repo — platform settings, credentials, data — so the
 tree cannot show them; they are `[stated]` and held by whoever operates the
@@ -546,7 +546,7 @@ stay there.
   `sendDefaultPii` appears nowhere in the tree. Changing that
   is a change to `isSessionIdAllowed()` and to `docs/ANALYTICS.md`
   § Sessions in Sentry. The client-side Sentry **Logs** calls carry no
-  identity either `[measured 2026-09-27, at b4b596b]`:
+  identity either `[measured 2026-09-27, at ac9a0d0]`:
   - `reportHistoryWriteRefusal` (`clientTelemetry.ts`), the logger for the
     history-write guard that `src/instrumentation-client.ts` installs on every
     route (#268; it was `/tech` only, as `tech.history.write_dropped`, before),

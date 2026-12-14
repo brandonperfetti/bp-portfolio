@@ -106,7 +106,7 @@ test.describe('consent dialog returns focus to its opener (#112)', () => {
 
   test('footer "Manage cookies" trigger stays correct', async ({ page }) => {
     // The unaffected flow (its trigger never unmounts) — pinned so the #112
-    // fix cannot regress the behavior 0f7bd362 shipped.
+    // fix cannot regress the behavior 4e4df65e shipped.
     await gotoWithBanner(page)
     const manage = () => page.getByRole('button', { name: 'Manage cookies' })
     await expectFocusReturns(

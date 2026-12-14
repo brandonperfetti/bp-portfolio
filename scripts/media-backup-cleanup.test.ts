@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 /**
  * A failed temporary-file cleanup must not discard a copy already made (#328,
- * independent review at e17ce2b, R3). Its own file because it replaces `rm`
+ * independent review at 4b55015, R3). Its own file because it replaces `rm`
  * from `node:fs/promises` for the module under test.
  */
 vi.mock('node:fs/promises', async (importOriginal) => {
