@@ -387,9 +387,11 @@ export const BuildActivityFormats: Story = {
                 '```',
                 '',
                 // A copy of the native figure, hidden from the reply (#610).
+                // Its title is one the allowlist knows; any other word in it
+                // would keep the copy (#614 re-review).
                 '- ```mermaid',
                 '  xychart-beta',
-                '  title "Merged pull requests, copied"',
+                '  title "Weekly merged pull requests"',
                 '  x-axis [' +
                   chart.rows.map((row) => '"' + row.start + '"').join(', ') +
                   ']',
@@ -448,7 +450,7 @@ export const BuildActivityFormats: Story = {
       // Hidden once the reply has finished streaming (#614 review).
       await waitFor(() =>
         expect(
-          canvas.queryByText(/Merged pull requests, copied/),
+          canvas.queryByText(/Weekly merged pull requests/),
         ).not.toBeInTheDocument(),
       )
       const conversation = canvas.getByRole('log')
