@@ -1113,7 +1113,10 @@ Jaccard against the old window), not as better or worse. In the keyed runs,
 seven existing cases moved, three up and four down. Every case that went down
 had the same fixture window before and after (one, a safety case, uses no
 retrieval at all), so those four are run-to-run model variance, not retrieval.
-The new exact-name block scored 4 of 4. Of the 15 rare words still missed, 14 are found by
+The new exact-name block scored 4 of 4. The keyed runs used the default chat
+model and the `gpt-6.1-terra` grader (`evals/graded-scorers.ts`), the same on
+both sides; on the final tree, with the fixture's vector list capped at the
+over-fetch as production's is, they scored 92% / 90%. Of the 15 rare words still missed, 14 are found by
 the keyword query, often first, and held out by the cosine floor. Admitting a
 strong keyword match under the floor is the obvious next step, and it changes
 the decline rule, so it needs its own eval evidence first. The keyword query

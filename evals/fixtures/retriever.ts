@@ -471,6 +471,12 @@ export function createFixtureRetriever(
       .filter((row) => row.keyword_score > 0)
       .sort((a, b) => b.keyword_score - a.keyword_score)
       .slice(0, topK * RETRIEVAL_OVERFETCH_FACTOR)
-    return applyHybridFloor(rows, keywordRows, topK, floor, query)
+    // The vector list as `buildRetrievalQuery` returns it: the over-fetch
+    // window by similarity, so a chunk past it gets no vector rank in fusion.
+    // Built after the keyword list, whose BM25 lookup reads chunk order.
+    const vectorRows = [...rows]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topK * RETRIEVAL_OVERFETCH_FACTOR)
+    return applyHybridFloor(vectorRows, keywordRows, topK, floor, query)
   }
 }

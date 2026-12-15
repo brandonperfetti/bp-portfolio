@@ -125,7 +125,7 @@ const DECOY_COUNT = 5 * RETRIEVAL_OVERFETCH_FACTOR + 4
 const ROWS: Row[] = [
   {
     offset: 0,
-    title: 'Zqvorbatt',
+    title: 'Zqvorbatt overview',
     content: 'Zqvorbatt is the build tool this fixture names exactly once.',
     vector: TARGET_VECTOR,
   },
@@ -269,6 +269,8 @@ describe.skipIf(!connectionString)(
         `),
       )
       expect(row.lexemes).toContain("'zqvorbatt'")
+      // One word only in the title, one only in the content.
+      expect(row.lexemes).toContain("'overview'")
       expect(row.lexemes).toContain("'build'")
     })
 
