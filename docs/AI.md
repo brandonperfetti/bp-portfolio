@@ -1165,11 +1165,18 @@ after folding case and each run of whitespace to one space.
   matches the keyword case-sensitively: under `XYCHART-BETA` it reports an
   unknown diagram and draws nothing, so that chart is kept. The rest are
   exactly one `title`, exactly one `x-axis`, at most one `y-axis` and one or
-  two `bar` or `line` series of plain counts, besides blank lines and `%%`
-  comments. Any other line keeps the chart: prose an unclosed fence
+  two `bar` or `line` series of plain counts, besides blank lines and bare
+  `%%` lines. Any other line keeps the chart: prose an unclosed fence
   swallowed, `horizontal` (which swaps the axes), front matter, an
   `accTitle`, a named series, a labelled point, a numeric x-axis, a second
   axis, a y-axis range.
+- **Comments.** A `%%` line with any text after the `%%` keeps the chart.
+  Mermaid skips the comment, but Corvus shows the fence as source code, where
+  the reader sees it, for example
+  `%% The December 14 count is provisional until CI import completes.`
+- **Line endings.** A line ends at `\n`; the `\r` of a CRLF ending is
+  ignored. A lone `\r` anywhere keeps the chart: Mermaid rejects one inside a
+  statement, such as `bar [2,\r4]`.
 - **Directives.** A `%%{` anywhere in the chart keeps it. Mermaid reads a
   directive as configuration wherever it appears, for example
   `%%{init: {"xyChart": {"showDataLabel": true}}}%%`, which prints every value.
@@ -1194,6 +1201,13 @@ after folding case and each run of whitespace to one space.
   bound of 10^20 flattens every bar, and a 309-digit bound is Infinity. The
   title is `Count`, `Counts` or a Build or Shipping activity title, or names
   exactly the metrics of the series, in the title's form.
+- **Bars.** With no range, Mermaid runs the y-axis from the least to the
+  greatest count across every series, and draws a bar from the bottom of the
+  plot to its count. A chart with a `bar` series is hidden only when that
+  least count is 0 and the greatest is above 0. Weekly counts of 2, 3 and 4
+  are drawn with every week of 2 at zero height, and counts that are all 0
+  are drawn at half height, so both are kept. A `line` series has no such
+  rule: Mermaid draws every count as a point, a greater count higher.
 
 Anything else stays visible beside the figure, even when it repeats the data:
 for example one series under a title naming both, a series under the wrong
@@ -1206,9 +1220,12 @@ is gone and the rest of the HTML is unchanged.
 `duplicateBuildChart.mermaid.test.ts` reads each drawing rule with the Mermaid
 that Streamdown depends on, through its detector, parser and chart database,
 and checks the chart data it parses: every hidden case plots the snapshot's
-counts against its weeks on the range Mermaid takes from the data. One test
-there renders the SVG and finds every bar at zero height or non-finite under
-the 10^20 and 309-digit ranges. Both removal paths wait until the reply
+counts against its weeks on the range Mermaid takes from the data, from 0 for
+bars. Its SVG tests render the chart: every bar is at zero height or
+non-finite under the 10^20 and 309-digit ranges, a bar of the least count is
+at zero height when that count is above 0, bars of 0 alone are at half
+height, bars are proportional to their counts from 0, and a line of positive
+counts draws one point per week, in the counts' order. Both removal paths wait until the reply
 finishes streaming, so a copy shows while it streams and is hidden once, when
 it ends. A reply left with nothing once the copy is removed
 shows the figure with no message bubble; an unused link or footnote
@@ -1217,8 +1234,14 @@ empty list) keeps its bubble. When the bubble goes and focus was on its Copy
 button or inside it, focus moves to the figure's **View source on Build**
 link, or to its **Weekly data** summary when that link is not focusable.
 When the bubble stays and the focused control was inside the hidden copy,
-such as its Copy Code button, focus moves the same way once the reply
-settles; a control that stays keeps focus. A finished reply is checked once
+such as its Copy Code button, focus moves the same way when the copy's block
+leaves the page. The reply's `pre` is Streamdown's own between two renderless
+markers that React removes with the block: the first records the focused
+element, and the second moves focus if that element left with the block and
+focus fell to the page body. Streamdown applies a new text's blocks in a
+transition, so when the last text and the end of the stream arrive together,
+the copy goes one commit after the reply settles; the markers go with it. A
+control that stays keeps focus. A finished reply is checked once
 per text and snapshot, not on every streamed token of a later reply. Build
 calls neither fetch repository files nor enqueue fresh GitHub reads. See
 `docs/SECURITY.md` § Corvus (AI chat).
