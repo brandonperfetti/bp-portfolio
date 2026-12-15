@@ -60,7 +60,10 @@ function shippingChart() {
   return projectWeeklyShipping(input)
 }
 
-function buildAnswer(text: string) {
+function buildAnswer(
+  text: string,
+  sourceUrl = 'https://build.brandonperfetti.com/dashboard/activity?range=365',
+) {
   const chart = shippingChart()
   return {
     id: 'build-answer',
@@ -75,8 +78,7 @@ function buildAnswer(text: string) {
           status: 'ok' as const,
           presentation: 'line' as const,
           chart,
-          sourceUrl:
-            'https://build.brandonperfetti.com/dashboard/activity?range=365',
+          sourceUrl,
         },
       },
     ],
@@ -94,11 +96,10 @@ const PLACEMENTS = {
 }
 type Placement = keyof typeof PLACEMENTS
 
-function replyWithCopy(placement: Placement) {
+/** A fenced Mermaid copy of the native figure, line by line. */
+function copyLines() {
   const { rows } = shippingChart()
   return [
-    'See the [tech page](/tech) and [Vercel](https://vercel.com/docs).',
-    '',
     '```mermaid',
     'xychart-beta',
     'title "Weekly merged pull requests"',
@@ -107,6 +108,14 @@ function replyWithCopy(placement: Placement) {
       ']',
     'line [' + rows.map((row) => row.mergedPullRequests).join(', ') + ']',
     '```',
+  ]
+}
+
+function replyWithCopy(placement: Placement) {
+  return [
+    'See the [tech page](/tech) and [Vercel](https://vercel.com/docs).',
+    '',
+    ...copyLines(),
     '',
     'The source is Build.',
   ]
@@ -189,3 +198,49 @@ describe.each(Object.keys(PLACEMENTS) as Placement[])(
     })
   },
 )
+
+const COPY_CODE = '[data-streamdown="code-block-copy-button"]'
+
+/** Streams `text` beside the figure until its copy renders, then ends it. */
+async function streamThenFinish(text: string, sourceUrl?: string) {
+  chatState.messages = [buildAnswer(text, sourceUrl)]
+  chatState.status = 'streaming'
+  const view = render(<CorvusChat />)
+  await waitFor(() => expect(chartCopy()).not.toBeNull())
+  return () => {
+    chatState.status = 'ready'
+    act(() => view.rerender(<CorvusChat />))
+  }
+}
+
+describe('a code block that stays beside a hidden copy (#614 re-review 2)', () => {
+  it('keeps focus on its Copy Code button when the copy before it goes', async () => {
+    // The copy and a `txt` block share a quote. Streamdown keys sibling
+    // elements by tag and count, so deleting the copy's `pre` would rekey
+    // the `txt` block and remount it.
+    const finish = await streamThenFinish(
+      [
+        '> Intro.',
+        '>',
+        ...copyLines().map((line) => '> ' + line),
+        '>',
+        '> ```txt',
+        '> plain text',
+        '> ```',
+      ].join('\n'),
+    )
+    const txt = '[data-streamdown="code-block"][data-language="txt"]'
+    await waitFor(() =>
+      expect(document.querySelector(`${txt} ${COPY_CODE}`)).not.toBeNull(),
+    )
+    const copyCode = document.querySelector<HTMLElement>(`${txt} ${COPY_CODE}`)!
+    copyCode.focus()
+    expect(document.activeElement).toBe(copyCode)
+
+    finish()
+
+    await waitFor(() => expect(chartCopy()).toBeNull())
+    expect(copyCode.isConnected).toBe(true)
+    expect(document.activeElement).toBe(copyCode)
+  })
+})

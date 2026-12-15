@@ -1,4 +1,4 @@
-import type { Code, Parent, Root } from 'mdast'
+import type { Code, Parent, Root, RootContent } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import { defaultRemarkPlugins, type StreamdownProps } from 'streamdown'
@@ -254,14 +254,30 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
   )
 }
 
+// The node a removed copy leaves in its slot. It becomes an empty `pre`,
+// which Streamdown's `pre` renders as nothing. A `pre` keeps the slot because
+// the renderer keys sibling elements by tag and count: deleting the copy's
+// `pre` would rekey a later code block in the same quote or item from `pre-1`
+// to `pre-0`, and React would remount it, dropping focus from its Copy Code
+// button (#614 re-review 2).
+const HIDDEN_COPY = 'hiddenBuildChartCopy'
+
+function hiddenCopy(): RootContent {
+  return {
+    type: HIDDEN_COPY,
+    data: { hName: 'pre', hChildren: [] },
+  } as unknown as RootContent
+}
+
 /**
- * Drop every Mermaid copy of the native Build figure from a parsed reply, in
- * place. Every other node stays exactly as parsed.
+ * Replace every Mermaid copy of the native Build figure in a parsed reply, in
+ * place, with a node that renders nothing. Every other node stays exactly as
+ * parsed.
  *
  * @remarks This works on the tree, never on the source text (#610). Cutting
  * lines out of the text re-parses the blocks around them: a paragraph above
  * and a `---` below become a heading, and list items gain or lose lines.
- * Removing a node from the tree cannot change how its neighbours parsed.
+ * Replacing a node in the tree cannot change how its neighbours parsed.
  *
  * @returns The containers that held a removed copy, the root included; empty
  * when nothing was removed.
@@ -276,7 +292,7 @@ export function hideDuplicateBuildChart(
     for (let index = parent.children.length - 1; index >= 0; index--) {
       const child = parent.children[index]
       if (child.type === 'code' && isDuplicateBuildChart(child, rows)) {
-        parent.children.splice(index, 1)
+        parent.children.splice(index, 1, hiddenCopy())
         removed = true
       } else if ('children' in child && visit(child)) removed = true
     }
@@ -339,6 +355,9 @@ const replyParser = unified().use(remarkParse).use(remarkGfm)
 
 // Containers that show nothing once they hold nothing.
 const CONTAINERS = new Set(['root', 'blockquote', 'list', 'listItem'])
+// Nodes that render nothing on their own: a hidden copy, and a link
+// definition. A paragraph that uses a definition is content itself.
+const RENDERS_NOTHING = new Set([HIDDEN_COPY, 'definition'])
 
 /**
  * Whether a reply holds nothing but Mermaid copies of the native Build
@@ -356,10 +375,8 @@ export function onlyDuplicateBuildChart(
 ): boolean {
   const tree = replyParser.parse(text)
   const touched = hideDuplicateBuildChart(tree, rows)
-  // A link reference definition renders nothing: beside a removed copy it
-  // leaves nothing to show. A paragraph that uses it is content of its own.
-  const hasContent = (node: Root | Root['children'][number]): boolean =>
-    node.type !== 'definition' &&
+  const hasContent = (node: Root | RootContent): boolean =>
+    !RENDERS_NOTHING.has(node.type) &&
     (!CONTAINERS.has(node.type) ||
       !touched.has(node as Parent) ||
       (node as Parent).children.some(hasContent))
