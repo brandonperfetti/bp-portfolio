@@ -171,10 +171,35 @@ const CASES: Record<string, Case> = {
     hidden: true,
     drawsTheFigure: true,
   },
-  'a `%%` comment line': {
-    body: chart((lines) => [lines[0], '%% weekly counts', ...lines.slice(1)]),
+  'a bare `%%` line': {
+    body: chart((lines) => [lines[0], '%%', ...lines.slice(1)]),
     hidden: true,
     drawsTheFigure: true,
+  },
+  // Mermaid skips the comment, but Corvus shows the fence as source code,
+  // where the reader sees it (#614 re-review 4).
+  'a `%%` comment, which the code block shows': {
+    body: chart((lines) => [
+      lines[0],
+      '%% The December 14 count is provisional until CI import completes.',
+      ...lines.slice(1),
+    ]),
+    hidden: false,
+    drawsTheFigure: true,
+  },
+  'CRLF line endings': {
+    body: chart().replaceAll('\n', '\r\n'),
+    hidden: true,
+    drawsTheFigure: true,
+  },
+  'a lone carriage return inside the counts (#614 re-review 4)': {
+    body: chart((lines) => [
+      ...lines.slice(0, 4),
+      `line [${merged[0]},\r${merged.slice(1).join(', ')}]`,
+      line(releases),
+    ]),
+    hidden: false,
+    drawsTheFigure: false,
   },
   'bars instead of lines': {
     body: chart((lines) => [

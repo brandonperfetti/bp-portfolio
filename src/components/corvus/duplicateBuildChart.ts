@@ -106,18 +106,31 @@ const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
 /**
  * Every statement of a chart body, or `undefined` if any is unrecognized.
  *
- * @remarks A `%%` line is a comment Mermaid skips, but `%%{` opens a
- * directive, which Mermaid reads as configuration wherever it appears, even
- * inside a comment or a label. An `init` directive setting the xyChart
- * `showDataLabel` option, for one, prints every value on the chart. A body
- * with one is never a copy (#614 re-review 2).
+ * @remarks `%%{` opens a directive, which Mermaid reads as configuration
+ * wherever it appears, even inside a comment or a label. An `init` directive
+ * setting the xyChart `showDataLabel` option, for one, prints every value on
+ * the chart. A body with one is never a copy (#614 re-review 2).
+ *
+ * A `%%` line is a comment Mermaid skips, but Corvus shows the fence as source
+ * code, where a reader sees it. A comment with any text, such as "The December
+ * 14 count is provisional until CI import completes.", says something the
+ * figure does not, so it keeps the chart; a bare `%%` is skipped (#614
+ * re-review 4).
+ *
+ * A line ends at `\n`; the `\r` of a CRLF ending is trimmed with the line.
+ * A lone `\r` is no line ending to Mermaid, which rejects one inside a
+ * statement, such as `bar [2,\r4]`, so a body with one is never a copy.
  */
 function parseStatements(body: string): Statement[] | undefined {
-  if (body.includes('%%{')) return undefined
+  if (body.includes('%%{') || /\r(?!\n)/.test(body)) return undefined
   const statements: Statement[] = []
   for (const line of body.split('\n')) {
     const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('%%')) continue
+    if (trimmed.startsWith('%%')) {
+      if (trimmed.slice(2).trim()) return undefined
+      continue
+    }
+    if (!trimmed) continue
     const parsed = STATEMENTS.map(([pattern, read]) => {
       const match = pattern.exec(trimmed)
       return match && read(match)
@@ -173,7 +186,8 @@ function allowedSeriesMetrics(
  * - the first statement is `xychart` or `xychart-beta`, in lower case as
  *   Mermaid detects it, optionally `vertical`, and the rest are one `title`, one `x-axis`, at most one
  *   `y-axis` and one or two `bar` or `line` series of plain counts, besides
- *   blank lines and `%%` comments; a `%%{` directive anywhere keeps the chart;
+ *   blank lines and bare `%%` lines; a `%%` comment with any text, a `%%{`
+ *   directive or a lone carriage return anywhere keeps the chart;
  * - the x-axis comes before the first series: Mermaid binds a series written
  *   before it to the points 1, 2, … instead of the weeks;
  * - the title names merged pull requests, published releases, both, or Build

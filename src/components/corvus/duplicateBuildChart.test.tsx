@@ -603,6 +603,33 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
       ],
     ],
     [
+      'a `%%` comment the code block shows (#614 re-review 4)',
+      [
+        'xychart-beta',
+        '%% The December 14 count is provisional until CI import completes.',
+        'title "Build activity by week"',
+        weeks('"Week"'),
+        series('mergedPullRequests'),
+        series('publishedReleases'),
+      ],
+    ],
+    [
+      'a lone carriage return inside the counts (#614 re-review 4)',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests"',
+        weeks('"Week"'),
+        'line [' +
+          okRows[0].mergedPullRequests +
+          ',\r' +
+          okRows
+            .slice(1)
+            .map((row) => row.mergedPullRequests)
+            .join(', ') +
+          ']',
+      ],
+    ],
+    [
       'a third series',
       [
         'xychart-beta',
@@ -695,6 +722,25 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
       ],
     ],
     [
+      'a bare `%%` line',
+      [
+        'xychart-beta',
+        '%%',
+        'title "Weekly merged pull requests"',
+        weeks('"Week"'),
+        series('mergedPullRequests'),
+      ],
+    ],
+    [
+      'CRLF line endings',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests"',
+        weeks('"Week"'),
+        series('mergedPullRequests'),
+      ].map((line) => line + '\r'),
+    ],
+    [
       'a y-axis naming both series under Shipping activity',
       [
         'xychart',
@@ -712,6 +758,53 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
       okRows,
     )
     expect(onlyDuplicateBuildChart(chartOnly(body), okRows)).toBe(true)
+  })
+})
+
+describe('a `%%` comment a reader would see (#614 re-review 4)', () => {
+  const NOTE =
+    '%% The December 14 count is provisional until CI import completes.'
+  const commented = (prefix: string) =>
+    [
+      '```mermaid',
+      'xychart-beta',
+      NOTE,
+      'title "Weekly merged pull requests"',
+      'x-axis "Week" [' +
+        rows.map((row) => '"' + row.start + '"').join(', ') +
+        ']',
+      'line [' + rows.map((row) => row.mergedPullRequests).join(', ') + ']',
+      '```',
+    ].map((line) => prefix + line)
+
+  it.each([
+    ['in a quote', '> '],
+    ['in a list item', '  '],
+  ])('keeps the chart and its note %s', async (_label, prefix) => {
+    const nested =
+      prefix === '> '
+        ? commented(prefix)
+        : ['- Item.', '', ...commented(prefix)]
+    const hidden = await expectChartKept(
+      ['Intro.', '', ...nested, '', 'Outro.'].join('\n'),
+    )
+    expect(hidden.querySelector(MERMAID)).toHaveTextContent(
+      'The December 14 count is provisional',
+    )
+  })
+
+  it.each([
+    ['alone', ''],
+    ['alone in a quote', '> '],
+    ['alone in a list item', '- '],
+  ])('keeps the bubble for a reply that is the chart %s', (_label, prefix) => {
+    const reply = commented('')
+      .map((line, index) =>
+        prefix === '- ' ? (index === 0 ? '- ' : '  ') + line : prefix + line,
+      )
+      .join('\n')
+    expect(onlyDuplicateBuildChart(reply, rows)).toBe(false)
+    expect(buildReplyView(reply, rows, false).text).toBe(reply)
   })
 })
 
