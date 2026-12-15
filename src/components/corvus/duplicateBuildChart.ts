@@ -1,7 +1,11 @@
 import type { Code, Parent, Root, RootContent } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
-import { defaultRemarkPlugins, type StreamdownProps } from 'streamdown'
+import {
+  defaultRehypePlugins,
+  defaultRemarkPlugins,
+  type StreamdownProps,
+} from 'streamdown'
 import { unified, type Plugin } from 'unified'
 
 import type { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
@@ -282,12 +286,34 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
 // to `pre-0`, and React would remount it, dropping focus from its Copy Code
 // button (#614 re-review 2).
 const HIDDEN_COPY = 'hiddenBuildChartCopy'
+// The hast property that marks the slot as one this plugin hid. A `pre`
+// component reads it to tell a hidden copy from a code block that only
+// remounted (#614 re-review 5).
+const HIDDEN_COPY_PROPERTY = 'dataHiddenBuildChartCopy'
 
 function hiddenCopy(): RootContent {
   return {
     type: HIDDEN_COPY,
-    data: { hName: 'pre', hChildren: [] },
+    data: {
+      hName: 'pre',
+      hProperties: { [HIDDEN_COPY_PROPERTY]: true },
+      hChildren: [],
+    },
   } as unknown as RootContent
+}
+
+/**
+ * Whether a rendered `pre` is the slot of a copy that
+ * {@link remarkHideDuplicateBuildChart} hid, from the hast node Streamdown
+ * passes its `pre` component.
+ *
+ * @remarks Streamdown's `rehype-raw` rebuilds every element from its HTML,
+ * so the property arrives as an empty attribute value, not `true`.
+ */
+export function isHiddenBuildChartCopy(
+  node: { properties?: Record<string, unknown> } | undefined,
+): boolean {
+  return node?.properties?.[HIDDEN_COPY_PROPERTY] !== undefined
 }
 
 /**
@@ -370,6 +396,41 @@ export function remarkPluginsForBuildReply(rows: ShippingRows) {
     pluginsByRows.set(rows, plugins)
   }
   return plugins
+}
+
+type SanitizeSchema = { attributes?: Record<string, unknown[]> }
+
+let buildReplyRehypePlugins: StreamdownProps['rehypePlugins']
+
+/**
+ * The `rehypePlugins` for a reply shown beside a native Build figure (#614
+ * re-review 5): Streamdown's defaults, in order, with its sanitize schema
+ * also allowing the hidden-copy mark on a `pre`.
+ *
+ * @remarks Streamdown sanitizes with GitHub's schema, which drops every
+ * `data` property it does not list, the mark included. Passing
+ * `rehypePlugins` replaces the defaults, so each is kept and only the
+ * schema's `pre` attributes grow by one. Built once, on first use, so its
+ * identity never changes.
+ */
+export function rehypePluginsForBuildReply() {
+  buildReplyRehypePlugins ??= Object.entries(defaultRehypePlugins).map(
+    ([name, plugin]) => {
+      if (name !== 'sanitize' || !Array.isArray(plugin)) return plugin
+      const [sanitize, schema] = plugin as [unknown, SanitizeSchema]
+      return [
+        sanitize,
+        {
+          ...schema,
+          attributes: {
+            ...schema.attributes,
+            pre: [...(schema.attributes?.pre ?? []), HIDDEN_COPY_PROPERTY],
+          },
+        },
+      ] as typeof plugin
+    },
+  )
+  return buildReplyRehypePlugins
 }
 
 const replyParser = unified().use(remarkParse).use(remarkGfm)
@@ -458,6 +519,7 @@ export function buildReplyView(
   text: string
   className?: string
   remarkPlugins?: StreamdownProps['remarkPlugins']
+  rehypePlugins?: StreamdownProps['rehypePlugins']
 } {
   if (!rows) return { text: rawText }
   // A Build answer with no text yet shows only its figure.
@@ -467,5 +529,6 @@ export function buildReplyView(
     text: settledReplyIsOnlyCopies(rawText, rows) ? '' : rawText,
     className: SETTLED_BUILD_REPLY,
     remarkPlugins: remarkPluginsForBuildReply(rows),
+    rehypePlugins: rehypePluginsForBuildReply(),
   }
 }

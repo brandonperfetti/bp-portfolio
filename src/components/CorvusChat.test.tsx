@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CorvusChat from '@/components/CorvusChat'
 import { requestedBuildPresentation } from '@/components/corvus/buildPresentation'
 import {
+  rehypePluginsForBuildReply,
   remarkHideDuplicateBuildChart,
   remarkPluginsForBuildReply,
 } from '@/components/corvus/duplicateBuildChart'
@@ -71,17 +72,24 @@ vi.mock('ai', () => ({
 }))
 // The stub records the remark plugins it was given; what they do to a real
 // render is `corvus/duplicateBuildChart.test.tsx`'s to prove.
-const streamdownPlugins = vi.hoisted(() => ({ last: undefined as unknown }))
+const streamdownPlugins = vi.hoisted(() => ({
+  last: undefined as unknown,
+  rehype: undefined as unknown,
+}))
 vi.mock('streamdown', () => ({
   defaultRemarkPlugins: {},
+  defaultRehypePlugins: {},
   Streamdown: ({
     children,
     remarkPlugins,
+    rehypePlugins,
   }: {
     children: React.ReactNode
     remarkPlugins?: unknown
+    rehypePlugins?: unknown
   }) => {
     streamdownPlugins.last = remarkPlugins
+    streamdownPlugins.rehype = rehypePlugins
     return <div>{children}</div>
   },
 }))
@@ -364,6 +372,9 @@ describe('CorvusChat', () => {
       remarkHideDuplicateBuildChart,
       rows,
     ])
+    // Streamdown's defaults with the hidden-copy mark allowed (#614
+    // re-review 5).
+    expect(streamdownPlugins.rehype).toBe(rehypePluginsForBuildReply())
     expect(screen.getByText(/A real answer/)).toHaveTextContent(
       'The source is Build.',
     )
@@ -405,6 +416,7 @@ describe('CorvusChat', () => {
 
     expect(screen.getByText(/xychart-beta/)).toBeInTheDocument()
     expect(streamdownPlugins.last).toBeUndefined()
+    expect(streamdownPlugins.rehype).toBeUndefined()
 
     chatState.status = 'ready'
     rerender(<CorvusChat />)

@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   buildReplyView,
+  isHiddenBuildChartCopy,
   onlyDuplicateBuildChart,
+  rehypePluginsForBuildReply,
   remarkPluginsForBuildReply,
   type ShippingRows,
 } from '@/components/corvus/duplicateBuildChart'
@@ -67,7 +69,10 @@ function normalize(html: string) {
 
 function renderBoth(markdown: string, chartRows = rows) {
   const hidden = render(
-    <Streamdown remarkPlugins={remarkPluginsForBuildReply(chartRows)}>
+    <Streamdown
+      rehypePlugins={rehypePluginsForBuildReply()}
+      remarkPlugins={remarkPluginsForBuildReply(chartRows)}
+    >
       {markdown}
     </Streamdown>,
   ).container
@@ -1072,5 +1077,46 @@ describe('a finished reply in the history (#614 re-review 2)', () => {
     } finally {
       parse.mockRestore()
     }
+  })
+})
+
+describe('the slot a hidden copy leaves (#614 re-review 5)', () => {
+  type PreNode = { properties?: Record<string, unknown> }
+  /** Whether each `pre` Streamdown renders is marked as a hidden copy. */
+  function preMarks(markdown: string, withRehype: boolean) {
+    const marks: boolean[] = []
+    const Pre = ({ node }: { node?: PreNode }) => {
+      marks.push(isHiddenBuildChartCopy(node))
+      return null
+    }
+    render(
+      <Streamdown
+        components={{ pre: Pre }}
+        rehypePlugins={withRehype ? rehypePluginsForBuildReply() : undefined}
+        remarkPlugins={remarkPluginsForBuildReply(rows)}
+      >
+        {markdown}
+      </Streamdown>,
+    )
+    return marks
+  }
+  const reply = [
+    'Intro.',
+    '',
+    chartOnly(chartBody()),
+    '',
+    '```sh',
+    'pnpm test',
+    '```',
+  ].join('\n')
+
+  it('marks the hidden copy’s `pre`, and no other', () => {
+    expect([...new Set(preMarks(reply, true))].sort()).toEqual([false, true])
+    expect(preMarks(chartOnly(chartBody()), true)).not.toContain(false)
+    expect(preMarks('```sh\npnpm test\n```', true)).not.toContain(true)
+  })
+
+  it('loses the mark to Streamdown’s default sanitize schema', () => {
+    expect(preMarks(reply, false)).not.toContain(true)
   })
 })

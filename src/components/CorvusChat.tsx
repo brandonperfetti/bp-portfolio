@@ -42,7 +42,10 @@ import {
   requestedBuildPresentation,
   type BuildPresentation,
 } from '@/components/corvus/buildPresentation'
-import { buildReplyView } from '@/components/corvus/duplicateBuildChart'
+import {
+  buildReplyView,
+  isHiddenBuildChartCopy,
+} from '@/components/corvus/duplicateBuildChart'
 import { RavenMark } from '@/components/corvus/RavenMark'
 import { Button } from '@/components/ui/button'
 import {
@@ -154,88 +157,187 @@ function handFocusToBuildFigure(element: HTMLElement | null) {
   }
 }
 
-/** What the start marker saw focused as a code block began to go. */
+/** Whether focus has fallen to the page body, or to nothing. */
+function focusFellToBody() {
+  const active = document.activeElement
+  return !active || active === document.body
+}
+
+const CODE_BLOCK = '[data-streamdown="code-block"]'
+const FOCUSABLE =
+  'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
+
+/** The code blocks in a column with a given block's language and text. */
+function codeBlocksLike(
+  column: Element,
+  language: string | undefined,
+  text: string | null,
+) {
+  return [...column.querySelectorAll<HTMLElement>(CODE_BLOCK)].filter(
+    (block) =>
+      block.dataset.language === language && block.textContent === text,
+  )
+}
+
+/**
+ * What the start marker saw focused as a code block began to go: the
+ * element, the message column it sits in, and, for a control in a code
+ * block, where to find its twin if the block comes back.
+ */
 type BlockRemoval = {
   focused: Element
   column: Element | null | undefined
+  restore?: () => void
 } | null
 
+/** A `pre`'s focus bookkeeping, shared with its two markers. */
+type PreSlot = {
+  /** Recorded by the start marker while the block is still in the page. */
+  removal: BlockRemoval
+  /** Left by the end marker for the `pre` when its block went and it stayed. */
+  pending: BlockRemoval
+  /** Set by the `pre`'s own cleanup, which runs before its markers'. */
+  unmounting: boolean
+}
+
 /**
- * The start of a code block's removal: records the focused element, and the
- * message column it sits in, before the block leaves the document.
+ * Record the focused element as a block begins to go and, when it is a
+ * control in a code block, how to focus the same control in a block of the
+ * same language and text at the same place among such blocks in the column.
+ */
+function recordFocus(): BlockRemoval {
+  const focused = document.activeElement
+  if (!focused || focused === document.body) return null
+  const column = focused.closest('[data-slot="message-content"]')?.parentElement
+  const block = focused.closest<HTMLElement>(CODE_BLOCK)
+  if (!column || !block) return { focused, column }
+  const language = block.dataset.language
+  const text = block.textContent
+  const ordinal = codeBlocksLike(column, language, text).indexOf(block)
+  const control = [...block.querySelectorAll(FOCUSABLE)].indexOf(focused)
+  return {
+    focused,
+    column,
+    restore: () => {
+      if (!column.isConnected || !focusFellToBody()) return
+      const twin = codeBlocksLike(column, language, text)[ordinal]
+      const target = twin?.querySelectorAll(FOCUSABLE)[control]
+      if (target instanceof HTMLElement) target.focus()
+    },
+  }
+}
+
+/**
+ * The start of a code block's removal: records the focused element before
+ * the block leaves the document.
  *
  * @remarks Renders nothing. {@link CorvusMarkdownPre} places it before the
  * block and {@link BlockRemovalEnd} after it. React runs a removed sibling's
  * layout-effect cleanup, then removes the next sibling's elements, in order,
  * so this cleanup runs while the block is still in the document.
  */
-function BlockRemovalStart({ removal }: { removal: RefObject<BlockRemoval> }) {
+function BlockRemovalStart({ slot }: { slot: RefObject<PreSlot> }) {
   useLayoutEffect(
     () => () => {
-      const focused = document.activeElement
-      removal.current =
-        focused && focused !== document.body
-          ? {
-              focused,
-              column: focused.closest('[data-slot="message-content"]')
-                ?.parentElement,
-            }
-          : null
+      slot.current.removal = recordFocus()
     },
-    [removal],
+    [slot],
   )
   return null
 }
 
 /**
- * The end of a code block's removal: if the element focused at its start has
- * left the document with the block and focus fell to the page body, focus
- * moves to the native Build figure beside the reply.
+ * The end of a code block's removal: whether the element focused at its start
+ * left the document with the block, leaving focus on the page body, and if
+ * so, what becomes of focus.
  *
  * @remarks Only the block between the two markers leaves the document between
  * their cleanups, so a focused element that was connected at the start and is
- * not at the end was inside that block. With no figure, nothing moves.
+ * not at the end was inside that block. When the `pre` itself is going, the
+ * block is not hidden but remounting: Streamdown regroups a reply's blocks
+ * when, for one, a footnote arrives, and every code block in it comes back
+ * with new elements (#614 re-review 5). Focus then returns to the same
+ * control in the block that comes back, once React has added it, or stays
+ * where it fell when none matches. When the `pre` stays, its block went
+ * because its slot changed, and the `pre` decides.
  */
-function BlockRemovalEnd({ removal }: { removal: RefObject<BlockRemoval> }) {
+function BlockRemovalEnd({ slot }: { slot: RefObject<PreSlot> }) {
   useLayoutEffect(
     () => () => {
-      const pending = removal.current
-      removal.current = null
-      if (!pending || pending.focused.isConnected) return
-      const active = document.activeElement
-      if (active && active !== document.body) return
-      focusBuildFigureIn(pending.column)
+      const removal = slot.current.removal
+      slot.current.removal = null
+      const left =
+        removal && !removal.focused.isConnected && focusFellToBody()
+          ? removal
+          : null
+      if (slot.current.unmounting) {
+        if (left?.restore) queueMicrotask(left.restore)
+        return
+      }
+      slot.current.pending = left
     },
-    [removal],
+    [slot],
   )
   return null
 }
 
 /**
  * The `pre` Streamdown renders for a fenced code block: Streamdown 2.5.0's own
- * (it marks its child `data-block`), between two markers that hand focus to
- * the Build figure when the block goes.
+ * (it marks its child `data-block`), between two markers that follow focus
+ * when the block goes.
  *
  * @remarks When a reply settles, its Mermaid copy of the Build figure is
- * hidden: the copy's `pre` stays in its slot and loses its child (#610). A
- * reader on the copy's Copy Code button would be left on the page body. The
- * reply's bubble has its own handoff ({@link handFocusToBuildFigure}), but
- * the bubble stays when prose stays. Streamdown applies a new text's blocks in
- * a transition, so when the last text and the end of the stream arrive
- * together, the copy goes one commit after the reply settles (#614 re-review
- * 4): no check on the reply's own commit can see it. The markers are removed
- * with the block itself, in that commit, whichever it is.
+ * hidden: the copy's `pre` stays in its slot and loses its child, and the
+ * plugin marks the slot as a hidden copy (#610). A reader on the copy's Copy
+ * Code button would be left on the page body, so focus moves to the figure.
+ * The reply's bubble has its own handoff ({@link handFocusToBuildFigure}),
+ * but the bubble stays when prose stays. Streamdown applies a new text's
+ * blocks in a transition, so when the last text and the end of the stream
+ * arrive together, the copy goes one commit after the reply settles (#614
+ * re-review 4): no check on the reply's own commit can see it. The markers
+ * are removed with the block itself, in that commit, whichever it is, and
+ * this `pre`'s layout effect runs after them in the same commit.
+ *
+ * Only a slot the plugin hid sends focus to the figure. A block that stays
+ * visible but remounts takes this whole `pre` with it, and its focus returns
+ * to the block that replaces it (#614 re-review 5).
  */
-function CorvusMarkdownPre({ children }: { children?: ReactNode }) {
-  const removal = useRef<BlockRemoval>(null)
+function CorvusMarkdownPre({
+  children,
+  node,
+}: {
+  children?: ReactNode
+  node?: { properties?: Record<string, unknown> }
+}) {
+  const slot = useRef<PreSlot>({
+    removal: null,
+    pending: null,
+    unmounting: false,
+  })
+  const hiddenCopy = isHiddenBuildChartCopy(node)
+  // Declared first: on removal, React runs a component's layout cleanups
+  // before its children's, so the markers see `unmounting`.
+  useLayoutEffect(() => {
+    const current = slot.current
+    current.unmounting = false
+    return () => {
+      current.unmounting = true
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const pending = slot.current.pending
+    slot.current.pending = null
+    if (hiddenCopy && pending && focusFellToBody())
+      focusBuildFigureIn(pending.column)
+  }, [hiddenCopy])
   if (!isValidElement(children)) return children
   return (
     <>
-      <BlockRemovalStart removal={removal} />
+      <BlockRemovalStart slot={slot} />
       {cloneElement(children as ReactElement<{ 'data-block'?: string }>, {
         'data-block': 'true',
       })}
-      <BlockRemovalEnd removal={removal} />
+      <BlockRemovalEnd slot={slot} />
     </>
   )
 }
@@ -1027,6 +1129,7 @@ export default function CorvusChat({
                             className={reply.className}
                             components={CORVUS_MARKDOWN_COMPONENTS}
                             remarkPlugins={reply.remarkPlugins}
+                            rehypePlugins={reply.rehypePlugins}
                           >
                             {text}
                           </Streamdown>

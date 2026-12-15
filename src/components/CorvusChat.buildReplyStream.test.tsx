@@ -40,14 +40,31 @@ const frames = (...chunks: object[]) =>
     chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(''),
   )
 
+const chart = shippingChart()
+const counts = chart.rows.map((row) => row.mergedPullRequests)
+const half = Math.ceil(counts.length / 2)
+
+/** Prose, then a matching copy whose series is still unfinished. */
+const UNFINISHED_COPY = [
+  'A summary.',
+  '',
+  '```mermaid',
+  'xychart-beta',
+  'title "Weekly merged pull requests"',
+  'x-axis "Week" [' +
+    chart.rows.map((row) => '"' + row.start + '"').join(', ') +
+    ']',
+  'line [' + counts.slice(0, half).join(', ') + ', ',
+].join('\n')
+/** The copy's remaining counts and its closing fence. */
+const COPY_END = counts.slice(half).join(', ') + ']\n```'
+
 /**
  * A UI-message-stream response whose body the test writes: the Build figure
- * and the start of the reply at once, the rest on `finish`.
+ * and `opening`, the start of the reply, at once; `closing` and the end of
+ * the stream, in one chunk, on `finish`.
  */
-function controlledResponse() {
-  const chart = shippingChart()
-  const counts = chart.rows.map((row) => row.mergedPullRequests)
-  const half = Math.ceil(counts.length / 2)
+function controlledResponse(opening = UNFINISHED_COPY, closing = COPY_END) {
   let controller!: ReadableStreamDefaultController<Uint8Array>
   const body = new ReadableStream<Uint8Array>({
     start(streamController) {
@@ -76,22 +93,7 @@ function controlledResponse() {
         },
       },
       { type: 'text-start', id: 'answer' },
-      {
-        type: 'text-delta',
-        id: 'answer',
-        // Prose, then a matching copy whose series is still unfinished.
-        delta: [
-          'A summary.',
-          '',
-          '```mermaid',
-          'xychart-beta',
-          'title "Weekly merged pull requests"',
-          'x-axis "Week" [' +
-            chart.rows.map((row) => '"' + row.start + '"').join(', ') +
-            ']',
-          'line [' + counts.slice(0, half).join(', ') + ', ',
-        ].join('\n'),
-      },
+      { type: 'text-delta', id: 'answer', delta: opening },
     ),
   )
   return {
@@ -102,15 +104,11 @@ function controlledResponse() {
         'x-vercel-ai-ui-message-stream': 'v1',
       },
     }),
-    /** The remaining counts, the closing fence and the end, in one chunk. */
+    /** `closing` and the end of the stream, in one chunk. */
     finish() {
       const rest = new Uint8Array([
         ...frames(
-          {
-            type: 'text-delta',
-            id: 'answer',
-            delta: counts.slice(half).join(', ') + ']\n```',
-          },
+          { type: 'text-delta', id: 'answer', delta: closing },
           { type: 'text-end', id: 'answer' },
           { type: 'finish' },
         ),
@@ -173,4 +171,63 @@ describe('a Build reply whose last text and end arrive together (#614 re-review 
       ),
     )
   })
+})
+
+/**
+ * #614 re-review 5 — a code block that stays visible keeps focus.
+ *
+ * @remarks A footnote makes Streamdown parse the reply as one block instead
+ * of one per paragraph, so the last chunk regroups the reply's blocks and
+ * remounts every code block in it. The block is still on screen with a new
+ * Copy Code button; only a block the plugin hid hands focus to the figure.
+ */
+describe('a code block that remounts when the reply ends (#614 re-review 5)', () => {
+  const FOOTNOTE = '\n\nSee notes[^1].\n\n[^1]: From Build.'
+
+  it.each([
+    ['an `sh` block', 'sh', 'pnpm test'],
+    ['an unrelated Mermaid flowchart', 'mermaid', 'flowchart LR\n  A --> B'],
+  ])(
+    'keeps focus on the Copy Code button of %s',
+    async (_label, language, code) => {
+      stream = controlledResponse(
+        ['A summary.', '', '```' + language, code, '```'].join('\n'),
+        FOOTNOTE,
+      )
+      const block = `[data-streamdown="code-block"][data-language="${language}"]`
+      const blockCopyCode = () =>
+        document.querySelector<HTMLElement>(`${block} ${COPY_CODE}`)
+      render(
+        <StrictMode>
+          <CorvusChat />
+        </StrictMode>,
+      )
+      await userEvent.type(
+        screen.getByLabelText('Message Corvus'),
+        'Show my Build activity',
+      )
+      await userEvent.click(screen.getByRole('button', { name: /send/i }))
+
+      await waitFor(() => expect(blockCopyCode()).not.toBeNull())
+      const copyCode = blockCopyCode()!
+      copyCode.focus()
+      expect(document.activeElement).toBe(copyCode)
+
+      stream.finish()
+
+      await waitFor(() =>
+        expect(screen.getByText('From Build.')).toBeInTheDocument(),
+      )
+      // The block was remounted, not kept: its Copy Code button is new.
+      await waitFor(() => expect(blockCopyCode()).not.toBe(copyCode))
+      expect(copyCode.isConnected).toBe(false)
+      expect(document.querySelector(block)).toHaveTextContent(
+        code.replace(/\s+/g, ' '),
+      )
+      await waitFor(() => expect(document.activeElement).toBe(blockCopyCode()))
+      expect(
+        screen.getByRole('button', { name: 'View source on Build' }),
+      ).not.toHaveFocus()
+    },
+  )
 })
