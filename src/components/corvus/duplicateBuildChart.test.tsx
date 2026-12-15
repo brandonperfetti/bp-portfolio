@@ -1,13 +1,15 @@
-import { render, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { Streamdown } from 'streamdown'
 import { describe, expect, it } from 'vitest'
 
 import {
+  buildReplyView,
   onlyDuplicateBuildChart,
   remarkPluginsForBuildReply,
   type ShippingRows,
 } from '@/components/corvus/duplicateBuildChart'
 import { activityResponse } from '@/lib/ai/build/contract'
+import okActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
 import partialActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.partial.json'
 import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
 
@@ -23,20 +25,34 @@ import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
  * (#585 release review F3, F2, F3a, F3b).
  */
 
-const rows: ShippingRows = (() => {
-  const input = activityResponse.parse(partialActivity)
+function rowsOf(fixture: unknown): ShippingRows {
+  const input = activityResponse.parse(fixture)
   if (input.status !== 'ok') throw new Error('Expected parsed activity')
   return projectWeeklyShipping(input).rows
-})()
+}
 
-function chartBody(chartRows = rows) {
+// Merged pull requests only; its releases series is unavailable.
+const rows = rowsOf(partialActivity)
+// Both series, which differ in most weeks.
+const okRows = rowsOf(okActivity)
+
+type Metric = 'mergedPullRequests' | 'publishedReleases'
+
+function chartBody(
+  chartRows = rows,
+  title = 'Weekly merged pull requests',
+  metrics: Metric[] = ['mergedPullRequests'],
+) {
   return [
     'xychart-beta',
-    'title "Weekly merged pull requests"',
+    'title "' + title + '"',
     'x-axis "Week" [' +
       chartRows.map((row) => '"' + row.start + '"').join(', ') +
       ']',
-    'line [' + chartRows.map((row) => row.mergedPullRequests).join(', ') + ']',
+    ...metrics.map(
+      (metric) =>
+        'line [' + chartRows.map((row) => row[metric]).join(', ') + ']',
+    ),
   ]
 }
 
@@ -48,9 +64,9 @@ function normalize(html: string) {
   return html.replace(/\s*\n\s*/g, '')
 }
 
-function renderBoth(markdown: string) {
+function renderBoth(markdown: string, chartRows = rows) {
   const hidden = render(
-    <Streamdown remarkPlugins={remarkPluginsForBuildReply(rows)}>
+    <Streamdown remarkPlugins={remarkPluginsForBuildReply(chartRows)}>
       {markdown}
     </Streamdown>,
   ).container
@@ -59,8 +75,12 @@ function renderBoth(markdown: string) {
 }
 
 /** The chart is gone, and everything else matches the unfiltered render. */
-async function expectChartHidden(markdown: string, charts = 1) {
-  const { hidden, plain } = renderBoth(markdown)
+async function expectChartHidden(
+  markdown: string,
+  charts = 1,
+  chartRows = rows,
+) {
+  const { hidden, plain } = renderBoth(markdown, chartRows)
   await waitFor(() => {
     const expected = plain.cloneNode(true) as HTMLElement
     const copies = [...expected.querySelectorAll(MERMAID)].filter((block) =>
@@ -75,8 +95,8 @@ async function expectChartHidden(markdown: string, charts = 1) {
 }
 
 /** The chart still renders, and the whole reply matches the unfiltered render. */
-async function expectChartKept(markdown: string) {
-  const { hidden, plain } = renderBoth(markdown)
+async function expectChartKept(markdown: string, chartRows = rows) {
+  const { hidden, plain } = renderBoth(markdown, chartRows)
   await waitFor(() => {
     expect(hidden.querySelector(MERMAID)).not.toBeNull()
     expect(normalize(hidden.innerHTML)).toBe(normalize(plain.innerHTML))
@@ -302,5 +322,95 @@ describe('onlyDuplicateBuildChart', () => {
         rows,
       ),
     ).toBe(false)
+  })
+})
+
+/**
+ * What `CorvusChat` renders for a reply beside the native figure: a bubble
+ * only when text remains, through the same `buildReplyView` and the real
+ * Streamdown.
+ */
+function Reply({
+  raw,
+  chartRows = rows,
+  streaming = false,
+}: {
+  raw: string
+  chartRows?: ShippingRows
+  streaming?: boolean
+}) {
+  const { text, key, remarkPlugins } = buildReplyView(raw, chartRows, streaming)
+  return text ? (
+    <div data-testid="bubble">
+      <Streamdown key={key} remarkPlugins={remarkPlugins}>
+        {text}
+      </Streamdown>
+    </div>
+  ) : null
+}
+
+const chartOnly = (body: string[]) => ['```mermaid', ...body, '```'].join('\n')
+
+describe('a reply that is still streaming (#614 review)', () => {
+  it('hides a copy once, when the reply ends, and never flickers', async () => {
+    const body = chartBody(okRows, 'Build activity', [
+      'mergedPullRequests',
+      'publishedReleases',
+    ])
+    const lines = ['```mermaid', ...body]
+    // Successive deltas: each statement, a half-written second series, and
+    // the closing fence.
+    const deltas = [
+      ...lines.map((_, index) => lines.slice(0, index + 1).join('\n')),
+      [...lines.slice(0, -1), 'line ['].join('\n'),
+      [...lines, '```'].join('\n'),
+    ].sort((a, b) => a.length - b.length)
+
+    // Without the wait, a finished-reply check on each delta hides the bubble,
+    // shows it again on `line [`, and hides it again: the flicker.
+    const eager = deltas.map(
+      (delta) => buildReplyView(delta, okRows, false).text !== '',
+    )
+    expect(eager.join()).toMatch(/false.*true.*false/)
+
+    const { rerender } = render(
+      <Reply raw={deltas[0]} chartRows={okRows} streaming />,
+    )
+    // The bubble shows at every delta while the reply streams.
+    for (const delta of deltas) {
+      rerender(<Reply raw={delta} chartRows={okRows} streaming />)
+      expect(screen.getByTestId('bubble')).toBeInTheDocument()
+    }
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('bubble').querySelector(MERMAID),
+      ).not.toBeNull(),
+    )
+    // The finished reply is only the copy: it goes, once.
+    rerender(<Reply raw={deltas.at(-1)!} chartRows={okRows} />)
+    expect(screen.queryByTestId('bubble')).toBeNull()
+  })
+
+  it('hides a copy beside prose only when the reply ends', async () => {
+    const raw = [
+      'A real answer.',
+      '',
+      chartOnly(chartBody()),
+      '',
+      'The source is Build.',
+    ].join('\n')
+    const { rerender } = render(<Reply raw={raw} streaming />)
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('bubble').querySelector(MERMAID),
+      ).not.toBeNull(),
+    )
+    rerender(<Reply raw={raw} />)
+    await waitFor(() =>
+      expect(screen.getByTestId('bubble').querySelector(MERMAID)).toBeNull(),
+    )
+    expect(screen.getByTestId('bubble')).toHaveTextContent(
+      /A real answer\.\s*The source is Build\./,
+    )
   })
 })

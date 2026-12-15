@@ -390,6 +390,30 @@ describe('CorvusChat', () => {
     )
   })
 
+  it('hides a copy only once the reply has finished streaming', () => {
+    // #614 review: while a fence may still be open, a growing copy matched,
+    // failed and matched again, so neither path hides anything mid-stream.
+    chatState.messages = [
+      activityAnswer({
+        type: 'text',
+        text: ['```mermaid', ...buildMermaidBody(), '```'].join('\n'),
+      }),
+    ]
+    chatState.status = 'streaming'
+    const { rerender } = render(<CorvusChat />)
+
+    expect(screen.getByText(/xychart-beta/)).toBeInTheDocument()
+    expect(streamdownPlugins.last).toBeUndefined()
+
+    chatState.status = 'ready'
+    rerender(<CorvusChat />)
+
+    expect(screen.queryByText(/xychart-beta/)).not.toBeInTheDocument()
+    expect(
+      document.querySelector('[data-slot="message-copy-button"]'),
+    ).toBeNull()
+  })
+
   it('reformats the latest chart locally and sends changed-window questions normally', async () => {
     const user = userEvent.setup()
     const original = activityAnswer()

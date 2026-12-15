@@ -445,9 +445,12 @@ export const BuildActivityFormats: Story = {
         canvas.getByText(/Merged pull requests in 2020/),
       ).toBeVisible()
       await expect(canvas.getByText('The source is Build.')).toBeVisible()
-      await expect(
-        canvas.queryByText(/Merged pull requests, copied/),
-      ).not.toBeInTheDocument()
+      // Hidden once the reply has finished streaming (#614 review).
+      await waitFor(() =>
+        expect(
+          canvas.queryByText(/Merged pull requests, copied/),
+        ).not.toBeInTheDocument(),
+      )
       const conversation = canvas.getByRole('log')
       await expect(conversation.scrollWidth).toBeLessThanOrEqual(
         conversation.clientWidth,

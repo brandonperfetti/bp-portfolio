@@ -36,10 +36,7 @@ import {
   requestedBuildPresentation,
   type BuildPresentation,
 } from '@/components/corvus/buildPresentation'
-import {
-  onlyDuplicateBuildChart,
-  remarkPluginsForBuildReply,
-} from '@/components/corvus/duplicateBuildChart'
+import { buildReplyView } from '@/components/corvus/duplicateBuildChart'
 import { RavenMark } from '@/components/corvus/RavenMark'
 import { Button } from '@/components/ui/button'
 import {
@@ -851,15 +848,15 @@ export default function CorvusChat({
             const buildChart = isAssistant
               ? buildChartForMessage(message, messages)
               : undefined
-            const rawText = messageText(message)
             // A reply that is only a copy of the native chart needs no
-            // bubble of its own; the figure below carries it.
-            const text =
-              buildChart &&
-              (!rawText.trim() ||
-                onlyDuplicateBuildChart(rawText, buildChart.chart.rows))
-                ? ''
-                : rawText
+            // bubble of its own; the figure below carries it. Both are
+            // decided once the reply has finished streaming.
+            const reply = buildReplyView(
+              messageText(message),
+              buildChart?.chart.rows,
+              isActiveReply,
+            )
+            const { text } = reply
             return (
               <Message key={message.id} from={from}>
                 {isAssistant && (
@@ -896,14 +893,9 @@ export default function CorvusChat({
                             citation could not be a real anchor until its link
                             component was replaced outright. */}
                           <Streamdown
+                            key={reply.key}
                             components={CORVUS_MARKDOWN_COMPONENTS}
-                            remarkPlugins={
-                              buildChart
-                                ? remarkPluginsForBuildReply(
-                                    buildChart.chart.rows,
-                                  )
-                                : undefined
-                            }
+                            remarkPlugins={reply.remarkPlugins}
                           >
                             {text}
                           </Streamdown>

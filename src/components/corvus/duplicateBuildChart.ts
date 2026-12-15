@@ -171,3 +171,39 @@ export function onlyDuplicateBuildChart(
   hideDuplicateBuildChart(tree, rows)
   return !hasContent(tree)
 }
+
+/**
+ * How a reply renders beside a native Build figure (#610): the text for its
+ * bubble, and the `remarkPlugins` for its `Streamdown`.
+ *
+ * @remarks Both removal paths wait until the reply has finished streaming.
+ * While it streams, a fence may still be open, and Streamdown closes an open
+ * fence before parsing, so a growing chart matched, failed on a half-written
+ * `line [` and matched again: the chart, and a chart-only bubble, flickered in
+ * and out (#614 review). A copy therefore shows while the reply streams and
+ * is hidden once, when it ends. `rows` is undefined when the message has no
+ * native figure, and the reply then renders as written.
+ *
+ * Pass `key` to the `Streamdown` as well as `remarkPlugins`: Streamdown's
+ * memo compares its text but not its plugins, so when the reply ends with
+ * its text unchanged, only a new key makes the plugins apply.
+ */
+export function buildReplyView(
+  rawText: string,
+  rows: ShippingRows | undefined,
+  streaming: boolean,
+): {
+  text: string
+  key: 'reply' | 'build-reply'
+  remarkPlugins?: StreamdownProps['remarkPlugins']
+} {
+  if (!rows) return { text: rawText, key: 'reply' }
+  // A Build answer with no text yet shows only its figure.
+  if (!rawText.trim()) return { text: '', key: 'reply' }
+  if (streaming) return { text: rawText, key: 'reply' }
+  return {
+    text: onlyDuplicateBuildChart(rawText, rows) ? '' : rawText,
+    key: 'build-reply',
+    remarkPlugins: remarkPluginsForBuildReply(rows),
+  }
+}
