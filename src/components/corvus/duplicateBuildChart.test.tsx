@@ -655,7 +655,7 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
     [
       'a y-axis naming its one series, in bars',
       [
-        'xychart-beta horizontal',
+        'xychart-beta vertical',
         'title "Weekly Merged PRs"',
         weeks('Weeks'),
         'y-axis "Merged pull requests per week"',
@@ -809,5 +809,40 @@ describe('a reply empty before any removal (#614 review)', () => {
       ),
     )
     expect(screen.getByTestId('bubble')).not.toHaveTextContent('xychart')
+  })
+})
+
+describe('two series with the same counts (#614 re-review 2)', () => {
+  // Both metrics agree in every week, so either series is a copy of either.
+  const sameRows = okRows.map((row) => ({
+    ...row,
+    publishedReleases: row.mergedPullRequests,
+  }))
+  const counts =
+    'bar [' + sameRows.map((row) => row.mergedPullRequests).join(', ') + ']'
+  const weeks =
+    'x-axis "Week" [' +
+    sameRows.map((row) => '"' + row.start + '"').join(', ') +
+    ']'
+
+  it.each([
+    'Weekly merged pull requests and published releases',
+    'Build activity',
+  ])('keeps the same series twice under %s', async (title) => {
+    const body = ['xychart-beta', `title "${title}"`, weeks, counts, counts]
+    await expectChartKept(
+      ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
+      sameRows,
+    )
+    expect(onlyDuplicateBuildChart(chartOnly(body), sameRows)).toBe(false)
+  })
+
+  it('still hides one series of them', async () => {
+    const body = ['xychart-beta', 'title "Build activity"', weeks, counts]
+    await expectChartHidden(
+      ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
+      1,
+      sameRows,
+    )
   })
 })

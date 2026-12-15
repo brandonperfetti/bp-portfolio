@@ -1,0 +1,306 @@
+import { realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+import type { Code } from 'mdast'
+import { beforeAll, describe, expect, it } from 'vitest'
+
+import {
+  isDuplicateBuildChart,
+  type ShippingRows,
+} from '@/components/corvus/duplicateBuildChart'
+import { activityResponse } from '@/lib/ai/build/contract'
+import okActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
+import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
+
+/**
+ * #614 re-review 2 — a chart is hidden only when Mermaid would draw it as the
+ * figure's data.
+ *
+ * @remarks Each case is read twice: by the matcher, and by the Mermaid that
+ * Streamdown renders with (its own dependency, 11.17.0 when written), through
+ * Mermaid's own preprocessing, parser and chart database. A case the matcher
+ * hides must parse, in Mermaid, to no configuration, a vertical chart, the
+ * snapshot's weeks as the x-axis, and series that each plot one metric's
+ * counts against those weeks within the y-axis range. Each case kept for a
+ * drawing reason must fail that check in Mermaid too, so the reason is
+ * measured, not assumed. A few cases are kept although Mermaid would draw the
+ * same chart: the matcher is an allowlist, and keeping a copy is harmless.
+ */
+
+type Mermaid = {
+  initialize(config: object): void
+  parse(text: string): Promise<{ config?: object } | false>
+  mermaidAPI: {
+    reset(): void
+    getDiagramFromText(text: string): Promise<{ type: string; db: ChartDb }>
+  }
+}
+type ChartDb = {
+  getChartConfig(): { chartOrientation: string }
+  getXYChartData(): {
+    xAxis: { type: string; categories?: string[] }
+    yAxis: { type: string; min: number; max: number }
+    plots: {
+      type: string
+      title: string
+      data: [string, number][]
+      pointLabels?: string[]
+    }[]
+  }
+}
+
+let mermaid: Mermaid
+
+beforeAll(async () => {
+  // The Mermaid Streamdown itself resolves, not a second copy.
+  const streamdown = realpathSync(path.resolve('node_modules/streamdown'))
+  const entry = createRequire(path.join(streamdown, 'package.json')).resolve(
+    'mermaid',
+  )
+  mermaid = (await import(pathToFileURL(entry).href)).default
+  mermaid.initialize({ startOnLoad: false })
+})
+
+/** What Mermaid draws from a chart body, read from its own chart database. */
+async function drawn(body: string) {
+  // A directive or front matter changes the global config; start clean.
+  mermaid.mermaidAPI.reset()
+  const parsed = await mermaid.parse(body)
+  const config = parsed ? (parsed.config ?? {}) : {}
+  const diagram = await mermaid.mermaidAPI.getDiagramFromText(body)
+  const result = {
+    type: diagram.type,
+    config,
+    orientation: diagram.db.getChartConfig().chartOrientation,
+    data: structuredClone(diagram.db.getXYChartData()),
+  }
+  mermaid.mermaidAPI.reset()
+  return result
+}
+
+/** Whether Mermaid's reading of a chart plots the figure's data, unchanged. */
+function drawsTheFigure(
+  chart: Awaited<ReturnType<typeof drawn>>,
+  chartRows: ShippingRows,
+) {
+  const { xAxis, yAxis, plots } = chart.data
+  const weeks = chartRows.map((row) => row.start)
+  const metricCounts = (['mergedPullRequests', 'publishedReleases'] as const)
+    .map((metric) => chartRows.map((row) => row[metric]))
+    .map((counts) => JSON.stringify(counts))
+  const values = plots.flatMap((plot) => plot.data.map(([, value]) => value))
+  return (
+    chart.type === 'xychart' &&
+    Object.keys(chart.config).length === 0 &&
+    chart.orientation === 'vertical' &&
+    xAxis.type === 'band' &&
+    JSON.stringify(xAxis.categories) === JSON.stringify(weeks) &&
+    yAxis.min <= yAxis.max &&
+    values.every((value) => value >= yAxis.min && value <= yAxis.max) &&
+    plots.length >= 1 &&
+    plots.length <= 2 &&
+    plots.every(
+      (plot) =>
+        plot.title === '' &&
+        plot.pointLabels === undefined &&
+        JSON.stringify(plot.data.map(([week]) => week)) ===
+          JSON.stringify(weeks) &&
+        metricCounts.includes(
+          JSON.stringify(plot.data.map(([, value]) => value)),
+        ),
+    )
+  )
+}
+
+const input = activityResponse.parse(okActivity)
+if (input.status !== 'ok') throw new Error('Expected parsed activity')
+// Both series, which differ in most weeks.
+const rows = projectWeeklyShipping(input).rows
+
+const merged = rows.map((row) => row.mergedPullRequests ?? 0)
+const releases = rows.map((row) => row.publishedReleases ?? 0)
+const top = Math.max(...merged, ...releases)
+const weeks =
+  'x-axis "Week" [' + rows.map((r) => `"${r.start}"`).join(', ') + ']'
+const line = (counts: number[], kind = 'line') =>
+  `${kind} [${counts.join(', ')}]`
+
+/** A canonical copy with `edit` applied to its statements. */
+function chart(edit: (lines: string[]) => string[] = (lines) => lines) {
+  return edit([
+    'xychart-beta',
+    'title "Build activity by week"',
+    weeks,
+    'y-axis "Count"',
+    line(merged),
+    line(releases),
+  ]).join('\n')
+}
+
+const DIRECTIVE = '%%{init: {"xyChart": {"showDataLabel": true}}}%%'
+
+type Case = {
+  body: string
+  /** Whether the matcher hides it. */
+  hidden: boolean
+  /** Whether Mermaid draws the figure's data from it. */
+  drawsTheFigure: boolean
+}
+
+// Every statement and ordering rule in Mermaid 11.17.0's xychart grammar
+// (`xychart.jison`) and chart database (`xychartDb.ts`) that changes what is
+// drawn, beside the forms that do not.
+const CASES: Record<string, Case> = {
+  'the canonical copy': { body: chart(), hidden: true, drawsTheFigure: true },
+  '`xychart` with an explicit `vertical`': {
+    body: chart(([, ...rest]) => ['xychart vertical', ...rest]),
+    hidden: true,
+    drawsTheFigure: true,
+  },
+  'a `%%` comment line': {
+    body: chart((lines) => [lines[0], '%% weekly counts', ...lines.slice(1)]),
+    hidden: true,
+    drawsTheFigure: true,
+  },
+  'bars instead of lines': {
+    body: chart((lines) => [
+      ...lines.slice(0, 4),
+      line(merged, 'bar'),
+      line(releases, 'bar'),
+    ]),
+    hidden: true,
+    drawsTheFigure: true,
+  },
+  'a y-axis range that holds every count': {
+    body: chart((lines) =>
+      lines.map((l) => (l.startsWith('y-axis') ? `${l} 0 --> ${top + 5}` : l)),
+    ),
+    hidden: true,
+    drawsTheFigure: true,
+  },
+  'the title and y-axis after the series': {
+    body: chart(([chartLine, title, xAxis, yAxis, ...series]) => [
+      chartLine,
+      xAxis,
+      ...series,
+      yAxis,
+      title,
+    ]),
+    hidden: true,
+    drawsTheFigure: true,
+  },
+  'a directive before the chart': {
+    body: chart((lines) => [DIRECTIVE, ...lines]),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'a directive inside the chart': {
+    body: chart((lines) => [lines[0], DIRECTIVE, ...lines.slice(1)]),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'front matter with a config': {
+    body: chart((lines) => [
+      '---',
+      'config:',
+      '  xyChart:',
+      '    showDataLabel: true',
+      '---',
+      ...lines,
+    ]),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  '`horizontal`, which swaps the axes': {
+    body: chart(([, ...rest]) => ['xychart-beta horizontal', ...rest]),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'a series before the x-axis': {
+    body: chart(([chartLine, title, xAxis, yAxis, first, second]) => [
+      chartLine,
+      title,
+      first,
+      xAxis,
+      yAxis,
+      second,
+    ]),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'a y-axis range below the counts': {
+    body: chart((lines) =>
+      lines.map((l) => (l.startsWith('y-axis') ? `${l} 0 --> 1` : l)),
+    ),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'a reversed y-axis range': {
+    body: chart((lines) =>
+      lines.map((l) => (l.startsWith('y-axis') ? `${l} ${top} --> 0` : l)),
+    ),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'a y-axis range after the series that excludes them': {
+    body: chart((lines) => [...lines, 'y-axis 0 --> 1']),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'a named series, which Mermaid draws in a legend': {
+    body: chart((lines) => [
+      ...lines.slice(0, 4),
+      `line "Merged" [${merged.join(', ')}]`,
+      line(releases),
+    ]),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'a labelled point': {
+    body: chart((lines) => [
+      ...lines.slice(0, 4),
+      `line [${merged[0]} "peak", ${merged.slice(1).join(', ')}]`,
+      line(releases),
+    ]),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'a numeric x-axis instead of the weeks': {
+    body: chart((lines) =>
+      lines.map((l) => (l === weeks ? `x-axis 1 --> ${rows.length}` : l)),
+    ),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'a series longer than the weeks, which Mermaid truncates': {
+    body: chart((lines) => [
+      ...lines.slice(0, 4),
+      line([...merged, 99]),
+      line(releases),
+    ]),
+    hidden: false,
+    drawsTheFigure: true,
+  },
+  'an accessibility title, which Mermaid does not draw': {
+    body: chart((lines) => [...lines, 'accTitle: Weekly Build activity']),
+    hidden: false,
+    drawsTheFigure: true,
+  },
+}
+
+describe('a copy only when Mermaid draws the figure (#614 re-review 2)', () => {
+  it.each(Object.entries(CASES))('%s', async (_label, testCase) => {
+    const code: Code = { type: 'code', lang: 'mermaid', value: testCase.body }
+    expect(drawsTheFigure(await drawn(testCase.body), rows)).toBe(
+      testCase.drawsTheFigure,
+    )
+    expect(isDuplicateBuildChart(code, rows)).toBe(testCase.hidden)
+  })
+
+  it('never hides a chart Mermaid draws differently', () => {
+    for (const testCase of Object.values(CASES))
+      if (testCase.hidden) expect(testCase.drawsTheFigure).toBe(true)
+  })
+})

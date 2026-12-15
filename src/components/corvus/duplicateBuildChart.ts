@@ -53,20 +53,21 @@ type Statement =
   | { kind: 'chart' }
   | { kind: 'title'; label: string }
   | { kind: 'x-axis'; label?: string; categories: string[] }
-  | { kind: 'y-axis'; label?: string }
+  | { kind: 'y-axis'; label?: string; range?: [number, number] }
   | { kind: 'series'; values: number[] }
 
 const LABEL = String.raw`(?:"([^"]*)"|([^\s"\[\d-][^\s"\[]*))`
+// Mermaid's own number token (`NUMBER_WITH_DECIMAL`, 11.17.0), so a range is
+// read as Mermaid reads it.
+const NUMBER = String.raw`([+-]?(?:\d+(?:\.\d+)?|\.\d+))`
 
 // The only statements a copy is made of, each matched as a whole line. A line
 // outside this set (prose an unclosed fence swallowed, such as "Line charts
-// show weekly trends.", a named series or an accessibility title) is not
-// recognized, and keeps the chart.
+// show weekly trends.", a named series, a point label, an accessibility title
+// or `horizontal`, which swaps the axes) is not recognized, and keeps the
+// chart. `vertical` is Mermaid's default, so it draws the same chart.
 const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
-  [
-    /^xychart(?:-beta)?(?:\s+(?:horizontal|vertical))?$/i,
-    () => ({ kind: 'chart' }),
-  ],
+  [/^xychart(?:-beta)?(?:\s+vertical)?$/i, () => ({ kind: 'chart' })],
   [
     new RegExp(String.raw`^title\s+${LABEL}$`),
     (match) => ({ kind: 'title', label: match[1] ?? match[2] }),
@@ -83,9 +84,13 @@ const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
   ],
   [
     new RegExp(
-      String.raw`^y-axis(?=\s)(?:\s+${LABEL})?(?:\s+-?\d+(?:\.\d+)?\s*-->\s*-?\d+(?:\.\d+)?)?$`,
+      String.raw`^y-axis(?=\s)(?:\s+${LABEL})?(?:\s+${NUMBER}\s*-->\s*${NUMBER})?$`,
     ),
-    (match) => ({ kind: 'y-axis', label: match[1] ?? match[2] }),
+    (match) => ({
+      kind: 'y-axis',
+      label: match[1] ?? match[2],
+      range: match[3] === undefined ? undefined : [+match[3], +match[4]],
+    }),
   ],
   [
     /^(?:bar|line)\s+\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]$/,
@@ -96,8 +101,17 @@ const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
   ],
 ]
 
-/** Every statement of a chart body, or `undefined` if any is unrecognized. */
+/**
+ * Every statement of a chart body, or `undefined` if any is unrecognized.
+ *
+ * @remarks A `%%` line is a comment Mermaid skips, but `%%{` opens a
+ * directive, which Mermaid reads as configuration wherever it appears, even
+ * inside a comment or a label. An `init` directive setting the xyChart
+ * `showDataLabel` option, for one, prints every value on the chart. A body
+ * with one is never a copy (#614 re-review 2).
+ */
 function parseStatements(body: string): Statement[] | undefined {
+  if (body.includes('%%{')) return undefined
   const statements: Statement[] = []
   for (const line of body.split('\n')) {
     const trimmed = line.trim()
@@ -152,19 +166,26 @@ function allowedSeriesMetrics(
  * repeat. A chart is a copy only when every statement is recognized and every
  * label agrees with the snapshot:
  *
- * - the fence's info string is exactly `mermaid`;
- * - the first statement is `xychart` or `xychart-beta`, and the rest are one
- *   `title`, one `x-axis`, at most one `y-axis` and one or two `bar` or
- *   `line` series, besides blank lines and `%%` comments;
+ * - the fence's language is `mermaid`, compared case-insensitively, with
+ *   nothing after it;
+ * - the first statement is `xychart` or `xychart-beta`, optionally
+ *   `vertical`, and the rest are one `title`, one `x-axis`, at most one
+ *   `y-axis` and one or two `bar` or `line` series of plain counts, besides
+ *   blank lines and `%%` comments; a `%%{` directive anywhere keeps the chart;
+ * - the x-axis comes before the first series: Mermaid binds a series written
+ *   before it to the points 1, 2, … instead of the weeks;
  * - the title names merged pull requests, published releases, both, or Build
  *   or Shipping activity, and nothing else;
  * - the x-axis label, if any, names the week, and its categories are the
  *   snapshot's week starts in order;
- * - the y-axis label, if any, is a count or names exactly the series' metrics;
- * - each series equals the counts of the metric the title binds it to.
+ * - the y-axis label, if any, is a count or names exactly the series' metrics,
+ *   and its range, if any, increases and holds every plotted count;
+ * - each series equals the counts of the metric the title binds it to, and
+ *   two series are not the same counts.
  *
  * Labels are compared after folding case and runs of whitespace. Anything
- * unrecognized, extra or conflicting keeps the chart visible.
+ * unrecognized, extra or conflicting keeps the chart visible: the rule is to
+ * hide only what Mermaid would draw as the same chart as the figure.
  */
 export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
   if (node.lang?.toLowerCase() !== 'mermaid' || node.meta) return false
@@ -187,6 +208,29 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
     yAxes.length > 1 ||
     series.length < 1 ||
     series.length > 2
+  )
+    return false
+  if (statements.indexOf(xAxes[0]) > statements.indexOf(series[0])) return false
+
+  // An explicit range replaces the one Mermaid takes from the data, so it
+  // must increase and hold every count, or bars are clipped or inverted.
+  const range = yAxes[0]?.range
+  if (
+    range &&
+    !(
+      range[0] < range[1] &&
+      series.every((plot) =>
+        plot.values.every((value) => value >= range[0] && value <= range[1]),
+      )
+    )
+  )
+    return false
+
+  // The same counts twice is not a copy of the figure, even when both
+  // metrics happen to agree week for week: it shows one series as two.
+  if (
+    series.length === 2 &&
+    series[0].values.join() === series[1].values.join()
   )
     return false
 
