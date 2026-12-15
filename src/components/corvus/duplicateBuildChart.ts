@@ -312,9 +312,14 @@ export function onlyDuplicateBuildChart(
   return touched.size > 0 && !hasContent(tree)
 }
 
+// Passed as the reply's `Streamdown` `className` once the plugins apply. It
+// styles nothing; it exists because Streamdown's top-level `memo` compares
+// `className` but not `remarkPlugins`.
+const SETTLED_BUILD_REPLY = 'corvus-build-reply-settled'
+
 /**
  * How a reply renders beside a native Build figure (#610): the text for its
- * bubble, and the `remarkPlugins` for its `Streamdown`.
+ * bubble, and the `remarkPlugins` and `className` for its `Streamdown`.
  *
  * @remarks Both removal paths wait until the reply has finished streaming.
  * While it streams, a fence may still be open, and Streamdown closes an open
@@ -324,9 +329,13 @@ export function onlyDuplicateBuildChart(
  * is hidden once, when it ends. `rows` is undefined when the message has no
  * native figure, and the reply then renders as written.
  *
- * Pass `key` to the `Streamdown` as well as `remarkPlugins`: Streamdown's
- * memo compares its text but not its plugins, so when the reply ends with
- * its text unchanged, only a new key makes the plugins apply.
+ * Pass `className` to the `Streamdown` as well as `remarkPlugins`.
+ * Streamdown's `memo` (2.5.0) compares its text, `className` and other
+ * display props, but not its plugins, so when a reply ends with its text
+ * unchanged only the changed `className` lets the new plugins reach its
+ * blocks. Unlike a changed React `key`, it re-renders the reply in place: a
+ * focused citation keeps focus and an open link confirmation stays open
+ * (#614 review).
  */
 export function buildReplyView(
   rawText: string,
@@ -334,16 +343,16 @@ export function buildReplyView(
   streaming: boolean,
 ): {
   text: string
-  key: 'reply' | 'build-reply'
+  className?: string
   remarkPlugins?: StreamdownProps['remarkPlugins']
 } {
-  if (!rows) return { text: rawText, key: 'reply' }
+  if (!rows) return { text: rawText }
   // A Build answer with no text yet shows only its figure.
-  if (!rawText.trim()) return { text: '', key: 'reply' }
-  if (streaming) return { text: rawText, key: 'reply' }
+  if (!rawText.trim()) return { text: '' }
+  if (streaming) return { text: rawText }
   return {
     text: onlyDuplicateBuildChart(rawText, rows) ? '' : rawText,
-    key: 'build-reply',
+    className: SETTLED_BUILD_REPLY,
     remarkPlugins: remarkPluginsForBuildReply(rows),
   }
 }

@@ -339,10 +339,14 @@ function Reply({
   chartRows?: ShippingRows
   streaming?: boolean
 }) {
-  const { text, key, remarkPlugins } = buildReplyView(raw, chartRows, streaming)
+  const { text, className, remarkPlugins } = buildReplyView(
+    raw,
+    chartRows,
+    streaming,
+  )
   return text ? (
     <div data-testid="bubble">
-      <Streamdown key={key} remarkPlugins={remarkPlugins}>
+      <Streamdown className={className} remarkPlugins={remarkPlugins}>
         {text}
       </Streamdown>
     </div>

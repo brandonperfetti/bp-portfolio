@@ -893,7 +893,7 @@ export default function CorvusChat({
                             citation could not be a real anchor until its link
                             component was replaced outright. */}
                           <Streamdown
-                            key={reply.key}
+                            className={reply.className}
                             components={CORVUS_MARKDOWN_COMPONENTS}
                             remarkPlugins={reply.remarkPlugins}
                           >
