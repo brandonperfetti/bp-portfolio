@@ -1567,6 +1567,45 @@ describe('applyHybridFloor — fusion behind the same floor', () => {
     expect(applyHybridFloor(rows, [], 5)).toEqual(applySimilarityFloor(rows, 5))
   })
 
+  it('is exactly applySimilarityFloor on a career question with no keyword rows', () => {
+    // The degraded path (keyword failure, timeout or CORVUS_DISABLE_HYBRID)
+    // must be retrieval as it was, nudge included. A third career list here
+    // would lift the second career row over the first non-career one.
+    const query = 'What roles has Brandon held?'
+    const career = (content: string, score: number) =>
+      row({
+        content,
+        score,
+        collection: 'work-history',
+        source_url: `/work/${content}`,
+      })
+    const rows = [
+      vectorRow('about', 0.6),
+      career('acme', 0.55),
+      career('initech', 0.5),
+    ]
+    const expected = applySimilarityFloor(
+      rows,
+      5,
+      CORVUS_SIMILARITY_FLOOR,
+      query,
+    )
+    expect(expected.map((s) => s.content)).toEqual(['acme', 'about', 'initech'])
+    expect(
+      applyHybridFloor(rows, [], 5, CORVUS_SIMILARITY_FLOOR, query),
+    ).toEqual(expected)
+    // A keyword row under the floor leaves the list empty too.
+    expect(
+      applyHybridFloor(
+        rows,
+        [keywordRow('noise', CORVUS_SIMILARITY_FLOOR - 0.1, 9)],
+        5,
+        CORVUS_SIMILARITY_FLOOR,
+        query,
+      ),
+    ).toEqual(expected)
+  })
+
   it('still yields [] when nothing clears the floor in either list', () => {
     expect(
       applyHybridFloor(

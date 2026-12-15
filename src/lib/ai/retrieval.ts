@@ -224,7 +224,9 @@ export const BM25_B = 0.75
  *
  * @remarks Request bodies are already bounded, so this only caps the work one
  * pasted wall of text can ask of the BM25 step. A real question has well
- * under a dozen terms after stop words.
+ * under a dozen terms after stop words. Past the cap the terms kept are the
+ * first in `tsvector` order (alphabetical), not the most useful: choosing by
+ * rarity would cost a corpus scan per term, for input no visitor types.
  */
 export const MAX_KEYWORD_TERMS = 32
 
@@ -253,7 +255,7 @@ export const MAX_KEYWORD_TERMS = 32
  *   returned to an anonymous turn, and it does not shape the term statistics
  *   either.
  * - **Each row carries its cosine similarity too** (`score`), because the
- *   relevance floor is applied to it after fusion
+ *   relevance floor is applied to it before fusion
  *   ({@link applyHybridFloor}): a keyword match the embedding does not
  *   recognize as related stays a miss.
  *
@@ -465,9 +467,12 @@ export function isCareerSource(
  *   only reorders the over-fetched rows Postgres already returned, so it adds
  *   no query and no index change.
  *
- * It lives here rather than in SQL because this is the one function both the
- * production retriever and the eval tier's fixture retriever call, so the
- * eval measures the same ordering production serves.
+ * It lives here rather than in SQL so the eval tier's fixture retriever
+ * measures the same ordering production serves. Since hybrid retrieval (#615)
+ * neither retriever calls this function: both call {@link applyHybridFloor},
+ * whose vector list is this ordering, untruncated. It stays exported as the
+ * vector-only reference, the window {@link applyHybridFloor} must reproduce
+ * when it has no keyword rows, and the tests hold it to that.
  *
  * @param rows - Raw rows from {@link buildRetrievalQuery}.
  * @param topK - Maximum snippets to return.
@@ -581,15 +586,17 @@ function snippetKey(snippet: CorvusSnippet): string {
  *    career question ({@link isCareerIntentQuestion}) the career sources that
  *    cleared the floor form a third list, best cosine first, so #236's nudge
  *    survives fusion: with two lists alone, passages leading both pushed the
- *    work-history row out of the window.
+ *    work-history row out of the window. With no keyword list there is
+ *    nothing to counter, so no third list either.
  * 3. **Reciprocal rank fusion merges them** ({@link fuseReciprocalRank}), and
  *    the top `topK` are kept. A passage both rankers hold beats one only a
  *    single ranker likes. Equal scores share a rank, so a list that cannot
  *    tell two passages apart leaves the choice to the others. The reported
  *    `score` stays the raw cosine.
  *
- * With no keyword rows the result is exactly {@link applySimilarityFloor}'s,
- * which is the degraded path when the keyword query fails or is switched off.
+ * With no keyword row over the floor the result is exactly
+ * {@link applySimilarityFloor}'s, career questions included: that is the
+ * degraded path when the keyword query fails, times out or is switched off.
  *
  * @param vectorRows - Raw rows from {@link buildRetrievalQuery}.
  * @param keywordRows - Raw rows from {@link buildKeywordQuery}, BM25 order.
@@ -625,10 +632,12 @@ export function applyHybridFloor(
     vector.map(vectorScore),
     keyword.map(({ keywordScore }) => keywordScore),
   ]
-  if (isCareerIntentQuestion(query)) {
+  if (keyword.length > 0 && isCareerIntentQuestion(query)) {
     // #236's nudge, as a third ranked list: career sources that cleared the
     // floor in either list, best cosine first. Fusing two lists alone diluted
-    // it — measured, see docs/AI.md § Hybrid retrieval.
+    // it — measured, see docs/AI.md § Hybrid retrieval. Only with a keyword
+    // list to counter: alone, the vector list already carries the nudge, and
+    // a third list would reorder it.
     const seen = new Set<string>()
     const career = [...lists[0], ...lists[1]]
       .filter((snippet) => {
