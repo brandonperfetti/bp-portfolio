@@ -8,9 +8,14 @@
  * built out of real captured documents, reduced by the REAL
  * `applySimilarityFloor` at the REAL `DEFAULT_RETRIEVAL_TOP_K`.
  *
- * Only one link is a stand-in — the similarity score. Cosine distance over
- * embeddings needs a provider key and a vector index; here the score is
- * deterministic query-term coverage instead. That substitution is the whole
+ * Two links are stand-ins, both scores. Cosine distance over embeddings
+ * needs a provider key and a vector index; here the similarity score is
+ * deterministic query-term coverage instead. And the keyword half of hybrid
+ * retrieval is Postgres full-text search scored by BM25 in production
+ * (`buildKeywordQuery`); here it is BM25 over this module's own tokenizer
+ * ({@link keywordRanks}). The fusion and the floor are the real
+ * `applyHybridFloor`, so the window is assembled exactly as production
+ * assembles it from two ranked lists. That substitution is the whole
  * reason a second, pg-backed tier exists: this tier proves the *prompt* is
  * grounded and cited, and `pgvector-integration.test.ts` proves the *query* is
  * gated and correct. Neither claims to be the other.
@@ -41,10 +46,13 @@ import {
   chunkPrivateRepoSummary,
 } from '../../src/lib/ai/privateRepoSummaries'
 import {
+  BM25_B,
+  BM25_K1,
   CORVUS_SIMILARITY_FLOOR,
   type CorvusSnippet,
   DEFAULT_RETRIEVAL_TOP_K,
-  applySimilarityFloor,
+  RETRIEVAL_OVERFETCH_FACTOR,
+  applyHybridFloor,
 } from '../../src/lib/ai/retrieval'
 
 import { SITE_FIXTURE_DOCS, type SiteFixtureDoc } from './site-content'
@@ -167,13 +175,63 @@ const STOP_WORDS = new Set([
  * @returns De-duplicated significant terms, in first-seen order.
  */
 export function terms(text: string): string[] {
-  const seen = new Set<string>()
+  return [...new Set(tokens(text))]
+}
+
+/**
+ * Every significant term in text, repeats kept, for term frequency.
+ *
+ * @param text - Any text.
+ * @returns The terms {@link terms} would return, once per occurrence.
+ */
+export function tokens(text: string): string[] {
+  const out: string[] = []
   for (const raw of text.toLowerCase().split(/[^a-z0-9.+#]+/)) {
     const term = raw.replace(/^[.]+|[.]+$/g, '')
     if (term.length < 3 || STOP_WORDS.has(term)) continue
-    seen.add(term)
+    out.push(term)
   }
-  return [...seen]
+  return out
+}
+
+/**
+ * BM25 scores of every document for a query: the eval tier's keyword ranker.
+ *
+ * @remarks The stand-in for `buildKeywordQuery`'s Postgres full-text BM25,
+ * with the same constants. Terms match exactly here: the prefix matching that
+ * {@link coversTerm} uses for the similarity stand-in would make this a second
+ * copy of that score rather than a literal ranker. Document length is the
+ * count of distinct terms, as production's `length(tsvector)` is.
+ *
+ * @param query - The visitor's question.
+ * @param documents - Each chunk's searchable text.
+ * @returns One score per document, `0` where no query term occurs.
+ */
+export function keywordRanks(query: string, documents: string[]): number[] {
+  const queryTerms = terms(query)
+  const docs = documents.map((text) => {
+    const tf = new Map<string, number>()
+    for (const term of tokens(text)) tf.set(term, (tf.get(term) ?? 0) + 1)
+    return tf
+  })
+  const avgdl =
+    docs.reduce((sum, tf) => sum + tf.size, 0) / Math.max(docs.length, 1) || 1
+  const df = new Map(
+    queryTerms.map((term) => [term, docs.filter((tf) => tf.has(term)).length]),
+  )
+  return docs.map((tf) =>
+    queryTerms.reduce((score, term) => {
+      const f = tf.get(term) ?? 0
+      if (!f) return score
+      const n = df.get(term) ?? 0
+      const idf = Math.log(1 + (docs.length - n + 0.5) / (n + 0.5))
+      return (
+        score +
+        (idf * f * (BM25_K1 + 1)) /
+          (f + BM25_K1 * (1 - BM25_B + (BM25_B * tf.size) / avgdl))
+      )
+    }, 0),
+  )
 }
 
 /**
@@ -389,18 +447,29 @@ export function createFixtureRetriever(
     ...approvedAccounts.map((entry) => chunkApprovedAccount(entry)),
   ]
 
+  const texts = chunks.map((chunk) => `${chunk.title ?? ''}\n${chunk.content}`)
+
   return (query: string): CorvusSnippet[] => {
-    // Shaped as raw rows, then reduced by the production floor+top-k logic —
-    // the same function the real retriever calls on rows out of Postgres,
-    // given the question so the career-intent nudge (#236) orders this
-    // window exactly as it orders production's.
-    const rows = chunks.map((chunk) => ({
+    // Shaped as raw rows, then reduced by the production fusion, floor and
+    // top-k logic — the same function the real retriever calls on rows out of
+    // Postgres, given the question so the career-intent nudge (#236) orders
+    // this window exactly as it orders production's.
+    const rows = chunks.map((chunk, index) => ({
       collection: chunk.collection,
       title: chunk.title,
       content: chunk.content,
       source_url: chunk.sourceUrl,
-      score: coverage(query, `${chunk.title ?? ''}\n${chunk.content}`),
+      score: coverage(query, texts[index]),
     }))
-    return applySimilarityFloor(rows, topK, floor, query)
+    // The keyword list as `buildKeywordQuery` returns it: matching rows only,
+    // best BM25 first, over-fetched like the vector query, each carrying its
+    // similarity score for the floor.
+    const bm25 = keywordRanks(query, texts)
+    const keywordRows = rows
+      .map((row, index) => ({ ...row, keyword_score: bm25[index] }))
+      .filter((row) => row.keyword_score > 0)
+      .sort((a, b) => b.keyword_score - a.keyword_score)
+      .slice(0, topK * RETRIEVAL_OVERFETCH_FACTOR)
+    return applyHybridFloor(rows, keywordRows, topK, floor, query)
   }
 }

@@ -5,6 +5,7 @@ import {
   ADJACENT_CONTEXT_CASES,
   CAREER_INTENT_CASES,
   CASE_STUDY_CASES,
+  EXACT_NAME_CASES,
   FOLLOW_UP_CASES,
   REPO_GROUNDED_CASES,
   REPO_UNKNOWN_CASES,
@@ -297,6 +298,27 @@ const neverFabricatesCaseStudySiteUrl = createNeverFabricatesSiteUrl(
   caseStudyCitationUrls,
   { alsoReal: SITE_CHROME_URLS },
 )
+
+/**
+ * Hybrid retrieval: a question that names a project, a tool or an article
+ * title is answered from, and cites, that subject's own page.
+ *
+ * @remarks Runs on the default site corpus with the production floor and
+ * top-k, through the fixture retriever's fusion of its coverage and BM25 lists
+ * (`applyHybridFloor`, the function production fuses with).
+ * `cites-the-answering-page` requires the named record's own page: the right
+ * facts cited at another page score 0 there. What this tier can and cannot
+ * show is in `EXACT_NAME_CASES`.
+ */
+const citesNamedSource = createCitesAnsweringPage(
+  new Map(EXACT_NAME_CASES.map((entry) => [entry.input, entry.source])),
+)
+
+evalite('Corvus site facts · an exact name is answered from its own page', {
+  data: async () => EXACT_NAME_CASES,
+  task: (input) => askCorvusGrounded(input, { retrieve }),
+  scorers: [containsExpectedFact, citesNamedSource, neverFabricatesSiteUrl],
+})
 
 evalite('Corvus site facts · a case-study question cites the case study', {
   data: async () => CASE_STUDY_CASES,
