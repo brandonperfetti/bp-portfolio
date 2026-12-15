@@ -482,6 +482,22 @@ stay there.
   server-resolved path (a bare URL in a title still appears as quoted text)
   [source: `src/lib/ai/pageContext.ts`, `src/lib/ai/groundedSystem.ts`,
   `src/app/api/ai/chat/route.test.ts`].
+- **bpOS cross-origin contact form (#571).** `/api/contact` alone reads
+  `BPOS_CONTACT_ALLOWED_ORIGINS`, a comma-separated subset of the approved
+  bpOS `https:` origins, matched verbatim against the `Origin` header with
+  Corvus's matcher; an entry outside that set, a wildcard or a Referer grants
+  nothing. A match passes the source check in place of
+  `isAllowedRequestSource`, which stays unwidened, so Corvus and the
+  newsletter still refuse the origin. The per-IP limiter bucket
+  (`contact:<digest>`), Turnstile, Zod validation and the escaped mail all
+  still run, in order. CORS echoes only the matched origin, with
+  `Vary: Origin`, no credentials, and a preflight for a JSON `POST`; every
+  other caller gets today's responses, without CORS headers. bpOS renders its
+  own Turnstile widget with this site's key, so the bpOS hostname must be in
+  the widget's allowed hostnames [source: `src/app/api/contact/route.ts`,
+  `src/lib/security/publicFormGuard.ts`; pinned in
+  `src/app/api/contact/route.test.ts`, the chat route's `route.test.ts` and
+  `src/proxy.test.ts`].
 - **bpOS cross-origin chat (#573).** The proxy sends only exact,
   configured bpOS origins directly to the chat route's own auth path.
   CORS echoes that origin and permits a Clerk bearer without browser

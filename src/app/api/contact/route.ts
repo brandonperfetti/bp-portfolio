@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server'
 import { Resend } from 'resend'
 import * as z from 'zod'
 
+import {
+  type BposOrigin,
+  getBposOrigin,
+  withBposCors,
+} from '@/lib/ai/bpos/origin'
 import { captureContact } from '@/lib/email/captureContact'
 import { guardPublicForm } from '@/lib/security/publicFormGuard'
 
@@ -25,6 +30,47 @@ const escapeHtml = (value: string) =>
     .replaceAll("'", '&#39;')
 
 /**
+ * The bpOS origin this request may post from (#571), or `null`.
+ *
+ * @remarks Reads only `BPOS_CONTACT_ALLOWED_ORIGINS`, the contact form's own
+ * list, through the same exact-origin matcher as Corvus's
+ * `BPOS_CORVUS_ALLOWED_ORIGINS` (#573): a comma-separated subset of the
+ * approved bpOS `https:` origins, compared verbatim with the `Origin` header.
+ * No wildcard, Referer or other origin can match, and unset means none.
+ */
+const contactOrigin = (req: Request): BposOrigin | null =>
+  getBposOrigin(req, process.env.BPOS_CONTACT_ALLOWED_ORIGINS)
+
+/**
+ * The browser preflight for bpOS's Contact app (#571).
+ *
+ * @remarks An allowlisted origin gets CORS for a JSON `POST`, with no
+ * credentials and `Vary: Origin`. Every other caller gets the response Next
+ * generates for a route without its own `OPTIONS` (204 with `Allow`), so with
+ * the allowlist unset nothing changes, and a foreign origin still gets no
+ * CORS headers, which the browser treats as a refusal.
+ */
+export function OPTIONS(req: Request) {
+  const origin = contactOrigin(req)
+  if (!origin) {
+    return new Response(null, {
+      status: 204,
+      headers: { Allow: 'OPTIONS, POST' },
+    })
+  }
+  return withBposCors(
+    new Response(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Methods': 'POST',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      },
+    }),
+    origin,
+  )
+}
+
+/**
  * Contact-form delivery via Resend (migrated from SendGrid 2026-08-10; the
  * route also moved from `/api/sendgrid` to the vendor-neutral `/api/contact`
  * so the next provider change touches zero URLs).
@@ -40,8 +86,18 @@ const escapeHtml = (value: string) =>
  * `TURNSTILE_SECRET_KEY` is set (the widget ships env-gated with the
  * matching `NEXT_PUBLIC_TURNSTILE_SITE_KEY`); without keys the route
  * behaves exactly as before, so previews and local dev need no setup.
+ *
+ * A request from an origin in `BPOS_CONTACT_ALLOWED_ORIGINS` (#571) passes
+ * the source check through that allowlist instead, runs every later guard
+ * unchanged, and gets CORS on whatever it is answered.
  */
 export async function POST(req: Request) {
+  const origin = contactOrigin(req)
+  if (!origin) return sendContact(req)
+  return withBposCors(await sendContact(req, origin), origin)
+}
+
+async function sendContact(req: Request, origin?: BposOrigin) {
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) {
     return NextResponse.json(
@@ -50,14 +106,19 @@ export async function POST(req: Request) {
     )
   }
 
-  const guard = await guardPublicForm(req, 'contact', {
-    // A visitor who loses the form to a limiter outage (#390) or a failed bot
-    // check is pointed at email, which still works.
-    unavailable:
-      'The contact form is temporarily unavailable. Please try again later — or email me directly.',
-    verificationFailed:
-      'Verification failed. Please refresh and try again — or email me directly.',
-  })
+  const guard = await guardPublicForm(
+    req,
+    'contact',
+    {
+      // A visitor who loses the form to a limiter outage (#390) or a failed bot
+      // check is pointed at email, which still works.
+      unavailable:
+        'The contact form is temporarily unavailable. Please try again later — or email me directly.',
+      verificationFailed:
+        'Verification failed. Please refresh and try again — or email me directly.',
+    },
+    { crossOriginAllowed: Boolean(origin) },
+  )
   if (!guard.ok) return guard.response
   const raw = guard.body
 

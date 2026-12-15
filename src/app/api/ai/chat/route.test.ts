@@ -299,6 +299,44 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+describe("the contact form's bpOS allowlist (#571)", () => {
+  const origin = 'https://bpos.brandonperfetti.com'
+
+  beforeEach(async () => {
+    // Corvus's own allowlist stays unset; only the contact form's is set.
+    vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', origin)
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://brandonperfetti.com')
+    // The real source check: this test is about what it refuses.
+    const actual = await vi.importActual<
+      typeof import('@/lib/security/guardrails')
+    >('@/lib/security/guardrails')
+    isAllowedRequestSourceMock.mockImplementation(actual.isAllowedRequestSource)
+  })
+
+  it('opens nothing on the chat route: POST and preflight are refused without CORS', async () => {
+    const res = await POST(
+      new Request('https://brandonperfetti.com/api/ai/chat', {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify(validBody),
+      }),
+    )
+    expect(res.status).toBe(403)
+    expect(res.headers.has('Access-Control-Allow-Origin')).toBe(false)
+    expect(checkChatLimitsMock).not.toHaveBeenCalled()
+    expect(streamTextMock).not.toHaveBeenCalled()
+
+    const preflight = OPTIONS(
+      new Request('https://brandonperfetti.com/api/ai/chat', {
+        method: 'OPTIONS',
+        headers: { Origin: origin },
+      }),
+    )
+    expect(preflight.status).toBe(403)
+    expect(preflight.headers.has('Access-Control-Allow-Origin')).toBe(false)
+  })
+})
+
 describe('bpOS chat (#573)', () => {
   const origin = 'https://bpos.brandonperfetti.com'
   const key = 'fixture-bpos-key'

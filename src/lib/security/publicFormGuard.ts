@@ -25,6 +25,15 @@ export type PublicFormGuardOptions = {
    * owner received, so a bot check adds nothing the token does not.
    */
   turnstile?: boolean
+  /**
+   * The route matched the request's exact `Origin` against its own
+   * per-surface allowlist (#571), so the source check passes for it. Every
+   * later guard still runs unchanged: the same per-IP limiter bucket, then
+   * Turnstile. Only `/api/contact` sets it, from
+   * `BPOS_CONTACT_ALLOWED_ORIGINS`; the shared `isAllowedRequestSource` is
+   * never widened, so Corvus and the newsletter keep refusing that origin.
+   */
+  crossOriginAllowed?: boolean
 }
 
 /** What a guarded form says when one of the guards refuses a request. */
@@ -42,7 +51,9 @@ export type PublicFormGuardResult =
 
 /**
  * Run the guardrails every anonymous form that writes through Resend shares:
- * same-origin source, per-IP rate limit, Turnstile, in that order.
+ * same-origin source (or the route's own exact-origin allowlist, see
+ * {@link PublicFormGuardOptions.crossOriginAllowed}), per-IP rate limit,
+ * Turnstile, in that order.
  *
  * @param req - The incoming request. Its JSON body is read here; callers use
  *   the returned `body` and must not read the request again.
@@ -73,7 +84,7 @@ export async function guardPublicForm(
   messages: PublicFormMessages,
   options: PublicFormGuardOptions = {},
 ): Promise<PublicFormGuardResult> {
-  if (!isAllowedRequestSource(req)) {
+  if (!options.crossOriginAllowed && !isAllowedRequestSource(req)) {
     return {
       ok: false,
       response: NextResponse.json({ message: 'Forbidden' }, { status: 403 }),
