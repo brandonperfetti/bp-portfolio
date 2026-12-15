@@ -219,10 +219,13 @@ export function onlyDuplicateBuildChart(
 ): boolean {
   const tree = replyParser.parse(text)
   const touched = hideDuplicateBuildChart(tree, rows)
+  // A link reference definition renders nothing: beside a removed copy it
+  // leaves nothing to show. A paragraph that uses it is content of its own.
   const hasContent = (node: Root | Root['children'][number]): boolean =>
-    !CONTAINERS.has(node.type) ||
-    !touched.has(node as Parent) ||
-    (node as Parent).children.some(hasContent)
+    node.type !== 'definition' &&
+    (!CONTAINERS.has(node.type) ||
+      !touched.has(node as Parent) ||
+      (node as Parent).children.some(hasContent))
   return touched.size > 0 && !hasContent(tree)
 }
 

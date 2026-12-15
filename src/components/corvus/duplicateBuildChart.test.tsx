@@ -531,4 +531,35 @@ describe('a reply empty before any removal (#614 review)', () => {
     render(<Reply raw={fenced('> ').join('\n')} />)
     expect(screen.queryByTestId('bubble')).toBeNull()
   })
+
+  it('drops the bubble when only an unused link definition remains', async () => {
+    // A definition renders nothing (#614 CodeRabbit review).
+    const raw = [...fenced(), '', '[source]: /articles'].join('\n')
+    expect(onlyDuplicateBuildChart(raw, rows)).toBe(true)
+    const { container } = render(<Streamdown>{raw}</Streamdown>)
+    await waitFor(() => expect(container.querySelector(MERMAID)).not.toBeNull())
+    expect(container.querySelector('p, a')).toBeNull()
+    render(<Reply raw={raw} />)
+    expect(screen.queryByTestId('bubble')).toBeNull()
+  })
+
+  it('keeps the bubble for a paragraph that uses the definition', async () => {
+    // Streamdown parses each block on its own, so the reference shows as
+    // written; the paragraph is content either way.
+    const raw = [
+      ...fenced(),
+      '',
+      'See [source].',
+      '',
+      '[source]: /articles',
+    ].join('\n')
+    expect(onlyDuplicateBuildChart(raw, rows)).toBe(false)
+    render(<Reply raw={raw} />)
+    await waitFor(() =>
+      expect(screen.getByTestId('bubble').querySelector('p')).toHaveTextContent(
+        'See [source].',
+      ),
+    )
+    expect(screen.getByTestId('bubble')).not.toHaveTextContent('xychart')
+  })
 })
