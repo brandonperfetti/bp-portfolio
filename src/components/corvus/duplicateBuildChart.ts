@@ -387,6 +387,23 @@ export function onlyDuplicateBuildChart(
   return touched.size > 0 && !hasContent(tree)
 }
 
+// Whether each finished reply holds only copies, per Build snapshot. A reply
+// in the history is re-rendered with every streamed token of a later one;
+// its text and snapshot have not changed, so neither has the answer, and it
+// is parsed once (#614 re-review 2).
+const onlyCopiesByRows = new WeakMap<ShippingRows, Map<string, boolean>>()
+
+function settledReplyIsOnlyCopies(text: string, rows: ShippingRows) {
+  let byText = onlyCopiesByRows.get(rows)
+  if (!byText) onlyCopiesByRows.set(rows, (byText = new Map()))
+  let only = byText.get(text)
+  if (only === undefined) {
+    only = onlyDuplicateBuildChart(text, rows)
+    byText.set(text, only)
+  }
+  return only
+}
+
 // Passed as the reply's `Streamdown` `className` once the plugins apply. It
 // styles nothing; it exists because Streamdown's top-level `memo` compares
 // `className` but not `remarkPlugins`.
@@ -426,7 +443,7 @@ export function buildReplyView(
   if (!rawText.trim()) return { text: '' }
   if (streaming) return { text: rawText }
   return {
-    text: onlyDuplicateBuildChart(rawText, rows) ? '' : rawText,
+    text: settledReplyIsOnlyCopies(rawText, rows) ? '' : rawText,
     className: SETTLED_BUILD_REPLY,
     remarkPlugins: remarkPluginsForBuildReply(rows),
   }

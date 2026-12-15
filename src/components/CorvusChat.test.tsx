@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { unified } from 'unified'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CorvusChat from '@/components/CorvusChat'
@@ -412,6 +413,51 @@ describe('CorvusChat', () => {
     expect(
       document.querySelector('[data-slot="message-copy-button"]'),
     ).toBeNull()
+  })
+
+  it('parses a finished Build reply once while a later reply streams', () => {
+    // #614 re-review 2: every streamed token re-renders the whole history.
+    // `streamdown` is mocked here, so each `unified` parse is the empty-reply
+    // check's; `unified` exposes no class, but every processor shares one
+    // prototype.
+    const parse = vi.spyOn(Object.getPrototypeOf(unified()), 'parse')
+    try {
+      const answer = activityAnswer({
+        type: 'text',
+        text: [
+          '```mermaid',
+          ...buildMermaidBody(),
+          '```',
+          '',
+          'Source: Build.',
+        ].join('\n'),
+      })
+      const later = (text: string) => ({
+        id: 'later-answer',
+        role: 'assistant' as const,
+        parts: [{ type: 'text' as const, text }],
+      })
+      chatState.messages = [answer, later('One')]
+      chatState.status = 'streaming'
+      const { rerender } = render(<CorvusChat />)
+      const first = parse.mock.calls.length
+      expect(first).toBe(1)
+
+      for (const text of [
+        'One two',
+        'One two three',
+        'One two three four',
+        'Done.',
+      ]) {
+        chatState.messages = [answer, later(text)]
+        rerender(<CorvusChat />)
+      }
+
+      expect(screen.getByText(/Done\./)).toBeInTheDocument()
+      expect(parse).toHaveBeenCalledTimes(first)
+    } finally {
+      parse.mockRestore()
+    }
   })
 
   it('reformats the latest chart locally and sends changed-window questions normally', async () => {

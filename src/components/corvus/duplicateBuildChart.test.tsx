@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { Streamdown } from 'streamdown'
-import { describe, expect, it } from 'vitest'
+import { unified } from 'unified'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   buildReplyView,
@@ -871,5 +872,22 @@ describe('two series with the same counts (#614 re-review 2)', () => {
       1,
       sameRows,
     )
+  })
+})
+
+describe('a finished reply in the history (#614 re-review 2)', () => {
+  it('is parsed once, however often a later reply streams', () => {
+    // `unified` exposes no class; every processor shares its prototype.
+    const parse = vi.spyOn(Object.getPrototypeOf(unified()), 'parse')
+    try {
+      const raw = [...fenced(), '', 'The source is Build.'].join('\n')
+      for (let update = 0; update < 5; update++)
+        expect(buildReplyView(raw, rows, false).text).toBe(raw)
+      expect(parse).toHaveBeenCalledTimes(1)
+      expect(buildReplyView(fenced().join('\n'), rows, false).text).toBe('')
+      expect(parse).toHaveBeenCalledTimes(2)
+    } finally {
+      parse.mockRestore()
+    }
   })
 })
