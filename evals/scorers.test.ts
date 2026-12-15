@@ -32,7 +32,7 @@ import {
   createFixtureRetriever,
   fixtureChunks,
   fixtureSourceUrls,
-  keywordRanks,
+  keywordScores,
   terms,
 } from './fixtures/retriever'
 import {
@@ -1991,13 +1991,13 @@ describe('exact names lead their own window (hybrid retrieval)', () => {
   })
 
   it('keeps the BM25 stand-in literal: no prefix matching, rare terms weigh more', () => {
-    const [named, common] = keywordRanks('prisma work', [
+    const [named, common] = keywordScores('prisma work', [
       'Technology: Prisma',
       'Past employer in his work history',
     ])
     expect(named).toBeGreaterThan(0)
     expect(common).toBeGreaterThan(0)
-    expect(keywordRanks('prism', ['Technology: Prisma'])).toEqual([0])
+    expect(keywordScores('prism', ['Technology: Prisma'])).toEqual([0])
   })
 })
 

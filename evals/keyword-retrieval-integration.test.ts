@@ -85,10 +85,20 @@ function vectorOf(weights: Record<number, number>): number[] {
 /** The query embedding every case uses: cosine against it is the AXIS.query weight. */
 const QUERY_VECTOR = vectorOf({ [AXIS.query]: 1 })
 
-/** Cosine 0.6 against the query: comfortably over the floor. */
-const DECOY_VECTOR = vectorOf({ [AXIS.query]: 0.6, [AXIS.decoy]: 0.8 })
+/**
+ * Decoy `index`: cosine just under 0.6 against the query, each a little
+ * lower than the last. Distinct on purpose: equal scores share a rank in the
+ * fusion, so a list of identical decoys would all tie for first.
+ */
+const decoyVector = (index: number) => {
+  const cosine = 0.6 - index * 0.002
+  return vectorOf({
+    [AXIS.query]: cosine,
+    [AXIS.decoy]: Math.sqrt(1 - cosine * cosine),
+  })
+}
 
-/** Cosine 0.5 against the query: over the floor, under every decoy. */
+/** Cosine 0.5 against the query: over the floor, under every decoy (≥ 0.55). */
 const TARGET_VECTOR = vectorOf({
   [AXIS.query]: 0.5,
   [AXIS.target]: Math.sqrt(0.75),
@@ -143,8 +153,16 @@ const ROWS: Row[] = [
   {
     offset: 4,
     title: 'Rare term',
-    content: 'Ulmathrix shows up here and in no other row.',
+    content: 'Ulmathrix shows up here and in no other public row.',
     vector: TARGET_VECTOR,
+  },
+  {
+    // Only a signed-in reader's term statistics may count this row.
+    offset: 5,
+    title: 'Gated rare term',
+    content: 'Ulmathrix appears again, for signed-in readers.',
+    vector: TARGET_VECTOR,
+    visibility: 'gated',
   },
   ...[0, 1, 2, 3, 4].map((index) => ({
     offset: 10 + index,
@@ -155,8 +173,8 @@ const ROWS: Row[] = [
   ...Array.from({ length: DECOY_COUNT }, (_, index) => ({
     offset: 50 + index,
     title: `Decoy ${index}`,
-    content: `Decoy passage ${index}, close to the query in meaning only.`,
-    vector: DECOY_VECTOR,
+    content: `Decoy passage ${index}, near the question vector and sharing no word with it.`,
+    vector: decoyVector(index),
   })),
 ]
 
@@ -269,6 +287,19 @@ describe.skipIf(!connectionString)(
         expect(row.keyword_score as number).toBeLessThan(
           rows[0].keyword_score as number,
         )
+    })
+
+    it('counts a gated passage in the term statistics only for a signed-in reader', async () => {
+      // One public and one gated row hold "ulmathrix". For an anonymous turn
+      // the word is in one visible row, so it is rarer and scores higher.
+      const anonymous = await keywordRows('What is ulmathrix?')
+      const signedIn = await keywordRows('What is ulmathrix?', true)
+      expect(sources(anonymous)).toEqual([sourceOf(4)])
+      expect(sources(signedIn).sort()).toEqual([sourceOf(4), sourceOf(5)])
+      const publicRow = signedIn.find((row) => row.source_url === sourceOf(4))
+      expect(anonymous[0].keyword_score as number).toBeGreaterThan(
+        publicRow?.keyword_score as number,
+      )
     })
 
     it('keeps a gated passage from an anonymous visitor and gives it to a signed-in one', async () => {

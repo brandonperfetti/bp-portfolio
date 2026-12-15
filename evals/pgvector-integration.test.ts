@@ -698,10 +698,16 @@ describe.skipIf(!connectionString)(
         'embedding',
         'model',
         'updated_at',
+        // Hybrid retrieval's keyword column (#615); its query has its own
+        // pg file, keyword-retrieval-integration.test.ts.
+        'search_tsv',
       ])
       expect(
         columns.find((row) => row.column_name === 'embedding')?.udt_name,
       ).toBe('vector')
+      expect(
+        columns.find((row) => row.column_name === 'search_tsv')?.udt_name,
+      ).toBe('tsvector')
 
       const indexes = toRows(
         await db.execute(

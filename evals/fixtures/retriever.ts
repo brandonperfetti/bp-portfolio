@@ -6,19 +6,20 @@
  * honour its contract exactly, and that is what this module is for: it
  * produces the same `CorvusSnippet[]`, from chunks the REAL `chunkDocument`
  * built out of real captured documents, reduced by the REAL
- * `applySimilarityFloor` at the REAL `DEFAULT_RETRIEVAL_TOP_K`.
+ * `applyHybridFloor` at the REAL `DEFAULT_RETRIEVAL_TOP_K`.
  *
  * Two links are stand-ins, both scores. Cosine distance over embeddings
  * needs a provider key and a vector index; here the similarity score is
  * deterministic query-term coverage instead. And the keyword half of hybrid
  * retrieval is Postgres full-text search scored by BM25 in production
  * (`buildKeywordQuery`); here it is BM25 over this module's own tokenizer
- * ({@link keywordRanks}). The fusion and the floor are the real
+ * ({@link keywordScores}). The fusion and the floor are the real
  * `applyHybridFloor`, so the window is assembled exactly as production
  * assembles it from two ranked lists. That substitution is the whole
  * reason a second, pg-backed tier exists: this tier proves the *prompt* is
- * grounded and cited, and `pgvector-integration.test.ts` proves the *query* is
- * gated and correct. Neither claims to be the other.
+ * grounded and cited, and `pgvector-integration.test.ts` and
+ * `keyword-retrieval-integration.test.ts` prove the *queries* are gated and
+ * correct. Neither claims to be the other.
  *
  * Term coverage is deliberately scaled onto the same 0–1 axis cosine
  * similarity uses so the production floor (`CORVUS_SIMILARITY_FLOOR`, 0.35)
@@ -207,7 +208,7 @@ export function tokens(text: string): string[] {
  * @param documents - Each chunk's searchable text.
  * @returns One score per document, `0` where no query term occurs.
  */
-export function keywordRanks(query: string, documents: string[]): number[] {
+export function keywordScores(query: string, documents: string[]): number[] {
   const queryTerms = terms(query)
   const docs = documents.map((text) => {
     const tf = new Map<string, number>()
@@ -464,7 +465,7 @@ export function createFixtureRetriever(
     // The keyword list as `buildKeywordQuery` returns it: matching rows only,
     // best BM25 first, over-fetched like the vector query, each carrying its
     // similarity score for the floor.
-    const bm25 = keywordRanks(query, texts)
+    const bm25 = keywordScores(query, texts)
     const keywordRows = rows
       .map((row, index) => ({ ...row, keyword_score: bm25[index] }))
       .filter((row) => row.keyword_score > 0)
