@@ -385,6 +385,19 @@ export const BuildActivityFormats: Story = {
                   Array.from({ length: 53 }, () => 260).join(', ') +
                   ']',
                 '```',
+                '',
+                // A copy of the native figure, hidden from the reply (#610).
+                '- ```mermaid',
+                '  xychart-beta',
+                '  title "Merged pull requests, copied"',
+                '  x-axis [' +
+                  chart.rows.map((row) => '"' + row.start + '"').join(', ') +
+                  ']',
+                '  bar [' +
+                  chart.rows.map((row) => row.mergedPullRequests).join(', ') +
+                  ']',
+                '  ```',
+                '  The source is Build.',
               ].join('\n'),
             })
             controller.enqueue({ type: 'text-end', id: 'answer' })
@@ -431,6 +444,10 @@ export const BuildActivityFormats: Story = {
       await expect(
         canvas.getByText(/Merged pull requests in 2020/),
       ).toBeVisible()
+      await expect(canvas.getByText('The source is Build.')).toBeVisible()
+      await expect(
+        canvas.queryByText(/Merged pull requests, copied/),
+      ).not.toBeInTheDocument()
       const conversation = canvas.getByRole('log')
       await expect(conversation.scrollWidth).toBeLessThanOrEqual(
         conversation.clientWidth,
