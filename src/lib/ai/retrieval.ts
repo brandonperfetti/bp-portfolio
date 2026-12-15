@@ -633,13 +633,16 @@ export function applyHybridFloor(
         Number.isFinite(keywordScore) && clearsFloor(snippet, floor),
     )
     .sort((a, b) => b.keywordScore - a.keywordScore)
+  // Nothing to fuse: the vector window as it was. Fusion keys passages, so
+  // running it on one list would merge two chunks with the same text.
+  if (keyword.length === 0) return vector.slice(0, topK)
 
   const lists = [vector, keyword.map(({ snippet }) => snippet)]
   const scores = [
     vector.map(vectorScore),
     keyword.map(({ keywordScore }) => keywordScore),
   ]
-  if (keyword.length > 0 && isCareerIntentQuestion(query)) {
+  if (isCareerIntentQuestion(query)) {
     // #236's nudge, as a third ranked list: career sources that cleared the
     // floor in either list, best cosine first. Fusing two lists alone diluted
     // it — measured, see docs/AI.md § Hybrid retrieval. Only with a keyword

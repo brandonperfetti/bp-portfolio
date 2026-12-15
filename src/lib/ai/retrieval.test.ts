@@ -1606,6 +1606,27 @@ describe('applyHybridFloor — fusion behind the same floor', () => {
     expect(applyHybridFloor(rows, [], 5)).toEqual(applySimilarityFloor(rows, 5))
   })
 
+  it('keeps repeated passages, as applySimilarityFloor does, with no keyword rows', () => {
+    // Two chunks with the same collection, citation and text are one key to
+    // fusion. Without a keyword list there is nothing to fuse, so the
+    // degraded path must not merge them.
+    const rows = [
+      vectorRow('same', 0.7),
+      vectorRow('same', 0.65),
+      vectorRow('other', 0.6),
+    ]
+    const expected = applySimilarityFloor(rows, 5)
+    expect(expected).toHaveLength(3)
+    expect(applyHybridFloor(rows, [], 5)).toEqual(expected)
+    expect(
+      applyHybridFloor(
+        rows,
+        [keywordRow('noise', CORVUS_SIMILARITY_FLOOR - 0.1, 9)],
+        5,
+      ),
+    ).toEqual(expected)
+  })
+
   it('is exactly applySimilarityFloor on a career question with no keyword rows', () => {
     // The degraded path (keyword failure, timeout or CORVUS_DISABLE_HYBRID)
     // must be retrieval as it was, nudge included. A third career list here
