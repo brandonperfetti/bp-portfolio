@@ -606,6 +606,7 @@ schema snapshot and CI's migration-drift gate stays quiet.
 | `title`, `source_url`                 | what a citation is rendered from — `sourceUrlFor` resolves a post through `publicPathFor`, so a **placed** post (#153) is cited at its section path and every unplaced one at `/articles/<slug>`; a `work-history` row is cited at `/work/<slug>`, the role's Page under the `/work` section (#137), falling back to `/` for a row seeded before that slug existed; a project with a case study at `/projects/<slug>` (#582), any other at `/projects` |
 | `visibility`                          | a copy of Posts' `access.visibility`, so retrieval can filter without joining back into Payload                                                                                                                                                                                                                                                                                                                                                        |
 | `published_at`                        | so scheduled-future posts can be excluded                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `search_tsv`                          | a stored, generated `tsvector` over title and content with a GIN index, for the keyword half of hybrid retrieval (#615)                                                                                                                                                                                                                                                                                                                                |
 | `model`                               | which embedding model wrote the row, so a model change is detectable instead of silently mixing vector spaces                                                                                                                                                                                                                                                                                                                                          |
 
 Index: **HNSW** with `vector_cosine_ops`, plus a btree on `(collection, doc_id)`
@@ -725,6 +726,13 @@ and by a route test asserting that an anonymous request never receives a
 The second is the publication embargo: `NULL` means "not a scheduled thing"
 (the flat collections) and stays retrievable; a future `published_at`
 does not, matching how the rest of the site treats scheduled posts.
+
+**The keyword query binds the same two predicates (#615).**
+`buildKeywordQuery` applies them twice: to the rows it may return, and to the
+rows its BM25 statistics are counted over, so a gated or scheduled passage
+cannot change an anonymous visitor's ranking either. The pg tier
+(`evals/keyword-retrieval-integration.test.ts`) checks both against real
+Postgres.
 
 Retrieval runs for **everyone**, not only signed-in visitors (decision D7(a)) —
 the free taste is exactly where grounding helps most.
@@ -1024,6 +1032,79 @@ the context lookup forced empty, the same case declined without a citation in
 three of three keyed trials, and with the fill it stated the figures and cited
 `/work/wr-studios` in three of three. The block requires that page
 (`cites-the-answering-page`), not just any role.
+
+### Hybrid retrieval: keyword search beside the vector (#615, 2026-12-15)
+
+An embedding is good at meaning and weak at rare exact strings. A tool,
+repository or file name that appears in one passage can rank under passages
+that are only about the same area, or miss the 4× over-fetch entirely. Each
+lookup now runs a Postgres full-text query beside the vector query, and the two
+ranked lists are merged before the floor.
+
+- **The keyword half.** `search_tsv` is a stored, generated
+  `to_tsvector('english', title || ' ' || content)` column with a GIN index
+  (`src/migrations/20261215_200000_corvus_keyword_search.ts`; an existing
+  table, so no RLS change). `buildKeywordQuery` ORs the question's lexemes
+  into a `tsquery` (bound as a parameter, at most 32 terms) and ranks matches
+  by BM25 computed in SQL (k1 1.2, b 0.75, document length in distinct
+  lexemes), not `ts_rank`, which has no inverse document frequency: a word in
+  every passage would count as much as a name in one. Corpus statistics are
+  taken over the rows the viewer may see. It binds the same two gating
+  predicates as the vector query, and each row carries its real cosine score.
+- **The merge.** `fuseReciprocalRank` (`src/lib/ai/rankFusion.ts`) scores a
+  passage `Σ 1 / (60 + rank)` over the lists it appears in, the standard
+  constant from Cormack, Clarke and Büttcher (2009). Rank fusion needs no
+  calibration between a cosine and a BM25 score, which live on unrelated
+  scales. Equal scores share a rank, so arbitrary tie order in one list does
+  not decide the fused order. On a career question the career sources go in
+  as a third list: with two lists the #236 nudge was diluted (a role fell
+  from first to fourth on one phrasing), and the third list restored every
+  measured career window to its pre-hybrid ranks.
+- **The floor is unchanged and still reads the cosine.** `applyHybridFloor`
+  admits a passage only if its own cosine clears `CORVUS_SIMILARITY_FLOOR`,
+  whichever list found it. A keyword match can lift a passage that already
+  qualifies, or bring one in from past the over-fetch, but never ground a
+  question that grounded nothing before. Decline behaviour is identical by
+  construction.
+- **Additive, never a dependency.** The keyword query runs in parallel under
+  the same timeout. A failure or timeout logs and answers from the vector rows
+  alone. `CORVUS_DISABLE_HYBRID=true` turns it off, back to vector-only.
+
+**Measured** `[2026-12-15, text-embedding-3-small over production's public
+corpus, 254 chunks, migration applied to a scratch pgvector database; the
+experiment is in the sansfaux agent store under
+evidence/2026-12-15-bp-portfolio-hybrid-retrieval/]`, vector-only before,
+hybrid after:
+
+| Set                                                                                         | Before          | After                    |
+| ------------------------------------------------------------------------------------------- | --------------- | ------------------------ |
+| 44 exact names (tools, posts, projects, repos, roles) — source at rank 1 / in top 5 / MRR@5 | 43 / 43 / 0.977 | 43 / 44 / 0.985          |
+| 40 single-passage words, sampled — rank 1 / top 5 / MRR@5                                   | 11 / 22 / 0.400 | 17 / 25 / 0.507          |
+| 6 off-topic questions — passages returned                                                   | 0               | 0                        |
+| 8 career questions (#236) — rank of the first career source                                 | —               | identical on all 8       |
+| 52 existing eval questions — grounded/ungrounded flips                                      | —               | 0 (24 windows identical) |
+
+Exact names were already strong: 20 of 20 tools, 9 of 9 post titles, 7 of 7
+repositories, 3 of 3 roles and 4 of 5 projects ranked first before the change. The one gain is "Agent Working
+Agreements", whose project record joined a window that had held five chunks
+of one README. The rare-word set is where hybrid helps, and also where it
+costs: three passages moved down inside the window (first to second, first to
+third, second to fourth). Of the 15 rare words still missed, 14 are found by
+the keyword query, often first, and held out by the cosine floor. Admitting a
+strong keyword match under the floor is the obvious next step, and it changes
+the decline rule, so it needs its own eval evidence first. The keyword query
+took a median of 22 ms locally (114 ms max), alongside the vector query.
+
+**Where it is pinned.** `rankFusion.test.ts` (the fusion function),
+`retrieval.test.ts` (the query's shape and gating, `applyHybridFloor`, the
+fallback and the switch) and `evals/keyword-retrieval-integration.test.ts`
+(the SQL on real Postgres: the generated column, exact names, BM25's IDF,
+gating, schedule, reach past the over-fetch, the floor). The eval tier's
+fixture retriever runs the same fusion over its term-coverage score and a
+TypeScript BM25 with the production constants. The site-facts block "an exact
+name is answered from its own page" checks a project, a tool, a `/uses` item
+and a post title. Coverage already found three of them; Prisma tied with ten
+other rows there and now ranks first.
 
 ### Approved accounts of Brandon's work (#559, 2026-12-08)
 
@@ -1686,6 +1767,11 @@ A query that "misses" is a real path, not a theoretical one.
 distance-sorted `LIMIT 5` always returns five rows if five rows exist, however
 unrelated — a vector index has no notion of "no match".
 
+**The keyword query (#615) degrades to the vector rows.** A failure or
+timeout of the full-text query logs and answers from the vector search alone,
+the retrieval that ran before hybrid search; only a vector or embedding
+failure takes the paths above.
+
 `CORVUS_DISABLE_RETRIEVAL=true` short-circuits **before** the embedding call
 and before any database access, so it is a true one-flag revert to the pre-#82
 chat path rather than a more expensive way to reach the same answer. Retrieval
@@ -1694,7 +1780,7 @@ shipped dark behind it.
 ### Environment (names only, `docs/SECURITY.md` § Secret handling)
 
 `AI_EMBEDDING_PROVIDER`, `AI_EMBEDDING_MODEL`, `AI_EMBEDDING_DIMENSIONS`,
-`CORVUS_RETRIEVAL_TOP_K`, `CORVUS_DISABLE_RETRIEVAL`. See `.env.example` for
+`CORVUS_RETRIEVAL_TOP_K`, `CORVUS_DISABLE_RETRIEVAL`, `CORVUS_DISABLE_HYBRID`. See `.env.example` for
 what each one does. Embeddings are their **own** provider axis, not derived
 from `AI_CHAT_PROVIDER`: `@ai-sdk/anthropic` ships no embedding model, so
 flipping chat to Claude must not take the index down with it. `top_k` is the
@@ -1766,7 +1852,10 @@ Two known gaps in that snapshot:
   case-study block: a question only a project's case study answers must cite
   `/projects/<slug>` itself (`cites-the-answering-page`), over
   `CASE_STUDY_FIXTURE_DOCS`, whose one case study is synthetic and labelled so
-  (§ Project case studies).
+  (§ Project case studies). #615 adds an exact-name block: a question
+  naming a project, a tool, a `/uses` item or a post title must state the fact
+  and cite that name's own page (`cites-the-answering-page`), over the site
+  corpus (§ Hybrid retrieval).
 - `evals/approved-accounts.eval.ts` — an approved account answered from its
   passage: cite the record where there is one, write no link where there is
   none (§ Approved accounts of Brandon's work).
