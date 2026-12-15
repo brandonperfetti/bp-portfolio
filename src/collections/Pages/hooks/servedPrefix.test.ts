@@ -164,7 +164,7 @@ describe('refusePublishUnderUnpublishedParent (#180)', () => {
 
     const { fields, summary } = await rejection(
       refusePublishUnderUnpublishedParent(
-        args(req, { _status: 'published', parent: 1, slug: 'brytecore' }),
+        args(req, { _status: 'published', parent: 1, slug: 'northwind' }),
       ) as Promise<unknown>,
     )
     expect(fields[0]?.message).toMatch(/“Work” is not published/)
@@ -184,7 +184,7 @@ describe('refusePublishUnderUnpublishedParent (#180)', () => {
 
     const { fields } = await rejection(
       refusePublishUnderUnpublishedParent(
-        args(req, { _status: 'published', parent: 1, slug: 'brytecore' }),
+        args(req, { _status: 'published', parent: 1, slug: 'northwind' }),
       ) as Promise<unknown>,
     )
 
@@ -213,7 +213,7 @@ describe('refusePublishUnderUnpublishedParent (#180)', () => {
 
     await expect(
       refusePublishUnderUnpublishedParent(
-        args(req, { _status: 'published', parent: 1, slug: 'brytecore' }),
+        args(req, { _status: 'published', parent: 1, slug: 'northwind' }),
       ),
     ).resolves.toBeTruthy()
   })
@@ -249,7 +249,7 @@ describe('refusePublishUnderUnpublishedParent (#180)', () => {
     ])
 
     await refusePublishUnderUnpublishedParent(
-      args(req, { _status: 'draft', parent: 1, slug: 'brytecore' }),
+      args(req, { _status: 'draft', parent: 1, slug: 'northwind' }),
     )
     expect(calls).toEqual([])
   })
@@ -294,8 +294,8 @@ describe('refusePublishUnderUnpublishedParent (#180)', () => {
           req,
           // As the merge delivers it: the mover's own `parent`, over the row's
           // current status.
-          { _status: 'published', parent: 1, slug: 'brytecore' },
-          { _status: 'published', id: 2, parent: 7, slug: 'brytecore' },
+          { _status: 'published', parent: 1, slug: 'northwind' },
+          { _status: 'published', id: 2, parent: 7, slug: 'northwind' },
         ),
       ) as Promise<unknown>,
     )
@@ -314,8 +314,8 @@ describe('refusePublishUnderUnpublishedParent (#180)', () => {
       refusePublishUnderUnpublishedParent(
         args(
           req,
-          { _status: 'published', parent: 1, slug: 'brytecore' },
-          { _status: 'published', id: 2, parent: 7, slug: 'brytecore' },
+          { _status: 'published', parent: 1, slug: 'northwind' },
+          { _status: 'published', id: 2, parent: 7, slug: 'northwind' },
         ),
       ),
     ).resolves.toBeTruthy()
@@ -333,8 +333,8 @@ describe('refusePublishUnderUnpublishedParent (#180)', () => {
       refusePublishUnderUnpublishedParent(
         args(
           req,
-          { _status: 'draft', parent: 1, slug: 'brytecore' },
-          { _status: 'draft', id: 2, parent: 7, slug: 'brytecore' },
+          { _status: 'draft', parent: 1, slug: 'northwind' },
+          { _status: 'draft', id: 2, parent: 7, slug: 'northwind' },
         ),
       ),
     ).resolves.toBeTruthy()
@@ -358,9 +358,9 @@ describe('refuseUnpublishWithServedDescendants (#180)', () => {
       collection: 'pages',
       id: 2,
       parent: 1,
-      path: 'work/brytecore',
-      slug: 'brytecore',
-      title: 'Brytecore',
+      path: 'work/northwind',
+      slug: 'northwind',
+      title: 'Northwind',
     },
   ]
 
@@ -374,7 +374,7 @@ describe('refuseUnpublishWithServedDescendants (#180)', () => {
       refuseUnpublishWithServedDescendants(
         args(req, { _status: 'draft' }, { id: 1 }),
       ),
-    ).rejects.toThrow(/Unpublish the page “Brytecore” \(\/work\/brytecore\)/)
+    ).rejects.toThrow(/Unpublish the page “Northwind” \(\/work\/northwind\)/)
   })
 
   it('refuses an unpublish while a published placed POST sits beneath it', async () => {
@@ -406,7 +406,7 @@ describe('refuseUnpublishWithServedDescendants (#180)', () => {
         collection: 'pages',
         id: 3,
         parent: 2,
-        path: 'work/brytecore/deep',
+        path: 'work/northwind/deep',
         slug: 'deep',
         title: 'Deep',
       },
@@ -416,7 +416,7 @@ describe('refuseUnpublishWithServedDescendants (#180)', () => {
       refuseUnpublishWithServedDescendants(
         args(req, { _status: 'draft' }, { id: 1 }),
       ),
-    ).rejects.toThrow(/“Brytecore”.*and 1 more below this page/)
+    ).rejects.toThrow(/“Northwind”.*and 1 more below this page/)
   })
 
   it('allows an unpublish once every descendant is a draft', async () => {
@@ -606,7 +606,7 @@ describe('refuseUnpublishWithServedDescendants (#180)', () => {
         args(req, { _status: 'draft', slug: 'work-renamed' }, workDoc),
       ),
     ).rejects.toThrow(
-      /“Work” has published documents under it, so a Local-API draft cannot change its slug or parent.*“Brytecore” \(\/work\/brytecore\)/,
+      /“Work” has published documents under it, so a Local-API draft cannot change its slug or parent.*“Northwind” \(\/work\/northwind\)/,
     )
   })
 
@@ -647,7 +647,7 @@ describe('refuseUnpublishWithServedDescendants (#180)', () => {
         args(req, { _status: 'draft' }, { id: 1 }),
       ),
     ).rejects.toThrow(
-      /“Work” still has published documents under it.*Unpublish the page “Brytecore” \(\/work\/brytecore\)/,
+      /“Work” still has published documents under it.*Unpublish the page “Northwind” \(\/work\/northwind\)/,
     )
   })
 

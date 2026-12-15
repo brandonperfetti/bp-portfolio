@@ -6,9 +6,9 @@ import type { Page } from '@/payload-types'
 const doc = (over: Record<string, unknown> = {}) =>
   ({
     id: 7,
-    title: 'Brytecore',
-    slug: 'brytecore',
-    path: 'work/brytecore',
+    title: 'Northwind',
+    slug: 'northwind',
+    path: 'work/northwind',
     updatedAt: '2026-11-28T00:00:00.000Z',
     ...over,
   }) as unknown as Page
@@ -25,14 +25,14 @@ describe('toCmsPageContent', () => {
           shareTargetsAdd: ['x'],
           shareTargetsRemove: ['email'],
         }),
-        'work/brytecore',
+        'work/northwind',
       ),
     ).toEqual({
       pageId: '7',
-      routeKey: '/work/brytecore',
-      slug: 'brytecore',
-      path: 'work/brytecore',
-      title: 'Brytecore',
+      routeKey: '/work/northwind',
+      slug: 'northwind',
+      path: 'work/northwind',
+      title: 'Northwind',
       subtitle: 'Sub',
       seoTitle: 'SEO',
       seoDescription: 'Desc',
@@ -49,7 +49,7 @@ describe('toCmsPageContent', () => {
   it('falls back to the meta description, and reads blanks as absent', () => {
     const content = toCmsPageContent(
       doc({ subtitle: '', meta: { title: '', description: 'Desc' } }),
-      '/work/brytecore',
+      '/work/northwind',
     )
     expect(content.subtitle).toBe('Desc')
     expect(content.seoTitle).toBeUndefined()

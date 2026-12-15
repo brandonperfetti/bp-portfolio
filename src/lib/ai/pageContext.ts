@@ -31,7 +31,7 @@ export type CorvusPageContext = z.infer<typeof pageContextSchema>
 export interface ResolvedHostDocument {
   /** The document's title, normalised by {@link cleanHostTitle}. */
   title: string
-  /** The path the document is served at (`/work/brytecore`, `/` for root). */
+  /** The path the document is served at (`/work/northwind`, `/` for root). */
   path: string
 }
 

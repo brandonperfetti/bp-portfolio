@@ -61,8 +61,8 @@ const settings = {
 
 const article = (over: Record<string, unknown> = {}) =>
   ({
-    slug: 'brytecore',
-    title: 'Brytecore',
+    slug: 'northwind',
+    title: 'Northwind',
     description: 'desc',
     date: '2025-01-01',
     author: 'Brandon',
@@ -92,41 +92,41 @@ describe('ArticleView · BreadcrumbList (#153)', () => {
       ArticleView({ article: article(), settings, ancestors: [] }),
     )
     const crumbs = breadcrumbOf(container).itemListElement
-    expect(crumbs.map((c) => c.name)).toEqual(['Home', 'Articles', 'Brytecore'])
+    expect(crumbs.map((c) => c.name)).toEqual(['Home', 'Articles', 'Northwind'])
     expect(crumbs[1].item).toBe('https://example.com/articles')
-    expect(crumbs[2].item).toBe('https://example.com/articles/brytecore')
+    expect(crumbs[2].item).toBe('https://example.com/articles/northwind')
   })
 
   it('emits the real ancestor chain for a placed article', () => {
     const { container } = render(
       ArticleView({
-        article: article({ path: 'work/brytecore' }),
+        article: article({ path: 'work/northwind' }),
         settings,
         ancestors: [{ path: 'work', title: 'Work' }],
       }),
     )
     const crumbs = breadcrumbOf(container).itemListElement
-    expect(crumbs.map((c) => c.name)).toEqual(['Home', 'Work', 'Brytecore'])
+    expect(crumbs.map((c) => c.name)).toEqual(['Home', 'Work', 'Northwind'])
     expect(crumbs[1].item).toBe('https://example.com/work')
     // The placed path, exactly once — never both URLs.
-    expect(crumbs[2].item).toBe('https://example.com/work/brytecore')
-    expect(JSON.stringify(crumbs)).not.toContain('/articles/brytecore')
+    expect(crumbs[2].item).toBe('https://example.com/work/northwind')
+    expect(JSON.stringify(crumbs)).not.toContain('/articles/northwind')
   })
 
   it('emits a deeper chain when the article sits two levels down', () => {
     const { container } = render(
       ArticleView({
-        article: article({ path: 'work/brytecore/launch', slug: 'launch' }),
+        article: article({ path: 'work/northwind/launch', slug: 'launch' }),
         settings,
         ancestors: [
           { path: 'work', title: 'Work' },
-          { path: 'work/brytecore', title: 'Brytecore' },
+          { path: 'work/northwind', title: 'Northwind' },
         ],
       }),
     )
     const crumbs = breadcrumbOf(container).itemListElement
     expect(crumbs.map((c) => c.position)).toEqual([1, 2, 3, 4])
-    expect(crumbs[3].item).toBe('https://example.com/work/brytecore/launch')
+    expect(crumbs[3].item).toBe('https://example.com/work/northwind/launch')
   })
 })
 
@@ -136,37 +136,37 @@ describe('articleAncestors', () => {
     expect(getAncestorPages).not.toHaveBeenCalled()
 
     await expect(
-      articleAncestors(article({ path: 'work/brytecore' })),
+      articleAncestors(article({ path: 'work/northwind' })),
     ).resolves.toEqual([{ path: 'work', title: 'Work' }])
-    expect(getAncestorPages).toHaveBeenCalledWith('work/brytecore')
+    expect(getAncestorPages).toHaveBeenCalledWith('work/northwind')
   })
 })
 
 describe('buildArticleMetadata', () => {
   it('canonicalises a placed article at its placed path', () => {
     const meta = buildArticleMetadata(
-      article({ path: 'work/brytecore' }),
+      article({ path: 'work/northwind' }),
       settings,
     )
     expect(meta.alternates?.canonical).toBe(
-      'https://example.com/work/brytecore',
+      'https://example.com/work/northwind',
     )
-    expect(meta.openGraph?.url).toBe('https://example.com/work/brytecore')
+    expect(meta.openGraph?.url).toBe('https://example.com/work/northwind')
   })
 
   it("describes a placed article in its own words on both social cards (#491's control)", () => {
     const meta = buildArticleMetadata(
-      article({ path: 'work/brytecore' }),
+      article({ path: 'work/northwind' }),
       settings,
     )
     expect(meta.openGraph).toMatchObject({
       type: 'article',
-      title: 'Brytecore',
+      title: 'Northwind',
       description: 'desc',
-      url: 'https://example.com/work/brytecore',
+      url: 'https://example.com/work/northwind',
     })
     expect(meta.twitter).toMatchObject({
-      title: 'Brytecore',
+      title: 'Northwind',
       description: 'desc',
     })
   })
@@ -174,7 +174,7 @@ describe('buildArticleMetadata', () => {
   it('canonicalises an unplaced article at /articles/<slug>', () => {
     const meta = buildArticleMetadata(article(), settings)
     expect(meta.alternates?.canonical).toBe(
-      'https://example.com/articles/brytecore',
+      'https://example.com/articles/northwind',
     )
   })
 })

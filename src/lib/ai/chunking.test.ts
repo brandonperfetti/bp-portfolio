@@ -111,9 +111,9 @@ describe('sourceUrlFor', () => {
    * that `/` is not a citation anyone can follow to an answer.
    */
   it('cites a work-history row at its role page under /work', () => {
-    expect(sourceUrlFor('work-history', 'brytecore')).toBe('/work/brytecore')
-    expect(sourceUrlFor('work-history', { slug: 'brytecore' })).toBe(
-      '/work/brytecore',
+    expect(sourceUrlFor('work-history', 'northwind')).toBe('/work/northwind')
+    expect(sourceUrlFor('work-history', { slug: 'northwind' })).toBe(
+      '/work/northwind',
     )
   })
 
@@ -345,13 +345,13 @@ describe('chunkFlatRecord', () => {
     it('opens the current role with "Current employer"', () => {
       const [chunk] = chunkFlatRecord('work-history', {
         id: 1,
-        company: 'Brytecore',
+        company: 'Northwind',
         title: 'Senior Frontend Engineer',
         startDate: '2024-09-02T00:00:00.000Z',
         current: true,
       })
       expect(chunk.content.split('\n')[0]).toBe(
-        'Current employer in his work history: Senior Frontend Engineer at Brytecore.',
+        'Current employer in his work history: Senior Frontend Engineer at Northwind.',
       )
     })
 
@@ -407,14 +407,14 @@ describe('chunkFlatRecord', () => {
   it('carries the role slug into a work-history chunk’s sourceUrl (#137)', () => {
     const [chunk] = chunkFlatRecord('work-history', {
       id: 3,
-      slug: 'brytecore',
-      company: 'Brytecore',
+      slug: 'northwind',
+      company: 'Northwind',
       title: 'Senior Frontend Engineer',
       startDate: '2024-09-02T00:00:00.000Z',
       current: true,
     })
 
-    expect(chunk.sourceUrl).toBe('/work/brytecore')
+    expect(chunk.sourceUrl).toBe('/work/northwind')
   })
 
   it('leaves the other flat collections’ citations untouched by the slug (#137)', () => {
@@ -763,15 +763,15 @@ describe('chunkPage (#208)', () => {
 
   const rolePage = {
     id: 40,
-    title: 'Brytecore',
+    title: 'Northwind',
     subtitle: 'Senior Engineering Manager',
-    slug: 'brytecore',
-    path: 'work/brytecore',
+    slug: 'northwind',
+    path: 'work/northwind',
     _status: 'published',
     publishedAt: '2026-09-01T00:00:00.000Z',
     layout: [
       { blockType: 'lead', text: 'Platform architecture across three fronts.' },
-      { blockType: 'workHistoryCard', company: 'Brytecore', current: true },
+      { blockType: 'workHistoryCard', company: 'Northwind', current: true },
       prose(words(60, 'architecture'), words(30, 'mentoring')),
     ],
   }
@@ -784,13 +784,13 @@ describe('chunkPage (#208)', () => {
       collection: 'pages',
       docId: 40,
       chunkIndex: 0,
-      title: 'Brytecore',
-      sourceUrl: '/work/brytecore',
+      title: 'Northwind',
+      sourceUrl: '/work/northwind',
       visibility: 'public',
       publishedAt: '2026-09-01T00:00:00.000Z',
     })
     expect(chunk.content).toMatch(
-      /^Brytecore — Senior Engineering Manager\n\nPlatform architecture across three fronts\./,
+      /^Northwind — Senior Engineering Manager\n\nPlatform architecture across three fronts\./,
     )
     expect(chunk.content).toContain('architecture architecture')
     expect(chunk.contentHash).toBe(hashChunkContent(chunk.content))
@@ -822,7 +822,7 @@ describe('chunkPage (#208)', () => {
         _status: 'published',
         layout: [
           { blockType: 'lead', text: 'Where I have worked.' },
-          { blockType: 'featureCardGrid', cards: [{ title: 'Brytecore' }] },
+          { blockType: 'featureCardGrid', cards: [{ title: 'Northwind' }] },
         ],
       }),
     ).toEqual([])

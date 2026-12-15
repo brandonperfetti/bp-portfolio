@@ -83,9 +83,9 @@ describe('GET /next/preview', () => {
   it("accepts the admin's own live preview: session, path, no secret", async () => {
     signedIn()
     const result = await run(
-      request('path=%2Fwork%2Fbrytecore', 'payload-token=session'),
+      request('path=%2Fwork%2Fnorthwind', 'payload-token=session'),
     )
-    expect(result).toEqual({ redirectedTo: '/work/brytecore' })
+    expect(result).toEqual({ redirectedTo: '/work/northwind' })
     expect(enableMock).toHaveBeenCalledOnce()
     expect(disableMock).not.toHaveBeenCalled()
   })

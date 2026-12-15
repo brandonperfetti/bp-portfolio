@@ -97,26 +97,26 @@ describe('canonicalizeArticleUrl · placed articles (#153)', () => {
   it('canonicalises a placed article to its placed path, not /articles', () => {
     expect(
       canonicalizeArticleUrl('https://example.com', {
-        slug: 'brytecore',
-        path: 'work/brytecore',
+        slug: 'northwind',
+        path: 'work/northwind',
       }),
-    ).toBe('https://example.com/work/brytecore')
+    ).toBe('https://example.com/work/northwind')
   })
 
   it('still canonicalises an unplaced article to /articles/<slug>', () => {
     expect(
       canonicalizeArticleUrl('https://example.com', {
-        slug: 'brytecore',
+        slug: 'northwind',
         path: undefined,
       }),
-    ).toBe('https://example.com/articles/brytecore')
+    ).toBe('https://example.com/articles/northwind')
   })
 
   it('lets a same-origin editor override beat the placed path', () => {
     expect(
       canonicalizeArticleUrl(
         'https://example.com',
-        { slug: 'brytecore', path: 'work/brytecore' },
+        { slug: 'northwind', path: 'work/northwind' },
         'https://example.com/elsewhere',
       ),
     ).toBe('https://example.com/elsewhere')

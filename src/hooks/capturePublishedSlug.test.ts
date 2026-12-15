@@ -266,19 +266,19 @@ describe('capturePublishedSlug', () => {
     const { liveContext, result } = run(
       {
         collection: { slug: 'pages' },
-        data: { _status: 'published', slug: 'brytecore' },
-        originalDoc: { id: 7, _status: 'draft', slug: 'brytecore' },
+        data: { _status: 'published', slug: 'northwind' },
+        originalDoc: { id: 7, _status: 'draft', slug: 'northwind' },
       },
-      'brytecore',
-      { path: 'work/brytecore' },
+      'northwind',
+      { path: 'work/northwind' },
     )
 
     await result
     expect(readPreviousStoredPath(liveContext(), 'pages', 7)).toBe(
-      'work/brytecore',
+      'work/northwind',
     )
     expect(readPreviousPublishedPath(liveContext(), 'pages', 7)).toBe(
-      '/work/brytecore',
+      '/work/northwind',
     )
   })
 

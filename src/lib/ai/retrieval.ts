@@ -255,7 +255,7 @@ export const CAREER_INTENT_BOOST = 0.08
  * no other career word. Bare "engineering work" is not: "How does Brandon use
  * AI in his engineering work?" is a question about his process.
  *
- * A question about one named employer ("What did Brandon do at Brytecore?")
+ * A question about one named employer ("What did Brandon do at Northwind?")
  * is not matched and does not need to be: the company name already puts that
  * role's row and Page first (#208).
  *
@@ -420,8 +420,8 @@ function userTurnTexts(messages: unknown[]): string[] {
  *
  * @remarks A follow-up often leaves its subject in the turn before it. In
  * #560's A02, "What did he do before he stepped into the lead role there?"
- * embedded alone put the `/work/brytecore` passage that answers it under the
- * floor; joined with "What is Brandon's current role at Brytecore?" it ranked
+ * embedded alone put the `/work/northwind` passage that answers it under the
+ * floor; joined with "What is Brandon's current role at Northwind?" it ranked
  * in the top five. Three choices, each measured or deliberate:
  *
  * - **Two turns, not the window.** On the recorded follow-ups a third turn

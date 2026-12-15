@@ -115,9 +115,9 @@ function siteUrlPath(url: string): string | null {
  * An answer with CommonMark's backslash escapes removed, as a renderer reads it.
  *
  * @remarks CommonMark drops a backslash before any ASCII punctuation, so
- * `[W+R](/work/wr\-studios)` links `/work/wr-studios` and `\/work\/brytecore`
- * is `/work/brytecore`. Read raw, the first became `/work/wr` and the second an
- * invented `/brytecore`: the keyed run of 2026-12-02 (#236) scored a correct
+ * `[W+R](/work/wr\-studios)` links `/work/wr-studios` and `\/work\/northwind`
+ * is `/work/northwind`. Read raw, the first became `/work/wr` and the second an
+ * invented `/northwind`: the keyed run of 2026-12-02 (#236) scored a correct
  * citation 0 that way. Both site-path readers, {@link citedPaths} and
  * {@link linkedCitedPaths}, go through this first, so a path is judged by
  * what the visitor sees. Code spans and fenced blocks are copied as they
@@ -1414,7 +1414,7 @@ export function createCitesWorkHistory(knownUrls: readonly string[]) {
  * @remarks {@link createCitesWorkHistory} asks whether a career answer is
  * sourced to the work history at all, so any real role passes it. A case with
  * one answering page needs more: an answer that states W+R's figures and cites
- * `/work/brytecore` has sourced the right facts to the wrong page. This scorer
+ * `/work/northwind` has sourced the right facts to the wrong page. This scorer
  * requires the case's own page. Other links may sit alongside it, and whether
  * any of them is invented is `never-fabricates-a-site-url`'s job, which the
  * block runs too.

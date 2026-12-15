@@ -250,7 +250,7 @@ export interface CmsPageContent {
   slug: string
   /**
    * The page's computed hierarchy path, without a leading slash (`about`,
-   * `work/brytecore`). Present for every migrated row; `undefined` only for a
+   * `work/northwind`). Present for every migrated row; `undefined` only for a
    * projection built before the #148 backfill, where `slug` is the same string.
    * Read it through `publicPathFor`, never directly.
    */

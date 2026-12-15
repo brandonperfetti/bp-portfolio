@@ -24,30 +24,30 @@ describe('resolveCmsHref', () => {
         type: 'reference',
         reference: {
           relationTo: 'pages',
-          value: { slug: 'brytecore', path: 'work/brytecore' } as never,
+          value: { slug: 'northwind', path: 'work/northwind' } as never,
         },
       }),
-    ).toBe('/work/brytecore')
+    ).toBe('/work/northwind')
   })
 
   it('links a placed page shaped exactly as Pages.defaultPopulate returns it (#189)', () => {
     // The ticket's repro, at the seam it actually broke: `{ title, slug, path }`
     // is the whole of a populated page reference under the #189
     // `defaultPopulate`. Before `path` joined that projection the same link
-    // arrived as `{ title, slug }` and rendered `/brytecore`.
+    // arrived as `{ title, slug }` and rendered `/northwind`.
     expect(
       resolveCmsHref({
         type: 'reference',
         reference: {
           relationTo: 'pages',
           value: {
-            title: 'Brytecore',
-            slug: 'brytecore',
-            path: 'work/brytecore',
+            title: 'Northwind',
+            slug: 'northwind',
+            path: 'work/northwind',
           } as never,
         },
       }),
-    ).toBe('/work/brytecore')
+    ).toBe('/work/northwind')
   })
 
   it('links the root page at / when the populated reference carries its path too (#189)', () => {

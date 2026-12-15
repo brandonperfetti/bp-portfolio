@@ -37,12 +37,12 @@ import {
  *    near-uncitable `/` it cited before (`src/lib/ai/chunking.ts`).
  * 2. **The editor.** The `workHistoryCard` block's `entry` relationship and the
  *    role Page it sits on agree by convention on one spelling, so a page at
- *    `work/brytecore` and the row it renders are obviously the same thing.
+ *    `work/northwind` and the row it renders are obviously the same thing.
  *
  * Because nothing routes on it, `enforceSlugFreeze` is inert here (it keys on
  * `isSlugRoutedCollection`) — the shared field's own description says as much.
  * `unique: true` is what makes the slug a dependable key for (1): two rows
- * spelling themselves `brytecore` would make the composed citation ambiguous.
+ * spelling themselves `northwind` would make the composed citation ambiguous.
  * Derived from `company` rather than `title`, since the company is what the
  * URL segment reads as.
  */

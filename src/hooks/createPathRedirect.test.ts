@@ -522,16 +522,16 @@ describe('createPathRedirect', () => {
       originalDoc: {
         id: 7,
         _status: 'draft',
-        path: 'work/brytecore',
+        path: 'work/northwind',
         slug: 'bcore',
       },
-      publishedPath: 'work/brytecore',
-      publishedSlug: 'brytecore',
+      publishedPath: 'work/northwind',
+      publishedSlug: 'northwind',
     })
 
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ from: '/work/brytecore' }),
+        data: expect.objectContaining({ from: '/work/northwind' }),
       }),
     )
   })
@@ -543,26 +543,26 @@ describe('createPathRedirect', () => {
   it('writes a row when only the parent moved and the slug did not', async () => {
     const { create } = await publish({
       collectionSlug: 'pages',
-      data: { _status: 'published', slug: 'brytecore' },
+      data: { _status: 'published', slug: 'northwind' },
       doc: {
         id: 7,
         _status: 'published',
-        path: 'experience/brytecore',
-        slug: 'brytecore',
+        path: 'experience/northwind',
+        slug: 'northwind',
       },
       originalDoc: {
         id: 7,
         _status: 'draft',
-        path: 'work/brytecore',
-        slug: 'brytecore',
+        path: 'work/northwind',
+        slug: 'northwind',
       },
-      publishedPath: 'work/brytecore',
-      publishedSlug: 'brytecore',
+      publishedPath: 'work/northwind',
+      publishedSlug: 'northwind',
     })
 
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ from: '/work/brytecore' }),
+        data: expect.objectContaining({ from: '/work/northwind' }),
       }),
     )
   })

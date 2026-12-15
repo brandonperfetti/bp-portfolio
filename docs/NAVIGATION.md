@@ -52,7 +52,7 @@ refused: they are in `CODE_OWNED_FIRST_SEGMENTS` (#400).
 
 Any published Pages document whose path is not owned by a dedicated route
 renders at `/[...segments]`. A page composes a nested URL by pointing its
-`parent` at another page — `/work/brytecore`, `/tech/ai` — with no code and no
+`parent` at another page — `/work/northwind`, `/tech/ai` — with no code and no
 deploy per section.
 
 **How a path is built.** Pages carry `parent` (self-referencing, optional) and
@@ -98,10 +98,10 @@ it.
 **Renaming a nested page's slug is allowed, and preserves the URL that moved
 (#150).** It was refused for one release, by a `refuseNestedSlugRename`
 stop-gap, because the redirect writer built a row's `from` from the _slug_ and a
-slug can only ever spell a top-level path: renaming `/work/brytecore` to
-`/work/bcore` wrote `from: /brytecore → /bcore`, two URLs that never existed,
-while `/work/brytecore` got no row and 404ed. `createPathRedirect` now keys the
-row on the served path, so the row is `/work/brytecore → reference(page)` and
+slug can only ever spell a top-level path: renaming `/work/northwind` to
+`/work/bcore` wrote `from: /northwind → /bcore`, two URLs that never existed,
+while `/work/northwind` got no row and 404ed. `createPathRedirect` now keys the
+row on the served path, so the row is `/work/northwind → reference(page)` and
 the guard is gone. A **top-level** page's rename is unchanged from #120, byte
 for byte — there `path === slug`, so both spellings agree.
 
@@ -110,7 +110,7 @@ descendant page's and placed post's stored `path` inside the same request
 transaction, shallowest-first, and purges each URL the move vacated. Inbound
 links are covered by **one** prefix redirect row on the moved page rather than
 one row per descendant (D4): `/work → /experience` also sends
-`/work/brytecore` to `/experience/brytecore`. An exact row always beats the
+`/work/northwind` to `/experience/northwind`. An exact row always beats the
 prefix it sits under.
 
 **The cost, stated rather than discovered.** Each descendant is written through
@@ -349,7 +349,7 @@ are simply "the served path moved" — which is also why un-placing, whose slug
 never changes, was invisible to the slug-keyed writer.
 
 **Breadcrumbs.** A placed article's `BreadcrumbList` is its real ancestor chain
-(Home → Work → Brytecore → title), derived from `path` in one indexed read. An
+(Home → Work → Northwind → title), derived from `path` in one indexed read. An
 unplaced one keeps the archive trail it has always emitted.
 
 ## Topic section homes and the `/articles` affordance (#151, #154)

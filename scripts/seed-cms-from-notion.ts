@@ -861,18 +861,11 @@ const SEED = {
     ogImageUrl:
       'https://res.cloudinary.com/dgwdyrmsn/image/upload/v1683142617/bp-spotlight/images/avatar_jeycju.jpg',
   },
+  // The current role is not seeded: it is maintained in the CMS admin, and a
+  // re-run here would only add a second, divergent copy of it. On a clean
+  // database, add it after seeding (admin → Work History, with `current` on),
+  // or the home page's Work card shows only these past roles.
   workHistory: [
-    {
-      company: 'Brytecore',
-      title: 'Senior Frontend Engineer',
-      description: '',
-      logoUrl:
-        'https://res.cloudinary.com/dgwdyrmsn/image/upload/v1774040299/bp-portfolio/logos/footer-brytecore-bug_xsf8iw.webp',
-      startDate: '2024-01-01T12:00:00.000Z',
-      endDate: null,
-      current: true,
-      sortOrder: 5,
-    },
     {
       company: 'Lone Wolf Technologies',
       title: 'Technical PM + Software Engineer',

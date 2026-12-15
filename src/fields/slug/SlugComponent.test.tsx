@@ -273,10 +273,10 @@ describe('resolvedPublicPath', () => {
   })
 
   it('keeps the ancestor prefix when a placed page is re-slugged', () => {
-    // The whole point: an editor renaming `brytecore` must see the URL that
+    // The whole point: an editor renaming `northwind` must see the URL that
     // will actually move, not the bare slug (#120's lesson, #148's fix).
-    expect(resolvedPublicPath('pages', 'work/brytecore', 'brytecore-inc')).toBe(
-      '/work/brytecore-inc',
+    expect(resolvedPublicPath('pages', 'work/northwind', 'northwind-inc')).toBe(
+      '/work/northwind-inc',
     )
   })
 
@@ -303,14 +303,14 @@ describe('resolvedPublicPath', () => {
   })
 
   it('shows a PLACED post at its section path (#153)', () => {
-    expect(resolvedPublicPath('posts', 'work/brytecore', 'brytecore')).toBe(
-      '/work/brytecore',
+    expect(resolvedPublicPath('posts', 'work/northwind', 'northwind')).toBe(
+      '/work/northwind',
     )
   })
 
   it('keeps the section prefix when a placed post is re-slugged', () => {
-    expect(resolvedPublicPath('posts', 'work/brytecore', 'brytecore-inc')).toBe(
-      '/work/brytecore-inc',
+    expect(resolvedPublicPath('posts', 'work/northwind', 'northwind-inc')).toBe(
+      '/work/northwind-inc',
     )
   })
 
@@ -335,18 +335,18 @@ describe('SlugComponent', () => {
   })
 
   it('shows the resolved full public path, not the bare slug', () => {
-    mocks.value.current = 'brytecore'
-    mocks.formFields.path = { value: 'work/brytecore' }
+    mocks.value.current = 'northwind'
+    mocks.formFields.path = { value: 'work/northwind' }
 
     renderSlug()
 
-    expect(screen.getByText('/work/brytecore')).toBeInTheDocument()
+    expect(screen.getByText('/work/northwind')).toBeInTheDocument()
   })
 
   it('puts the resolved path inside the description the input points at', () => {
     // Sighted-only would repeat the #120 defect this component exists to fix.
-    mocks.value.current = 'brytecore'
-    mocks.formFields.path = { value: 'work/brytecore' }
+    mocks.value.current = 'northwind'
+    mocks.formFields.path = { value: 'work/northwind' }
 
     renderSlug()
 
@@ -355,7 +355,7 @@ describe('SlugComponent', () => {
       .getAttribute('aria-describedby')
 
     expect(document.getElementById(describedBy as string)).toHaveTextContent(
-      /Served at \/work\/brytecore/,
+      /Served at \/work\/northwind/,
     )
   })
 

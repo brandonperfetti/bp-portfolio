@@ -1351,9 +1351,9 @@ describe('POST /api/ai/chat — limiter outage fails closed (#390)', () => {
 
 describe('POST /api/ai/chat — page context (#217 phase 2)', () => {
   const hostPage = {
-    title: 'Brytecore',
-    slug: 'brytecore',
-    path: 'work/brytecore',
+    title: 'Northwind',
+    slug: 'northwind',
+    path: 'work/northwind',
   }
   const withContext = (pageContext: unknown) => ({ ...validBody, pageContext })
 
@@ -1372,7 +1372,7 @@ describe('POST /api/ai/chat — page context (#217 phase 2)', () => {
     expect(res.status).toBe(200)
     const system = systemPassedToStreamText() as string
     expect(system.startsWith('You are Corvus.')).toBe(true)
-    expect(system).toContain('"Brytecore" at /work/brytecore')
+    expect(system).toContain('"Northwind" at /work/northwind')
   })
 
   it('reads the published view through the collection’s own access', async () => {

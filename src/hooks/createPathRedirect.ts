@@ -205,7 +205,7 @@ export const createPathRedirect: CollectionAfterChangeHook = async ({
       readPreviousPublishedSlug(previousContext, collectionSlug, doc.id),
     )
   // `doc`, not `doc.slug`: the document in hand carries its `path`, and a slug
-  // alone cannot name `/work/brytecore`. This is the half that makes an
+  // alone cannot name `/work/northwind`. This is the half that makes an
   // un-place a move rather than a no-op.
   const to = publicPathFor(collectionSlug, served)
   if (!from || !to || from === to) return doc

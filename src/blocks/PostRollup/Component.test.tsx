@@ -96,7 +96,7 @@ describe('PostRollupComponent · by-placement (#153)', () => {
     getPostRollupByCategory.mockReset()
     getPostRollupByPlacement.mockReset()
     getPostRollupByPlacement.mockResolvedValue([
-      { ...summary(1), path: 'work/brytecore', slug: 'brytecore' },
+      { ...summary(1), path: 'work/northwind', slug: 'northwind' },
     ])
   })
 
@@ -118,7 +118,7 @@ describe('PostRollupComponent · by-placement (#153)', () => {
 
     expect(screen.getByLabelText('Read article: Article 1')).toHaveAttribute(
       'href',
-      '/work/brytecore',
+      '/work/northwind',
     )
   })
 
@@ -142,7 +142,7 @@ describe('PostRollupComponent · by-placement, empty picker (#177)', () => {
     getPostRollupByCategory.mockReset()
     getPostRollupByPlacement.mockReset()
     getPostRollupByPlacement.mockResolvedValue([
-      { ...summary(1), path: 'work/brytecore', slug: 'brytecore' },
+      { ...summary(1), path: 'work/northwind', slug: 'northwind' },
     ])
   })
 
@@ -157,7 +157,7 @@ describe('PostRollupComponent · by-placement, empty picker (#177)', () => {
     expect(getPostRollupByPlacement).toHaveBeenCalledWith(42, 'newest', 3)
     expect(screen.getByLabelText('Read article: Article 1')).toHaveAttribute(
       'href',
-      '/work/brytecore',
+      '/work/northwind',
     )
   })
 

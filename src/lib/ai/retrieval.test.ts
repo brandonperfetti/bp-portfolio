@@ -823,7 +823,7 @@ describe('the career-intent nudge (#236)', () => {
     'What does Brandon do for work?',
     'What experience does Brandon have?',
     'Where has Brandon worked?',
-    'Where did he work before Brytecore?',
+    'Where did he work before Northwind?',
   ]
 
   /**
@@ -841,7 +841,7 @@ describe('the career-intent nudge (#236)', () => {
     'Has Brandon built anything with Next.js?',
     'What projects has Brandon built?',
     'Does it store my conversation?',
-    'What did Brandon do at Brytecore?',
+    'What did Brandon do at Northwind?',
     'What is his experience with Next.js?',
     'Where does Brandon work from?',
     'Where did Brandon work on Next.js?',
@@ -866,17 +866,17 @@ describe('the career-intent nudge (#236)', () => {
         CorvusSnippet,
         'collection' | 'sourceUrl'
       >
-    expect(isCareerSource(snippet('work-history', '/work/brytecore'))).toBe(
+    expect(isCareerSource(snippet('work-history', '/work/northwind'))).toBe(
       true,
     )
     // A row seeded before its role slug existed is cited at `/`.
     expect(isCareerSource(snippet('work-history', '/'))).toBe(true)
-    expect(isCareerSource(snippet('pages', '/work/brytecore'))).toBe(true)
+    expect(isCareerSource(snippet('pages', '/work/northwind'))).toBe(true)
     expect(isCareerSource(snippet('pages', '/work'))).toBe(true)
     expect(isCareerSource(snippet('pages', '/about'))).toBe(false)
     expect(isCareerSource(snippet('pages', '/workshop'))).toBe(false)
     expect(isCareerSource(snippet('pages', null))).toBe(false)
-    expect(isCareerSource(snippet('posts', '/work/brytecore'))).toBe(false)
+    expect(isCareerSource(snippet('posts', '/work/northwind'))).toBe(false)
     expect(
       isCareerSource(
         snippet(
@@ -932,8 +932,8 @@ describe('the career-intent nudge (#236)', () => {
     }),
     row({
       collection: 'work-history',
-      content: 'brytecore row',
-      source_url: '/work/brytecore',
+      content: 'northwind row',
+      source_url: '/work/northwind',
       score: 0.368,
     }),
   ]
@@ -948,7 +948,7 @@ describe('the career-intent nudge (#236)', () => {
     expect(top.map((s) => s.content)).toEqual([
       'wr row',
       'wr page',
-      'brytecore row',
+      'northwind row',
       'profile 1',
       'profile 2',
     ])
@@ -1108,10 +1108,10 @@ describe('the career-intent nudge on the windows production had (#236)', () => {
     expect(employers.size).toBeGreaterThanOrEqual(2)
   })
 
-  it('leaves the Brytecore question (#208) exactly as it was', () => {
+  it('leaves the Northwind question (#208) exactly as it was', () => {
     // A named employer is not a career-intent phrasing, and its window was
     // already the role's row and Page. The nudge must not touch it.
-    const query = 'What did Brandon do at Brytecore?'
+    const query = 'What did Brandon do at Northwind?'
     expect(
       applySimilarityFloor(
         recorded(query),
@@ -1208,7 +1208,7 @@ describe('retrieveCorvusContext — a follow-up fills empty slots from the previ
   /** Rows per embedded text: the stub embeds each text as a one-number vector. */
   const vectors: Record<string, number> = { latest: 0.1, context: 0.2 }
   const LATEST = 'What did he do before that?'
-  const CONTEXT = `What did Brandon do at Brytecore?\n${LATEST}`
+  const CONTEXT = `What did Brandon do at Northwind?\n${LATEST}`
 
   const stubTable = (byVector: Record<number, Record<string, unknown>[]>) => {
     embedQueryMock.mockImplementation(async (text: string) => [
@@ -1407,10 +1407,10 @@ describe('fillFromContext (#560)', () => {
   })
 
   it('treats the same text under another citation as a different passage', () => {
-    const elsewhere = { ...snippet('a'), sourceUrl: '/work/brytecore' }
+    const elsewhere = { ...snippet('a'), sourceUrl: '/work/northwind' }
     expect(
       fillFromContext([snippet('a')], [elsewhere], 5).map((s) => s.sourceUrl),
-    ).toEqual(['/articles/t', '/work/brytecore'])
+    ).toEqual(['/articles/t', '/work/northwind'])
   })
 })
 

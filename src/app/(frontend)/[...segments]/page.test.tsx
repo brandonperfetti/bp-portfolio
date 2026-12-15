@@ -262,11 +262,11 @@ describe('[...segments] hierarchy resolution', () => {
 
   it('resolves a nested page by its full stored path', async () => {
     await renderRoute(
-      { ...page(), slug: 'brytecore', path: 'work/brytecore' } as Page,
-      ['work', 'brytecore'],
+      { ...page(), slug: 'northwind', path: 'work/northwind' } as Page,
+      ['work', 'northwind'],
     )
 
-    expect(getPageByPathDraftAware).toHaveBeenCalledWith('work/brytecore')
+    expect(getPageByPathDraftAware).toHaveBeenCalledWith('work/northwind')
     expect(screen.getByTestId('render-hero')).toBeInTheDocument()
   })
 
@@ -285,11 +285,11 @@ describe('[...segments] hierarchy resolution', () => {
     const { container } = await renderRoute(
       {
         ...page(),
-        title: 'Brytecore',
-        slug: 'brytecore',
-        path: 'work/brytecore',
+        title: 'Northwind',
+        slug: 'northwind',
+        path: 'work/northwind',
       } as Page,
-      ['work', 'brytecore'],
+      ['work', 'northwind'],
     )
 
     const jsonLd = container.querySelector(
@@ -306,9 +306,9 @@ describe('[...segments] hierarchy resolution', () => {
     ).toEqual([
       ['Home', 'https://example.com'],
       ['Work', 'https://example.com/work'],
-      ['Brytecore', 'https://example.com/work/brytecore'],
+      ['Northwind', 'https://example.com/work/northwind'],
     ])
-    expect(getAncestorPages).toHaveBeenCalledWith('work/brytecore')
+    expect(getAncestorPages).toHaveBeenCalledWith('work/northwind')
   })
 
   it('emits Home → itself for a top-level page', async () => {
@@ -348,7 +348,7 @@ describe('[...segments] hierarchy resolution', () => {
  * Placed-article resolution (#153).
  *
  * The catch-all consults Posts by path when no page matches, so a placed
- * article renders at `/work/brytecore` — its real URL — rather than falling
+ * article renders at `/work/northwind` — its real URL — rather than falling
  * through to the redirect lookup and 404ing. Pages are asked first; the save-
  * time cross-collection guard is what makes that tie-break safe.
  */
@@ -364,21 +364,21 @@ describe('CmsPage · placed articles (#153)', () => {
   it('renders a placed article when no page serves the path', async () => {
     getPageByPathDraftAware.mockResolvedValue(null)
     getArticleByPath.mockResolvedValue({
-      slug: 'brytecore',
-      path: 'work/brytecore',
-      title: 'Brytecore',
+      slug: 'northwind',
+      path: 'work/northwind',
+      title: 'Northwind',
     })
 
     render(
       await CmsPage({
-        params: Promise.resolve({ segments: ['work', 'brytecore'] }),
+        params: Promise.resolve({ segments: ['work', 'northwind'] }),
       }),
     )
 
-    expect(getArticleByPath).toHaveBeenCalledWith('work/brytecore')
+    expect(getArticleByPath).toHaveBeenCalledWith('work/northwind')
     const view = screen.getByTestId('article-view')
-    expect(view).toHaveAttribute('data-title', 'Brytecore')
-    expect(view).toHaveAttribute('data-path', 'work/brytecore')
+    expect(view).toHaveAttribute('data-title', 'Northwind')
+    expect(view).toHaveAttribute('data-path', 'work/northwind')
   })
 
   it('never consults posts when a page serves the path — pages win the tie', async () => {
@@ -427,30 +427,30 @@ describe('[...segments] generateMetadata — title vs the layout template (#176)
     reservedPagePaths.clear()
   })
 
-  /** A published `/work/brytecore` doc, optionally carrying an SEO title. */
+  /** A published `/work/northwind` doc, optionally carrying an SEO title. */
   const workPage = (meta?: { title?: string }) =>
     ({
       id: 1,
-      title: 'Brytecore',
+      title: 'Northwind',
       subtitle: 'Senior Frontend Engineer',
-      slug: 'brytecore',
-      path: 'work/brytecore',
+      slug: 'northwind',
+      path: 'work/northwind',
       ...(meta ? { meta } : {}),
     }) as unknown as Page
 
   it('marks an authored meta.title absolute, so the site name is not appended', async () => {
     getPageByPathDraftAware.mockResolvedValue(
       workPage({
-        title: 'Brytecore — Senior Frontend Engineer | Brandon Perfetti',
+        title: 'Northwind — Senior Frontend Engineer | Brandon Perfetti',
       }),
     )
 
     const meta = await generateMetadata({
-      params: Promise.resolve({ segments: ['work', 'brytecore'] }),
+      params: Promise.resolve({ segments: ['work', 'northwind'] }),
     })
 
     expect(meta.title).toEqual({
-      absolute: 'Brytecore — Senior Frontend Engineer | Brandon Perfetti',
+      absolute: 'Northwind — Senior Frontend Engineer | Brandon Perfetti',
     })
   })
 
@@ -458,47 +458,47 @@ describe('[...segments] generateMetadata — title vs the layout template (#176)
     getPageByPathDraftAware.mockResolvedValue(workPage())
 
     const meta = await generateMetadata({
-      params: Promise.resolve({ segments: ['work', 'brytecore'] }),
+      params: Promise.resolve({ segments: ['work', 'northwind'] }),
     })
 
-    expect(meta.title).toBe('Brytecore')
+    expect(meta.title).toBe('Northwind')
   })
 
   it('treats an empty meta.title as absent and falls back to the plain string', async () => {
     getPageByPathDraftAware.mockResolvedValue(workPage({ title: '' }))
 
     const meta = await generateMetadata({
-      params: Promise.resolve({ segments: ['work', 'brytecore'] }),
+      params: Promise.resolve({ segments: ['work', 'northwind'] }),
     })
 
-    expect(meta.title).toBe('Brytecore')
+    expect(meta.title).toBe('Northwind')
   })
 
   it('leaves the description and canonical untouched', async () => {
     getPageByPathDraftAware.mockResolvedValue(
-      workPage({ title: 'Brytecore — Brandon Perfetti' }),
+      workPage({ title: 'Northwind — Brandon Perfetti' }),
     )
 
     const meta = await generateMetadata({
-      params: Promise.resolve({ segments: ['work', 'brytecore'] }),
+      params: Promise.resolve({ segments: ['work', 'northwind'] }),
     })
 
     expect(meta.description).toBe('Senior Frontend Engineer')
     expect(meta.alternates?.canonical).toBe(
-      'https://example.com/work/brytecore',
+      'https://example.com/work/northwind',
     )
   })
 
   it('leaves the placed-article branch alone — it already emits its own title', async () => {
     getPageByPathDraftAware.mockResolvedValue(null)
     getArticleByPath.mockResolvedValue({
-      slug: 'brytecore',
-      path: 'work/brytecore',
-      title: 'Brytecore',
+      slug: 'northwind',
+      path: 'work/northwind',
+      title: 'Northwind',
     })
 
     const meta = await generateMetadata({
-      params: Promise.resolve({ segments: ['work', 'brytecore'] }),
+      params: Promise.resolve({ segments: ['work', 'northwind'] }),
     })
 
     expect(meta).toEqual({ title: 'article' })
@@ -536,7 +536,7 @@ describe('[...segments] generateMetadata — social preview (#491)', () => {
 
   it.each([
     ['top-level', 'now', 'https://example.com/now'],
-    ['nested', 'work/brytecore', 'https://example.com/work/brytecore'],
+    ['nested', 'work/northwind', 'https://example.com/work/northwind'],
   ])('describes a %s page, not the homepage', async (_kind, path, url) => {
     const meta = await metaFor({
       id: 1,
@@ -615,23 +615,23 @@ describe('[...segments] generateMetadata — social preview (#491)', () => {
     })
     const generated = await metaFor({
       id: 1,
-      title: 'Brytecore',
-      slug: 'brytecore',
-      path: 'work/brytecore',
+      title: 'Northwind',
+      slug: 'northwind',
+      path: 'work/northwind',
     })
     const authored = await metaFor({
       id: 1,
-      title: 'Brytecore',
-      slug: 'brytecore',
-      path: 'work/brytecore',
+      title: 'Northwind',
+      slug: 'northwind',
+      path: 'work/northwind',
       meta: { image: { url: '/media/own.png' } },
     })
 
     expect(generated.openGraph?.images).toEqual([
-      { url: 'https://example.com/api/og/page/work/brytecore' },
+      { url: 'https://example.com/api/og/page/work/northwind' },
     ])
     expect(generated.twitter?.images).toEqual([
-      'https://example.com/api/og/page/work/brytecore',
+      'https://example.com/api/og/page/work/northwind',
     ])
     expect(authored.twitter?.images).toEqual([
       'https://example.com/media/own.png',
@@ -640,20 +640,20 @@ describe('[...segments] generateMetadata — social preview (#491)', () => {
 
   it('hands a placed article to the article builder and returns its metadata whole', async () => {
     const article = {
-      slug: 'brytecore',
-      path: 'work/brytecore',
-      title: 'Brytecore',
+      slug: 'northwind',
+      path: 'work/northwind',
+      title: 'Northwind',
     }
     const built = {
       title: 'article',
-      openGraph: { type: 'article', title: 'Brytecore' },
+      openGraph: { type: 'article', title: 'Northwind' },
     }
     getPageByPathDraftAware.mockResolvedValue(null)
     getArticleByPath.mockResolvedValue(article)
     buildArticleMetadata.mockReturnValueOnce(built)
 
     const meta = await generateMetadata({
-      params: Promise.resolve({ segments: ['work', 'brytecore'] }),
+      params: Promise.resolve({ segments: ['work', 'northwind'] }),
     })
 
     expect(buildArticleMetadata).toHaveBeenCalledWith(

@@ -29,7 +29,7 @@ const generateTitle: GenerateTitle<Post | Page> = ({ doc }) => {
  *
  * @remarks Delegates to `publicPathFor` rather than repeating the prefix
  * ternary, so the plugin's preview and the URL the site actually serves cannot
- * disagree — including for a placed page (`/work/brytecore`) and for the root
+ * disagree — including for a placed page (`/work/northwind`) and for the root
  * page, which this used to advertise as `/home` (#148).
  */
 const generateURL: GenerateURL<Post | Page> = ({ doc, collectionSlug }) => {
@@ -114,7 +114,7 @@ export const plugins: Plugin[] = [
             defaultValue: false,
             admin: {
               description:
-                'Also redirect everything under this path, keeping the rest of the URL: /work → /experience also sends /work/brytecore to /experience/brytecore. Set automatically when a section page is moved.',
+                'Also redirect everything under this path, keeping the rest of the URL: /work → /experience also sends /work/northwind to /experience/northwind. Set automatically when a section page is moved.',
               position: 'sidebar',
             },
             label: 'Redirect descendant paths too',

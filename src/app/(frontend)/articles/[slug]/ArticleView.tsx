@@ -299,7 +299,7 @@ export function ArticleView({
   }
   // Breadcrumb JSON-LD. An unplaced article keeps the archive chain it has
   // always emitted (Home → Articles → title). A placed one (#153) emits its
-  // REAL ancestor chain instead — Home → Work → Brytecore → title — because a
+  // REAL ancestor chain instead — Home → Work → Northwind → title — because a
   // crumb trail that says "Articles" for a URL under `/work` describes a
   // navigation path the site does not have. The ancestors come from the stored
   // `path` in one indexed read, never stored twice.
