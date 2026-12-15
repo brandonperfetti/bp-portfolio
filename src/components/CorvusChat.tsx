@@ -113,6 +113,34 @@ function buildChartForMessage(
   }
 }
 
+/**
+ * Ref for a reply's bubble and Copy button: if either holds focus when it
+ * goes, focus moves to the native Build figure beside it.
+ *
+ * @remarks A reply that only redraws the figure shows its bubble while it
+ * streams and drops it once it finishes (#610). Without this, a reader on its
+ * Copy button, or on a link inside it, would be left on the page body (#614
+ * CodeRabbit review). The target is the figure's own "View source on Build"
+ * link, or its "Weekly data" summary when the source link is not focusable.
+ * React 19 runs a ref's cleanup before it removes the element, so focus is
+ * still inside it here. The callback is module-level, so its identity never
+ * changes and the cleanup runs only on removal; with no figure, nothing moves.
+ */
+function handFocusToBuildFigure(element: HTMLElement | null) {
+  if (!element) return
+  return () => {
+    if (!element.contains(document.activeElement)) return
+    const figure = element.parentElement?.querySelector(
+      '[data-slot="build-shipping-result"]',
+    )
+    if (!figure) return
+    const target =
+      [...figure.children].find((child) => child.matches('a[href], button')) ??
+      figure.querySelector('summary')
+    if (target instanceof HTMLElement) target.focus()
+  }
+}
+
 function isSignInRequiredError(error: Error | undefined): boolean {
   return Boolean(error?.message?.includes(SIGN_IN_REQUIRED_CODE))
 }
@@ -879,6 +907,7 @@ export default function CorvusChat({
                 >
                   {(text || (!buildChart && !buildParts.length)) && (
                     <MessageContent
+                      ref={isAssistant ? handFocusToBuildFigure : undefined}
                       from={from}
                       className={
                         buildChart &&
@@ -938,6 +967,7 @@ export default function CorvusChat({
                   )}
                   {isAssistant && text && (
                     <button
+                      ref={handFocusToBuildFigure}
                       type="button"
                       data-slot="message-copy-button"
                       onClick={() => void copyMessage(message.id, text)}

@@ -244,3 +244,54 @@ describe('a code block that stays beside a hidden copy (#614 re-review 2)', () =
     expect(document.activeElement).toBe(copyCode)
   })
 })
+
+describe('a reply that only redraws the figure, when it settles (#614 CodeRabbit review)', () => {
+  const chartOnly = () => copyLines().join('\n')
+  const messageCopy = () =>
+    document.querySelector<HTMLElement>('[data-slot="message-copy-button"]')
+
+  it.each([
+    ['its Copy button', messageCopy],
+    [
+      'a control inside the bubble',
+      () => document.querySelector<HTMLElement>(`${MERMAID} ${COPY_CODE}`),
+    ],
+  ])(
+    'moves focus from %s to the figure’s source link',
+    async (_label, focused) => {
+      const finish = await streamThenFinish(chartOnly())
+      await waitFor(() => expect(focused()).not.toBeNull())
+      focused()!.focus()
+
+      finish()
+
+      await waitFor(() => expect(messageCopy()).toBeNull())
+      expect(chartCopy()).toBeNull()
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'View source on Build' }),
+      )
+    },
+  )
+
+  it('moves focus to the weekly data when the source link cannot take it', async () => {
+    const finish = await streamThenFinish(chartOnly(), '')
+    expect(screen.getByText('View source on Build').tagName).toBe('SPAN')
+    messageCopy()!.focus()
+
+    finish()
+
+    await waitFor(() => expect(messageCopy()).toBeNull())
+    expect(document.activeElement).toBe(screen.getByText('Weekly data'))
+  })
+
+  it('leaves focus alone when it is outside the bubble', async () => {
+    const finish = await streamThenFinish(chartOnly())
+    const input = screen.getByRole('textbox', { name: 'Message Corvus' })
+    input.focus()
+
+    finish()
+
+    await waitFor(() => expect(messageCopy()).toBeNull())
+    expect(document.activeElement).toBe(input)
+  })
+})
