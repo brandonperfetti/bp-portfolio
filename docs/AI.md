@@ -1160,13 +1160,16 @@ after folding case and each run of whitespace to one space.
 
 - **Fence.** The language is `mermaid`, compared case-insensitively, with
   nothing after it.
-- **Statements.** The first statement is `xychart` or `xychart-beta`,
-  optionally `vertical` (Mermaid's default). The rest are exactly one `title`,
-  exactly one `x-axis`, at most one `y-axis` and one or two `bar` or `line`
-  series of plain counts, besides blank lines and `%%` comments. Any other
-  line keeps the chart: prose an unclosed fence swallowed, `horizontal` (which
-  swaps the axes), front matter, an `accTitle`, a named series, a labelled
-  point, a numeric x-axis, a second axis.
+- **Statements.** The first statement is `xychart` or `xychart-beta`, in
+  lower case, optionally `vertical` (Mermaid's default). Mermaid's detector
+  matches the keyword case-sensitively: under `XYCHART-BETA` it reports an
+  unknown diagram and draws nothing, so that chart is kept. The rest are
+  exactly one `title`, exactly one `x-axis`, at most one `y-axis` and one or
+  two `bar` or `line` series of plain counts, besides blank lines and `%%`
+  comments. Any other line keeps the chart: prose an unclosed fence
+  swallowed, `horizontal` (which swaps the axes), front matter, an
+  `accTitle`, a named series, a labelled point, a numeric x-axis, a second
+  axis, a y-axis range.
 - **Directives.** A `%%{` anywhere in the chart keeps it. Mermaid reads a
   directive as configuration wherever it appears, for example
   `%%{init: {"xyChart": {"showDataLabel": true}}}%%`, which prints every value.
@@ -1183,28 +1186,42 @@ after folding case and each run of whitespace to one space.
   metric's counts. A title naming both metrics requires two series, one per
   metric, in either order. A `Build activity` or `Shipping activity` title
   allows one series of either metric, or two series with one metric each.
-- **Y-axis.** A range (`0 --> 100`) must increase and hold every plotted
-  count; Mermaid uses it in place of the data's range, wherever the statement
-  sits. The `y-axis` label, if any, is `Count`, `Counts` or a Build or Shipping
-  activity title, or names exactly the metrics of the series, in the title's
-  form.
+- **Y-axis.** The `y-axis`, if any, is a title alone. Any explicit range
+  (`a --> b`) keeps the chart, wherever the statement sits, even one that
+  holds every count: Mermaid draws with it in place of the data's range, and
+  ranges are not compared for an equivalent drawing. In Mermaid 11.17.0,
+  `y-axis 2 --> 5` over the counts 2 and 4 draws the 2 at zero height, a
+  bound of 10^20 flattens every bar, and a 309-digit bound is Infinity. The
+  title is `Count`, `Counts` or a Build or Shipping activity title, or names
+  exactly the metrics of the series, in the title's form.
 
 Anything else stays visible beside the figure, even when it repeats the data:
 for example one series under a title naming both, a series under the wrong
 metric's title or y-axis label, the same counts twice (even when both metrics
 agree in every week), a third series, a count off by one, or a chart split
-across two fences. `duplicateBuildChart.mermaid.test.ts` checks each of these
-drawing rules against the Mermaid Streamdown renders with. Both removal paths wait
-until the reply finishes streaming, so a copy shows while it streams and is
-hidden once, when it ends. A reply left with nothing once the copy is removed
+across two fences. Two suites check this, separately.
+`duplicateBuildChart.test.tsx` renders each reply through the real Streamdown,
+where the chart is a code block, with and without the plugin: the copy's block
+is gone and the rest of the HTML is unchanged.
+`duplicateBuildChart.mermaid.test.ts` reads each drawing rule with the Mermaid
+that Streamdown depends on, through its detector, parser and chart database,
+and checks the chart data it parses: every hidden case plots the snapshot's
+counts against its weeks on the range Mermaid takes from the data. One test
+there renders the SVG and finds every bar at zero height or non-finite under
+the 10^20 and 309-digit ranges. Both removal paths wait until the reply
+finishes streaming, so a copy shows while it streams and is hidden once, when
+it ends. A reply left with nothing once the copy is removed
 shows the figure with no message bubble; an unused link or footnote
 definition counts as nothing. One that was empty before removal (`1.`, an
 empty list) keeps its bubble. When the bubble goes and focus was on its Copy
 button or inside it, focus moves to the figure's **View source on Build**
-link, or to its **Weekly data** summary when that link is not focusable. A
-finished reply is checked once per text and snapshot, not on every streamed
-token of a later reply. Build calls neither fetch repository
-files nor enqueue fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
+link, or to its **Weekly data** summary when that link is not focusable.
+When the bubble stays and the focused control was inside the hidden copy,
+such as its Copy Code button, focus moves the same way once the reply
+settles; a control that stays keeps focus. A finished reply is checked once
+per text and snapshot, not on every streamed token of a later reply. Build
+calls neither fetch repository files nor enqueue fresh GitHub reads. See
+`docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
 `SUPABASE_DB_URL_PROD` and `OPENAI_API_KEY`, both already used by
@@ -1971,8 +1988,10 @@ shows a reply, the model's output is the same, and the eval scores model output
 it cannot see. Such a change is proven by regression tests through the real
 renderer instead, and the PR says so. For example, hiding a duplicate Build
 chart (#610) is proven by `src/components/corvus/duplicateBuildChart.test.tsx`
-through the real Streamdown, while `evals/build-activity.eval.ts` keeps scoring
-whether the model redraws the data at all, with its floor unchanged. The
+through the real Streamdown and by `duplicateBuildChart.mermaid.test.ts`
+against the chart data Mermaid parses, while `evals/build-activity.eval.ts`
+keeps scoring whether the model redraws the data at all, with its floor
+unchanged. The
 eval job gates the build as of #82 — a red eval run is a real failure of a
 behavioural contract, not a flake. `evals/*.test.ts` are **not** run by
 `pnpm test` (the `unit` project covers `src/**` and `scripts/**` only); CI runs
