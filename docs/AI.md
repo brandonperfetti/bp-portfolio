@@ -1143,15 +1143,38 @@ In Portfolio chat, a successful activity lookup displays a native chart or
 table. The model is instructed to summarize it in prose and cite its source.
 The model is told not to redraw the same data, and the Build activity eval
 checks it. The native figure takes precedence over a Mermaid copy that gets
-through: an XY chart with a Build title whose week starts and counts match the
-same snapshot is hidden from the reply (#610). Other charts remain. The copy is
-dropped from the parsed Markdown tree, by a remark plugin passed to Streamdown
+through, which is hidden from the reply (#610). The copy is dropped from the
+parsed Markdown tree, by a remark plugin passed to Streamdown
 (`src/components/corvus/duplicateBuildChart.ts`), never cut from the reply
 text: removing lines from the text re-parses the blocks around them, which is
 why the v2026.12.14 text-based removal was turned off. Every other node renders
-as parsed, in a paragraph flow, a quote or a list item alike. A reply that holds
-only the copy shows the figure with no message bubble. Build calls neither
-fetch repository files nor enqueue fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
+as parsed, in a paragraph flow, a quote or a list item alike.
+
+The filter is narrow on purpose: a kept copy is harmless, hidden content is
+not. A chart is hidden only when all of these hold.
+
+- **Fence.** The info string is exactly `mermaid`, with nothing after it.
+- **Statements.** The first statement is `xychart` or `xychart-beta`, and every
+  other line is a whole `title`, `x-axis`, `y-axis`, `bar` or `line` statement,
+  or a `%%` comment. Any other line, such as prose an unclosed fence swallowed,
+  keeps the chart.
+- **Title.** There is exactly one `title`, and it is a Build title.
+- **Weeks.** There is one `x-axis` whose labels are the snapshot's week starts,
+  in order.
+- **Series.** Each series is bound to the metric the title names. A title
+  naming merged pull requests (`merged pull requests` or `merged PRs`) or
+  `published releases` allows exactly one series, with that metric's counts. A
+  title naming both, or only `Build activity` or `Shipping activity`, allows one
+  series of either metric, or two series with one metric each.
+
+Anything else stays visible beside the figure, even when it repeats the data.
+That covers a second title, a series under the wrong metric's title, one series
+under a title naming both, and the same series twice. Both removal paths wait
+until the reply finishes streaming, so a copy shows while it streams and is
+hidden once, when it ends. A reply left with nothing once the copy is removed
+shows the figure with no message bubble; one that was empty before removal
+(`1.`, an empty list) keeps its bubble. Build calls neither fetch repository
+files nor enqueue fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
 `SUPABASE_DB_URL_PROD` and `OPENAI_API_KEY`, both already used by
@@ -1913,6 +1936,13 @@ evidence; the switch is its own decision (#82 says so).
 ### Policy
 
 Behavior changes to Corvus require an eval update, not just unit tests. The
+one exception is a change that is only rendering: it alters how the client
+shows a reply, the model's output is the same, and the eval scores model output
+it cannot see. Such a change is proven by regression tests through the real
+renderer instead, and the PR says so. For example, hiding a duplicate Build
+chart (#610) is proven by `src/components/corvus/duplicateBuildChart.test.tsx`
+through the real Streamdown, while `evals/build-activity.eval.ts` keeps scoring
+whether the model redraws the data at all, with its floor unchanged. The
 eval job gates the build as of #82 — a red eval run is a real failure of a
 behavioural contract, not a flake. `evals/*.test.ts` are **not** run by
 `pnpm test` (the `unit` project covers `src/**` and `scripts/**` only); CI runs
