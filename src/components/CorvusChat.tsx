@@ -4,15 +4,18 @@ import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, type InferUITools, type UIMessage } from 'ai'
 import { useRouter } from 'next/navigation'
 import {
-  Component,
-  createRef,
+  cloneElement,
+  isValidElement,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type AnchorHTMLAttributes,
+  type ReactElement,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { Streamdown } from 'streamdown'
 
@@ -151,56 +154,90 @@ function handFocusToBuildFigure(element: HTMLElement | null) {
   }
 }
 
+/** What the start marker saw focused as a code block began to go. */
+type BlockRemoval = {
+  focused: Element
+  column: Element | null | undefined
+} | null
+
 /**
- * The Markdown body of an assistant reply. When the reply settles and its
- * Mermaid copy of the Build figure is hidden, a control focused inside that
- * copy goes with it; focus then moves to the figure, as it does when the
- * whole bubble goes.
+ * The start of a code block's removal: records the focused element, and the
+ * message column it sits in, before the block leaves the document.
  *
- * @remarks A reply with prose beside the copy keeps its bubble, so
- * {@link handFocusToBuildFigure} never runs, and a focused Copy Code button
- * inside the copy was left on the page body (#614 re-review 3). No ref
- * cleanup can see this: the copy is Streamdown's own element. A class is the
- * only React component with a hook before the commit, `getSnapshotBeforeUpdate`,
- * so it reads the focused element while it is still in the reply. Only the
- * commit that first applies the plugins is checked, and only an element that
- * has left the document with focus on the body moves focus: a control that
- * stays keeps it.
+ * @remarks Renders nothing. {@link CorvusMarkdownPre} places it before the
+ * block and {@link BlockRemovalEnd} after it. React runs a removed sibling's
+ * layout-effect cleanup, then removes the next sibling's elements, in order,
+ * so this cleanup runs while the block is still in the document.
  */
-class BuildReplyMarkdown extends Component<
-  { hidesCopies: boolean; children: ReactNode },
-  object,
-  Element | null
-> {
-  private container = createRef<HTMLDivElement>()
+function BlockRemovalStart({ removal }: { removal: RefObject<BlockRemoval> }) {
+  useLayoutEffect(
+    () => () => {
+      const focused = document.activeElement
+      removal.current =
+        focused && focused !== document.body
+          ? {
+              focused,
+              column: focused.closest('[data-slot="message-content"]')
+                ?.parentElement,
+            }
+          : null
+    },
+    [removal],
+  )
+  return null
+}
 
-  getSnapshotBeforeUpdate(previous: Readonly<{ hidesCopies: boolean }>) {
-    if (previous.hidesCopies || !this.props.hidesCopies) return null
-    const focused = document.activeElement
-    return focused && this.container.current?.contains(focused) ? focused : null
-  }
+/**
+ * The end of a code block's removal: if the element focused at its start has
+ * left the document with the block and focus fell to the page body, focus
+ * moves to the native Build figure beside the reply.
+ *
+ * @remarks Only the block between the two markers leaves the document between
+ * their cleanups, so a focused element that was connected at the start and is
+ * not at the end was inside that block. With no figure, nothing moves.
+ */
+function BlockRemovalEnd({ removal }: { removal: RefObject<BlockRemoval> }) {
+  useLayoutEffect(
+    () => () => {
+      const pending = removal.current
+      removal.current = null
+      if (!pending || pending.focused.isConnected) return
+      const active = document.activeElement
+      if (active && active !== document.body) return
+      focusBuildFigureIn(pending.column)
+    },
+    [removal],
+  )
+  return null
+}
 
-  componentDidUpdate(
-    _previous: unknown,
-    _state: unknown,
-    focused: Element | null,
-  ) {
-    if (!focused || focused.isConnected) return
-    const active = document.activeElement
-    if (active && active !== document.body) return
-    focusBuildFigureIn(
-      this.container.current?.closest('[data-slot="message-content"]')
-        ?.parentElement,
-    )
-  }
-
-  render() {
-    return (
-      <div ref={this.container} className="corvus-markdown max-w-full min-w-0">
-        {this.props.children}
-      </div>
-    )
-  }
+/**
+ * The `pre` Streamdown renders for a fenced code block: Streamdown 2.5.0's own
+ * (it marks its child `data-block`), between two markers that hand focus to
+ * the Build figure when the block goes.
+ *
+ * @remarks When a reply settles, its Mermaid copy of the Build figure is
+ * hidden: the copy's `pre` stays in its slot and loses its child (#610). A
+ * reader on the copy's Copy Code button would be left on the page body. The
+ * reply's bubble has its own handoff ({@link handFocusToBuildFigure}), but
+ * the bubble stays when prose stays. Streamdown applies a new text's blocks in
+ * a transition, so when the last text and the end of the stream arrive
+ * together, the copy goes one commit after the reply settles (#614 re-review
+ * 4): no check on the reply's own commit can see it. The markers are removed
+ * with the block itself, in that commit, whichever it is.
+ */
+function CorvusMarkdownPre({ children }: { children?: ReactNode }) {
+  const removal = useRef<BlockRemoval>(null)
+  if (!isValidElement(children)) return children
+  return (
+    <>
+      <BlockRemovalStart removal={removal} />
+      {cloneElement(children as ReactElement<{ 'data-block'?: string }>, {
+        'data-block': 'true',
+      })}
+      <BlockRemovalEnd removal={removal} />
+    </>
+  )
 }
 
 function isSignInRequiredError(error: Error | undefined): boolean {
@@ -489,7 +526,10 @@ function CorvusReplyLink({
  * `Streamdown` memoises its merged component map on the `components` prop's
  * identity, and a fresh object per render would rebuild it every token.
  */
-const CORVUS_MARKDOWN_COMPONENTS = { a: CorvusReplyLink }
+const CORVUS_MARKDOWN_COMPONENTS = {
+  a: CorvusReplyLink,
+  pre: CorvusMarkdownPre,
+}
 
 /**
  * Heading levels the agent header's name may render at.
@@ -977,9 +1017,7 @@ export default function CorvusChat({
                       }
                     >
                       {isAssistant ? (
-                        <BuildReplyMarkdown
-                          hidesCopies={Boolean(reply.remarkPlugins)}
-                        >
+                        <div className="corvus-markdown max-w-full min-w-0">
                           {/* #158: `components.a` — NOT `linkSafety`. See
                             {@link CorvusReplyLink}: streamdown's guarded link
                             is a `<button>` in every branch, so an internal
@@ -992,7 +1030,7 @@ export default function CorvusChat({
                           >
                             {text}
                           </Streamdown>
-                        </BuildReplyMarkdown>
+                        </div>
                       ) : (
                         <span className="whitespace-pre-wrap">{text}</span>
                       )}
