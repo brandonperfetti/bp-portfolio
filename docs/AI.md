@@ -1150,11 +1150,13 @@ text: removing lines from the text re-parses the blocks around them, which is
 why the v2026.12.14 text-based removal was turned off. Every other node renders
 as parsed, in a paragraph flow, a quote or a list item alike. The copy's slot
 keeps an empty `pre` that renders nothing, so a later code block in the same
-quote or item keeps its React key and is not remounted. That `pre` carries a
-`data-hidden-build-chart-copy` mark. Streamdown sanitizes with GitHub's schema,
-which drops it, so a Build reply also passes Streamdown's default rehype
-plugins in order, with the sanitize schema allowing that one attribute on
-`pre`.
+quote or item keeps its React key and is not remounted. That `pre` carries no
+mark. What the plugin hid is recorded in the reply's own record, in memory:
+the text of each copy it removed. The rendered Markdown never says what was
+hidden, so model HTML cannot claim it, and a Build reply keeps Streamdown's
+default rehype plugins and sanitize schema. Each reply's record has a unique
+id in the plugin's option, because Streamdown 2.5.0 caches one processor per
+plugin list, keyed by each plugin's name and its first option as JSON.
 
 The filter is a strict allowlist, narrow on purpose: a kept copy is harmless,
 hidden content is not. The rule is to hide only what Mermaid would draw as the
@@ -1250,23 +1252,49 @@ empty list) keeps its bubble. When the bubble goes and focus was on its Copy
 button or inside it, focus moves to the figure's **View source on Build**
 link, or to its **Weekly data** summary when that link is not focusable.
 When the bubble stays and the focused control was inside the hidden copy,
-such as its Copy Code button, focus moves the same way when the copy's block
+such as its Copy Code button, focus moves the same way once the copy's block
 leaves the page. The reply's `pre` is Streamdown's own between two renderless
-markers that React removes with the block: the first records the focused
-element, and the second notes whether that element left with the block and
-focus fell to the page body. Focus moves to the figure only when the `pre`
-stays and its slot is now marked as a hidden copy; the `pre`'s layout effect
-does it, in the same commit. Streamdown applies a new text's blocks in a
-transition, so when the last text and the end of the stream arrive together,
-the copy goes one commit after the reply settles; the markers go with it. A
-code block that stays visible can still remount: when a footnote arrives,
-Streamdown regroups the reply's blocks and every code block comes back with
-new elements. Its `pre` goes with it, and focus returns, after the commit, to
-the control at the same place in the code block of the same language and text
-at the same place among such blocks in the reply. When none matches, focus is
-left where it fell. A control that stays keeps focus. A finished reply is
-checked once
-per text and snapshot, not on every streamed token of a later reply. Build
+markers that React removes with the block. The first records the focused
+element, its code block and its message column while the block is still in
+the page. The second hands that record to the reply, and the reply checks it
+in a microtask, after the commit: by then React has detached what it removed,
+a whole list or quote included, and added what replaces it. Focus moves to
+the figure only when all of these hold:
+
+- the focused element left the page and focus fell to the page body;
+- it was in this reply's column, in a Mermaid code block;
+- the block's text, which may be a copy still streaming, begins a text the
+  plugin hid in this reply;
+- no Mermaid code block still in the column has a text that begins with it.
+
+Texts are compared with whitespace removed, because a rendered code block's
+text has no line breaks.
+
+The record is the reply's, not the block's, so it holds when the copy leaves
+with its whole `pre`: when the last chunk finishes the copy and adds a
+footnote, Streamdown regroups the reply and the slot that replaces the copy
+is new. Streamdown applies a new text's blocks in a transition, so when the
+last text and the end of the stream arrive together, the copy goes one commit
+after the reply settles; the markers go with it.
+
+Focus on any other code block is out of scope. A code block that stays
+visible can still remount: when a footnote arrives, Streamdown regroups the
+reply's blocks and every code block comes back with new elements. Focus on
+its Copy Code button then falls to the page body, exactly as on `develop`;
+#617 tracks restoring it. The last check above is why this handoff never
+fires for such a block: it renders again with the same text or a longer one.
+That holds for a block of identical text that the plugin kept, such as one in
+model HTML or under another info string. A control that stays keeps focus.
+`CorvusChat.buildReplyStream.test.tsx` checks both sides through the real
+`useChat` and Streamdown: a copy that leaves with its whole `pre`, at the top
+level, in a list item and in a quote, hands focus to the figure; an `sh`
+block, an unrelated flowchart, an `sh` block beside a copy hidden in the same
+commit and a copy forged in model HTML leave focus on the page body. The
+`sh` and flowchart cases give the same result against `develop`'s
+`CorvusChat`.
+
+A finished reply is checked once per text and snapshot, not on every streamed
+token of a later reply. Build
 calls neither fetch repository files nor enqueue fresh GitHub reads. See
 `docs/SECURITY.md` § Corvus (AI chat).
 
