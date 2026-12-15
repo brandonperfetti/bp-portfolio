@@ -731,8 +731,10 @@ does not, matching how the rest of the site treats scheduled posts.
 `buildKeywordQuery` applies them twice: to the rows it may return, and to the
 rows its BM25 statistics are counted over, so a gated or scheduled passage
 cannot change an anonymous visitor's ranking either. The pg tier
-(`evals/keyword-retrieval-integration.test.ts`) checks both against real
-Postgres.
+(`evals/keyword-retrieval-integration.test.ts`) checks against real Postgres
+that neither kind of passage is returned to an anonymous turn, and that a
+gated passage counts in the term statistics only for a signed-in one; the
+unit test on the SQL pins both predicates in both places.
 
 Retrieval runs for **everyone**, not only signed-in visitors (decision D7(a)) —
 the free taste is exactly where grounding helps most.
@@ -1038,8 +1040,9 @@ three of three keyed trials, and with the fill it stated the figures and cited
 An embedding is good at meaning and weak at rare exact strings. A tool,
 repository or file name that appears in one passage can rank under passages
 that are only about the same area, or miss the 4× over-fetch entirely. Each
-lookup now runs a Postgres full-text query beside the vector query, and the two
-ranked lists are merged before the floor.
+lookup now runs a Postgres full-text query beside the vector query. Each list
+keeps only the passages whose cosine clears the floor, and the two are merged
+by rank into the window the answer step sees.
 
 - **The keyword half.** `search_tsv` is a stored, generated
   `to_tsvector('english', title || ' ' || content)` column with a GIN index
@@ -1063,12 +1066,19 @@ ranked lists are merged before the floor.
 - **The floor is unchanged and still reads the cosine.** `applyHybridFloor`
   admits a passage only if its own cosine clears `CORVUS_SIMILARITY_FLOOR`,
   whichever list found it. A keyword match can lift a passage that already
-  qualifies, or bring one in from past the over-fetch, but never ground a
-  question that grounded nothing before. Decline behaviour is identical by
-  construction.
+  qualifies, or bring one in from past the over-fetch, but not ground a
+  question on a passage the embedding scores under the bar. With exact search
+  no question could change from declined to answered, since the over-fetch
+  always holds the best cosine. The HNSW index is approximate, so a keyword
+  match can surface a passage over the floor that the index scan missed;
+  that is the reach this change is for, and it flipped none of the measured
+  questions below.
 - **Additive, never a dependency.** The keyword query runs in parallel under
   the same timeout. A failure or timeout logs and answers from the vector rows
-  alone. `CORVUS_DISABLE_HYBRID=true` turns it off, back to vector-only.
+  alone, and the window is then exactly the vector-only one, career nudge
+  included. `CORVUS_DISABLE_HYBRID=true` turns it off the same way. On a
+  database the migration has not reached yet (a PR preview against staging),
+  the query fails on the missing column and takes that path.
 
 **Measured** `[2026-12-15, text-embedding-3-small over production's public
 corpus, 254 chunks, migration applied to a scratch pgvector database; the
@@ -1083,13 +1093,22 @@ hybrid after:
 | 6 off-topic questions — passages returned                                                   | 0               | 0                        |
 | 8 career questions (#236) — rank of the first career source                                 | —               | identical on all 8       |
 | 52 existing eval questions — grounded/ungrounded flips                                      | —               | 0 (24 windows identical) |
+| Keyed `pnpm eval:ci` / `pnpm eval:facts`, one run each (thresholds 80 / 75)                 | 91% / 89%       | 91% / 90%                |
 
 Exact names were already strong: 20 of 20 tools, 9 of 9 post titles, 7 of 7
-repositories, 3 of 3 roles and 4 of 5 projects ranked first before the change. The one gain is "Agent Working
-Agreements", whose project record joined a window that had held five chunks
-of one README. The rare-word set is where hybrid helps, and also where it
+repositories, 3 of 3 roles and 4 of 5 projects ranked first before the change.
+The one gain is "Agent Working Agreements", whose project record joined a
+window that had held five chunks of one README. The rare-word set is words
+that occur in exactly one passage, the case keyword search exists for, so it
+favours this change by design; it is where hybrid helps, and also where it
 costs: three passages moved down inside the window (first to second, first to
-third, second to fourth). Of the 15 rare words still missed, 14 are found by
+third, second to fourth). The 52 eval questions have no labelled answer
+passage, so their 28 changed windows are measured as overlap (mean 0.81
+Jaccard against the old window), not as better or worse. In the keyed runs,
+seven existing cases moved, three up and four down. Every case that went down
+had the same fixture window before and after (one, a safety case, uses no
+retrieval at all), so those four are run-to-run model variance, not retrieval.
+The new exact-name block scored 4 of 4. Of the 15 rare words still missed, 14 are found by
 the keyword query, often first, and held out by the cosine floor. Admitting a
 strong keyword match under the floor is the obvious next step, and it changes
 the decline rule, so it needs its own eval evidence first. The keyword query
@@ -1103,8 +1122,12 @@ gating, schedule, reach past the over-fetch, the floor). The eval tier's
 fixture retriever runs the same fusion over its term-coverage score and a
 TypeScript BM25 with the production constants. The site-facts block "an exact
 name is answered from its own page" checks a project, a tool, a `/uses` item
-and a post title. Coverage already found three of them; Prisma tied with ten
-other rows there and now ranks first.
+and a post title. In that tier the block pins behaviour more than it shows a
+gain: the coverage stand-in already ranked three of the four first, and
+Prisma, which tied with ten other rows on coverage, ranks first now because
+the BM25 list breaks the tie. Real embeddings rarely tie, so that last result
+is the fixture's, not production's; the production numbers are the table
+above.
 
 ### Approved accounts of Brandon's work (#559, 2026-12-08)
 
