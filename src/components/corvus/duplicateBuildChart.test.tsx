@@ -791,6 +791,33 @@ describe('a reply empty before any removal (#614 review)', () => {
     expect(screen.queryByTestId('bubble')).toBeNull()
   })
 
+  it('drops the bubble when only an unused footnote definition remains', async () => {
+    // Nothing references the footnote, so it renders nothing (#614
+    // CodeRabbit review of de179945).
+    const raw = [...fenced(), '', '[^note]: Unused note.'].join('\n')
+    expect(onlyDuplicateBuildChart(raw, rows)).toBe(true)
+    const { container } = render(<Streamdown>{raw}</Streamdown>)
+    await waitFor(() => expect(container.querySelector(MERMAID)).not.toBeNull())
+    expect(container).not.toHaveTextContent('Unused note')
+    render(<Reply raw={raw} />)
+    expect(screen.queryByTestId('bubble')).toBeNull()
+  })
+
+  it('keeps the bubble for a paragraph that uses the footnote', async () => {
+    const raw = [
+      ...fenced(),
+      '',
+      'Counted weekly.[^note]',
+      '',
+      '[^note]: Per UTC week.',
+    ].join('\n')
+    expect(onlyDuplicateBuildChart(raw, rows)).toBe(false)
+    render(<Reply raw={raw} />)
+    await waitFor(() =>
+      expect(screen.getByTestId('bubble')).toHaveTextContent('Counted weekly.'),
+    )
+  })
+
   it('keeps the bubble for a paragraph that uses the definition', async () => {
     // Streamdown parses each block on its own, so the reference shows as
     // written; the paragraph is content either way.

@@ -355,9 +355,13 @@ const replyParser = unified().use(remarkParse).use(remarkGfm)
 
 // Containers that show nothing once they hold nothing.
 const CONTAINERS = new Set(['root', 'blockquote', 'list', 'listItem'])
-// Nodes that render nothing on their own: a hidden copy, and a link
-// definition. A paragraph that uses a definition is content itself.
-const RENDERS_NOTHING = new Set([HIDDEN_COPY, 'definition'])
+// Nodes that render nothing on their own: a hidden copy, and a link or
+// footnote definition. A paragraph that uses a definition is content itself.
+const RENDERS_NOTHING = new Set([
+  HIDDEN_COPY,
+  'definition',
+  'footnoteDefinition',
+])
 
 /**
  * Whether a reply holds nothing but Mermaid copies of the native Build
