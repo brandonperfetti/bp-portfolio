@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CorvusChat from '@/components/CorvusChat'
 import { requestedBuildPresentation } from '@/components/corvus/buildPresentation'
+import {
+  remarkHideDuplicateBuildChart,
+  remarkPluginsForBuildReply,
+} from '@/components/corvus/duplicateBuildChart'
 import { activityResponse } from '@/lib/ai/build/contract'
 import { BuildShippingResult } from '@/components/corvus/BuildShippingResult'
 import okActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
@@ -64,10 +68,21 @@ vi.mock('@ai-sdk/react', () => ({
 vi.mock('ai', () => ({
   DefaultChatTransport: vi.fn(),
 }))
+// The stub records the remark plugins it was given; what they do to a real
+// render is `corvus/duplicateBuildChart.test.tsx`'s to prove.
+const streamdownPlugins = vi.hoisted(() => ({ last: undefined as unknown }))
 vi.mock('streamdown', () => ({
-  Streamdown: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+  defaultRemarkPlugins: {},
+  Streamdown: ({
+    children,
+    remarkPlugins,
+  }: {
+    children: React.ReactNode
+    remarkPlugins?: unknown
+  }) => {
+    streamdownPlugins.last = remarkPlugins
+    return <div>{children}</div>
+  },
 }))
 // #158: CorvusChat's reply-link component calls `useRouter` so an internal
 // citation can navigate in-app. Mocked here for the same reason every other
@@ -320,30 +335,56 @@ describe('CorvusChat', () => {
     expect(swatch?.className).not.toContain('border-t-2')
   })
 
-  it('keeps a model-drawn chart beside the native figure', () => {
-    // Removing a duplicate chart from the reply's raw text changed the
-    // Markdown around it in review, so the reply stays as the model wrote it.
+  it('renders a reply beside the native figure with the duplicate-chart plugin', () => {
+    const answer = activityAnswer({
+      type: 'text',
+      text: [
+        'A real answer.',
+        '',
+        '```mermaid',
+        ...buildMermaidBody(),
+        '```',
+        '',
+        'The source is Build.',
+      ].join('\n'),
+    })
+    chatState.messages = [answer]
+
+    render(<CorvusChat />)
+
+    const activity = answer.parts.find(
+      (part) => part.type === 'tool-build_shipping_activity',
+    )
+    if (activity?.state !== 'output-available')
+      throw new Error('Expected a Build result')
+    const { rows } = activity.output.chart
+    expect(streamdownPlugins.last).toBe(remarkPluginsForBuildReply(rows))
+    expect(streamdownPlugins.last).toContainEqual([
+      remarkHideDuplicateBuildChart,
+      rows,
+    ])
+    expect(screen.getByText(/A real answer/)).toHaveTextContent(
+      'The source is Build.',
+    )
+    expect(screen.getByRole('figure')).toHaveTextContent(
+      'Build activity by week',
+    )
+  })
+
+  it('shows no bubble or copy button for a reply that only redraws the figure', () => {
     chatState.messages = [
       activityAnswer({
         type: 'text',
-        text: [
-          'A real answer.',
-          '',
-          '```mermaid',
-          ...buildMermaidBody(),
-          '```',
-          '',
-          'The source is Build.',
-        ].join('\n'),
+        text: ['```mermaid', ...buildMermaidBody(), '```'].join('\n'),
       }),
     ]
 
     render(<CorvusChat />)
 
-    expect(screen.getByText(/A real answer/)).toHaveTextContent('xychart-beta')
-    expect(screen.getByText(/A real answer/)).toHaveTextContent(
-      'The source is Build.',
-    )
+    expect(screen.queryByText(/xychart-beta/)).not.toBeInTheDocument()
+    expect(
+      document.querySelector('[data-slot="message-copy-button"]'),
+    ).toBeNull()
     expect(screen.getByRole('figure')).toHaveTextContent(
       'Build activity by week',
     )

@@ -1142,10 +1142,16 @@ source, and freshness stay the same, with no new model or Build request.
 In Portfolio chat, a successful activity lookup displays a native chart or
 table. The model is instructed to summarize it in prose and cite its source.
 The model is told not to redraw the same data, and the Build activity eval
-checks it. If a reply still holds a Mermaid copy of the chart, the copy stays
-beside the native figure: Corvus does not edit the reply's Markdown, because
-removing a block from the raw text can change the blocks around it. Build calls neither fetch repository files nor enqueue
-fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
+checks it. The native figure takes precedence over a Mermaid copy that gets
+through: an XY chart with a Build title whose week starts and counts match the
+same snapshot is hidden from the reply (#610). Other charts remain. The copy is
+dropped from the parsed Markdown tree, by a remark plugin passed to Streamdown
+(`src/components/corvus/duplicateBuildChart.ts`), never cut from the reply
+text: removing lines from the text re-parses the blocks around them, which is
+why the v2026.12.14 text-based removal was turned off. Every other node renders
+as parsed, in a paragraph flow, a quote or a list item alike. A reply that holds
+only the copy shows the figure with no message bubble. Build calls neither
+fetch repository files nor enqueue fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
 `SUPABASE_DB_URL_PROD` and `OPENAI_API_KEY`, both already used by

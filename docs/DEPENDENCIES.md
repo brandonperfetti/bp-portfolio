@@ -48,6 +48,11 @@ one set, version-locked.
   its own `openai@6` (`[measured 2026-09-26, pnpm why openai]`: `6.48.0`). The package is still declared; whether to remove it is
   open.
 - `streamdown`, `react-markdown`, `remark-gfm` — streaming markdown render.
+- `unified`, `remark-parse` (+ `@types/mdast`, dev) — the parser Streamdown
+  already renders with, listed directly for `corvus/duplicateBuildChart.ts`
+  (#610). It hides a Mermaid copy of the native Build figure on the parsed
+  tree, and parses a reply once to tell when nothing else is left. The
+  versions are the ones Streamdown resolves, so the tree gains no package.
 - `@vercel/oidc` — retrieves the request's short-lived workload identity for
   the server-side connection from Portfolio staging to protected Build staging.
 - `recharts` — charts for validated Build activity results in Corvus, loaded
