@@ -83,7 +83,18 @@ function buildAnswer(text: string) {
   }
 }
 
-function replyWithCopy() {
+// Where the copy sits: its own block, or inside a list item or a quote with
+// the citations. Streamdown memoizes a list item or quote on its source
+// position, so a nested copy needs that container re-rendered too.
+const PLACEMENTS = {
+  'at the top level': (line: string) => line,
+  'inside a list item': (line: string, index: number) =>
+    (index === 0 ? '- ' : line ? '  ' : '') + line,
+  'inside a quote': (line: string) => (line ? '> ' + line : '>'),
+}
+type Placement = keyof typeof PLACEMENTS
+
+function replyWithCopy(placement: Placement) {
   const { rows } = shippingChart()
   return [
     'See the [tech page](/tech) and [Vercel](https://vercel.com/docs).',
@@ -98,7 +109,9 @@ function replyWithCopy() {
     '```',
     '',
     'The source is Build.',
-  ].join('\n')
+  ]
+    .map(PLACEMENTS[placement])
+    .join('\n')
 }
 
 const MERMAID = '[data-streamdown="code-block"][data-language="mermaid"]'
@@ -107,8 +120,8 @@ const MERMAID = '[data-streamdown="code-block"][data-language="mermaid"]'
 const chartCopy = () => document.querySelector(MERMAID)
 
 /** Streams the reply, holds it open until the copy and citations render. */
-async function streamReply() {
-  chatState.messages = [buildAnswer(replyWithCopy())]
+async function streamReply(placement: Placement) {
+  chatState.messages = [buildAnswer(replyWithCopy(placement))]
   chatState.status = 'streaming'
   const view = render(<CorvusChat />)
   await waitFor(() => expect(chartCopy()).not.toBeNull())
@@ -117,8 +130,11 @@ async function streamReply() {
 }
 
 /** Ends the stream with the reply's text unchanged. */
-function finishReply(rerender: (ui: React.ReactElement) => void) {
-  const text = replyWithCopy()
+function finishReply(
+  placement: Placement,
+  rerender: (ui: React.ReactElement) => void,
+) {
+  const text = replyWithCopy(placement)
   expect(chatState.messages[0].parts[0]).toEqual({ type: 'text', text })
   chatState.status = 'ready'
   act(() => rerender(<CorvusChat />))
@@ -138,35 +154,38 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('a Build reply that finishes streaming (#614 re-review)', () => {
-  it('hides the copy and keeps focus on a citation', async () => {
-    const { rerender } = await streamReply()
-    const citation = screen.getByRole('link', { name: 'tech page' })
-    citation.focus()
-    expect(document.activeElement).toBe(citation)
+describe.each(Object.keys(PLACEMENTS) as Placement[])(
+  'a Build reply that finishes streaming with a copy %s (#614 re-review)',
+  (placement) => {
+    it('hides the copy and keeps focus on a citation', async () => {
+      const { rerender } = await streamReply(placement)
+      const citation = screen.getByRole('link', { name: 'tech page' })
+      citation.focus()
+      expect(document.activeElement).toBe(citation)
 
-    finishReply(rerender)
+      finishReply(placement, rerender)
 
-    await waitFor(() => expect(chartCopy()).toBeNull())
-    expect(screen.getByText(/The source is Build/)).toBeInTheDocument()
-    // The same element, still connected and still focused: the reply was
-    // re-rendered in place, not remounted.
-    expect(citation.isConnected).toBe(true)
-    expect(document.activeElement).toBe(citation)
-  })
+      await waitFor(() => expect(chartCopy()).toBeNull())
+      expect(screen.getByText(/The source is Build/)).toBeInTheDocument()
+      // The same element, still connected and still focused: the reply was
+      // re-rendered in place, not remounted.
+      expect(citation.isConnected).toBe(true)
+      expect(document.activeElement).toBe(citation)
+    })
 
-  it('hides the copy and keeps an open link confirmation open', async () => {
-    const { rerender } = await streamReply()
-    await userEvent.click(screen.getByRole('button', { name: 'Vercel' }))
-    expect(screen.getByRole('dialog')).toHaveAccessibleName(
-      'Open external link?',
-    )
+    it('hides the copy and keeps an open link confirmation open', async () => {
+      const { rerender } = await streamReply(placement)
+      await userEvent.click(screen.getByRole('button', { name: 'Vercel' }))
+      expect(screen.getByRole('dialog')).toHaveAccessibleName(
+        'Open external link?',
+      )
 
-    finishReply(rerender)
+      finishReply(placement, rerender)
 
-    await waitFor(() => expect(chartCopy()).toBeNull())
-    expect(screen.getByRole('dialog')).toHaveAccessibleName(
-      'Open external link?',
-    )
-  })
-})
+      await waitFor(() => expect(chartCopy()).toBeNull())
+      expect(screen.getByRole('dialog')).toHaveAccessibleName(
+        'Open external link?',
+      )
+    })
+  },
+)

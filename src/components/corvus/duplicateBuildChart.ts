@@ -249,10 +249,20 @@ export function hideDuplicateBuildChart(
  *
  * @remarks Streamdown parses each top-level block on its own; the plugin runs
  * on each block's tree, so a chart inside a quote or list item is found there.
+ *
+ * The plugin also drops the source `position` of every container that held a
+ * removed copy. Streamdown 2.5.0 memoizes a list, list item, quote and most
+ * other elements on their `className` and source position, the only place it
+ * reads a position. A list item whose copy was removed keeps both, so without
+ * this it would never re-render and the copy would stay on screen when a
+ * finished reply re-renders in place (#614 re-review). A position that goes
+ * missing compares unequal once; later renders, also without one, compare
+ * equal, so the container re-renders exactly once.
  */
 export const remarkHideDuplicateBuildChart: Plugin<[ShippingRows], Root> =
   (rows) => (tree) => {
-    hideDuplicateBuildChart(tree, rows)
+    for (const container of hideDuplicateBuildChart(tree, rows))
+      delete container.position
   }
 
 // One plugin list per Build snapshot: `Streamdown` re-renders every block when
