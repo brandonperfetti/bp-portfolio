@@ -3,6 +3,7 @@ import { getPayload } from 'payload'
 import configPromise from '@payload-config'
 
 import { withAboutCorvusSnippet } from '@/lib/ai/aboutCorvus'
+import { fuseReciprocalRank } from '@/lib/ai/rankFusion'
 import {
   EMBEDDING_TIMEOUT_MS,
   embedQuery,
@@ -135,6 +136,20 @@ export function isRetrievalDisabled(): boolean {
 }
 
 /**
+ * Is the keyword half of hybrid retrieval switched off?
+ *
+ * @remarks The same exact-`'true'` idiom as {@link isRetrievalDisabled}. On,
+ * each turn runs the vector search alone, which is retrieval as it was before
+ * hybrid search: a one-flag revert of the ranking change that needs no
+ * deploy and leaves the vector path, the floor and the gating untouched.
+ *
+ * @returns `true` when `CORVUS_DISABLE_HYBRID === 'true'`.
+ */
+export function isHybridDisabled(): boolean {
+  return process.env.CORVUS_DISABLE_HYBRID === 'true'
+}
+
+/**
  * The configured top-k.
  *
  * @returns `CORVUS_RETRIEVAL_TOP_K` when it parses to a positive integer,
@@ -194,6 +209,126 @@ export function buildRetrievalQuery(
     WHERE (${isAuthenticated}::boolean OR "visibility" = 'public')
       AND ("published_at" IS NULL OR "published_at" <= now())
     ORDER BY "embedding" <=> ${vectorLiteral}::vector
+    LIMIT ${limit}
+  `
+}
+
+/** BM25's term-frequency saturation; the conventional 1.2. */
+export const BM25_K1 = 1.2
+
+/** BM25's document-length normalization; the conventional 0.75. */
+export const BM25_B = 0.75
+
+/**
+ * The most distinct question terms the keyword query scores.
+ *
+ * @remarks Request bodies are already bounded, so this only caps the work one
+ * pasted wall of text can ask of the BM25 step. A real question has well
+ * under a dozen terms after stop words.
+ */
+export const MAX_KEYWORD_TERMS = 32
+
+/**
+ * Build the keyword half of hybrid retrieval: full-text match, BM25 scored.
+ *
+ * @remarks The vector search finds passages that MEAN what the question means,
+ * and it is weakest exactly where a visitor is most literal: a project, tool or
+ * article named outright, whose name is one token among many in a 400-token
+ * chunk. This query finds the passages that CONTAIN the question's words.
+ *
+ * - **Matching.** The question goes through `to_tsvector('english', …)`, the
+ *   same configuration as the stored `search_tsv` column, so stemming and stop
+ *   words agree on both sides. Its distinct lexemes are OR-ed into a `tsquery`:
+ *   a natural question is not a boolean query, and AND would demand that a
+ *   chunk contain "built" to match "What is Corvus built with?". The `@@`
+ *   match uses the column's GIN index.
+ * - **Scoring is BM25, not `ts_rank`.** `ts_rank` and `ts_rank_cd` have no
+ *   inverse document frequency, so a chunk saying "built" five times would
+ *   outrank the one chunk that names the project. BM25 weighs each term by how
+ *   rare it is in the visible corpus, which is what makes an exact name win.
+ *   Document length is the number of distinct lexemes (`length(tsvector)`), on
+ *   both the row and the average, so the normalization is consistent.
+ * - **The same two safety predicates as {@link buildRetrievalQuery}**, on
+ *   both the corpus statistics and the matches. A gated chunk is never
+ *   returned to an anonymous turn, and it does not shape the term statistics
+ *   either.
+ * - **Each row carries its cosine similarity too** (`score`), because the
+ *   relevance floor is applied to it after fusion
+ *   ({@link applyHybridFloor}): a keyword match the embedding does not
+ *   recognize as related stays a miss.
+ *
+ * A lexeme holding a quote or backslash (the default parser does not produce
+ * one) is dropped rather than escaped, so the `tsquery` text built from the
+ * rest needs no escaping beyond `quote_literal`.
+ *
+ * @param queryText - The visitor's question, bound as a parameter.
+ * @param vectorLiteral - The same query embedding the vector search used.
+ * @param isAuthenticated - Whether the requester has a Clerk session.
+ * @param limit - Row limit (already over-fetched by the caller).
+ * @returns A drizzle SQL fragment with every value bound as a parameter.
+ */
+export function buildKeywordQuery(
+  queryText: string,
+  vectorLiteral: string,
+  isAuthenticated: boolean,
+  limit: number,
+) {
+  return sql`
+    WITH "terms" AS (
+      SELECT "lexeme"
+      FROM unnest(tsvector_to_array(to_tsvector('english', ${queryText}))) AS "lexeme"
+      WHERE strpos("lexeme", chr(39)) = 0 AND strpos("lexeme", chr(92)) = 0
+      LIMIT ${MAX_KEYWORD_TERMS}
+    ),
+    "tsq" AS (
+      SELECT string_agg(quote_literal("lexeme"), ' | ')::tsquery AS "q"
+      FROM "terms"
+    ),
+    "corpus" AS (
+      SELECT count(*)::float8 AS "n",
+             coalesce(avg(length("search_tsv")), 1)::float8 AS "avgdl"
+      FROM "corvus_embeddings"
+      WHERE (${isAuthenticated}::boolean OR "visibility" = 'public')
+        AND ("published_at" IS NULL OR "published_at" <= now())
+    ),
+    "matches" AS (
+      SELECT c."id", c."search_tsv"
+      FROM "corvus_embeddings" c CROSS JOIN "tsq"
+      WHERE "tsq"."q" IS NOT NULL
+        AND c."search_tsv" @@ "tsq"."q"
+        AND (${isAuthenticated}::boolean OR c."visibility" = 'public')
+        AND (c."published_at" IS NULL OR c."published_at" <= now())
+    ),
+    "hits" AS (
+      SELECT m."id", t."lexeme",
+             cardinality(t."positions")::float8 AS "tf",
+             length(m."search_tsv")::float8 AS "dl"
+      FROM "matches" m
+      CROSS JOIN LATERAL unnest(m."search_tsv") AS t
+      JOIN "terms" ON "terms"."lexeme" = t."lexeme"
+    ),
+    "df" AS (
+      SELECT "lexeme", count(*)::float8 AS "df" FROM "hits" GROUP BY "lexeme"
+    ),
+    "scored" AS (
+      SELECT h."id",
+             sum(
+               ln(1 + (k."n" - d."df" + 0.5) / (d."df" + 0.5))
+               * h."tf" * (${BM25_K1}::float8 + 1)
+               / (h."tf" + ${BM25_K1}::float8
+                  * (1 - ${BM25_B}::float8 + ${BM25_B}::float8 * h."dl" / k."avgdl"))
+             ) AS "keyword_score"
+      FROM "hits" h
+      JOIN "df" d ON d."lexeme" = h."lexeme"
+      CROSS JOIN "corpus" k
+      GROUP BY h."id"
+    )
+    SELECT c."collection", c."title", c."content", c."source_url",
+           1 - (c."embedding" <=> ${vectorLiteral}::vector) AS "score",
+           s."keyword_score"
+    FROM "scored" s
+    JOIN "corvus_embeddings" c ON c."id" = s."id"
+    ORDER BY s."keyword_score" DESC, c."id"
     LIMIT ${limit}
   `
 }
@@ -346,27 +481,169 @@ export function applySimilarityFloor(
   floor: number = CORVUS_SIMILARITY_FLOOR,
   query?: string,
 ): CorvusSnippet[] {
+  return rankVectorRows(rows, floor, query).slice(0, topK)
+}
+
+/**
+ * Map a raw row to a snippet.
+ *
+ * @param row - A raw row from either query.
+ * @returns The snippet, its `score` the row's cosine similarity.
+ */
+function toSnippet(row: RetrievalRow): CorvusSnippet {
+  return {
+    collection: String(row.collection ?? ''),
+    title: row.title == null ? null : String(row.title),
+    content: String(row.content ?? ''),
+    sourceUrl: row.source_url == null ? null : String(row.source_url),
+    score: Number(row.score),
+  }
+}
+
+/**
+ * Does this snippet count as grounding?
+ *
+ * @param snippet - A mapped row.
+ * @param floor - Minimum cosine similarity.
+ * @returns True for content with a finite score at or above `floor`.
+ */
+function clearsFloor(snippet: CorvusSnippet, floor: number): boolean {
+  return (
+    snippet.content.length > 0 &&
+    Number.isFinite(snippet.score) &&
+    snippet.score >= floor
+  )
+}
+
+/**
+ * The score the vector list sorts by: cosine, plus the career nudge on a
+ * career question.
+ *
+ * @param query - The visitor's question, which turns the career nudge on.
+ * @returns A function from snippet to its sort score.
+ */
+function vectorRankScore(query?: string): (snippet: CorvusSnippet) => number {
   const careerIntent = isCareerIntentQuestion(query)
-  const rank = (snippet: CorvusSnippet): number =>
+  return (snippet) =>
     careerIntent && isCareerSource(snippet)
       ? snippet.score + CAREER_INTENT_BOOST
       : snippet.score
+}
+
+/**
+ * The vector list as {@link applySimilarityFloor} orders it, untruncated:
+ * floored, then sorted by score with the career nudge applied.
+ *
+ * @param rows - Raw rows from {@link buildRetrievalQuery}.
+ * @param floor - Minimum cosine similarity.
+ * @param query - The visitor's question, which turns the career nudge on.
+ * @returns Snippets above the floor, best first.
+ */
+function rankVectorRows(
+  rows: RetrievalRow[],
+  floor: number,
+  query?: string,
+): CorvusSnippet[] {
+  const rank = vectorRankScore(query)
   return rows
+    .map(toSnippet)
+    .filter((snippet) => clearsFloor(snippet, floor))
+    .sort((a, b) => rank(b) - rank(a))
+}
+
+/**
+ * The identity of a passage across the two lists: the same chunk is the same
+ * collection, citation and text, as {@link fillFromContext} also counts it.
+ *
+ * @param snippet - A passage.
+ * @returns A key that is equal for the same chunk from either query.
+ */
+function snippetKey(snippet: CorvusSnippet): string {
+  return `${snippet.collection}\u0000${snippet.sourceUrl ?? ''}\u0000${snippet.content}`
+}
+
+/**
+ * Fuse the vector and keyword lists by reciprocal rank, behind the same
+ * relevance floor (hybrid retrieval).
+ *
+ * @remarks Three steps, in this order on purpose:
+ *
+ * 1. **Each list is floored on cosine similarity first.** The keyword query
+ *    returns every row's cosine score alongside its BM25 score, so the bar a
+ *    passage must clear to ground an answer is the one it always was,
+ *    {@link CORVUS_SIMILARITY_FLOOR}, whichever ranker found it. A question
+ *    the corpus does not answer still retrieves `[]` and Corvus still
+ *    declines: a word in common is not grounding. What the keyword half adds
+ *    is reach and order among passages that already clear the bar, including
+ *    ones the vector search's over-fetch never returned.
+ * 2. **The vector list keeps its own order**, career nudge included
+ *    ({@link applySimilarityFloor}); the keyword list is in BM25 order. On a
+ *    career question ({@link isCareerIntentQuestion}) the career sources that
+ *    cleared the floor form a third list, best cosine first, so #236's nudge
+ *    survives fusion: with two lists alone, passages leading both pushed the
+ *    work-history row out of the window.
+ * 3. **Reciprocal rank fusion merges them** ({@link fuseReciprocalRank}), and
+ *    the top `topK` are kept. A passage both rankers hold beats one only a
+ *    single ranker likes. Equal scores share a rank, so a list that cannot
+ *    tell two passages apart leaves the choice to the others. The reported
+ *    `score` stays the raw cosine.
+ *
+ * With no keyword rows the result is exactly {@link applySimilarityFloor}'s,
+ * which is the degraded path when the keyword query fails or is switched off.
+ *
+ * @param vectorRows - Raw rows from {@link buildRetrievalQuery}.
+ * @param keywordRows - Raw rows from {@link buildKeywordQuery}, BM25 order.
+ * @param topK - Maximum snippets to return.
+ * @param floor - Minimum cosine similarity, defaulting to
+ * {@link CORVUS_SIMILARITY_FLOOR}.
+ * @param query - The visitor's question, which turns the career nudge on.
+ * @returns Snippets above the floor, best fused rank first.
+ */
+export function applyHybridFloor(
+  vectorRows: RetrievalRow[],
+  keywordRows: RetrievalRow[],
+  topK: number,
+  floor: number = CORVUS_SIMILARITY_FLOOR,
+  query?: string,
+): CorvusSnippet[] {
+  const vector = rankVectorRows(vectorRows, floor, query)
+  const vectorScore = vectorRankScore(query)
+  // Defensive, as the vector sort is: rows arrive in BM25 order already.
+  const keyword = keywordRows
     .map((row) => ({
-      collection: String(row.collection ?? ''),
-      title: row.title == null ? null : String(row.title),
-      content: String(row.content ?? ''),
-      sourceUrl: row.source_url == null ? null : String(row.source_url),
-      score: Number(row.score),
+      snippet: toSnippet(row),
+      keywordScore: Number(row.keyword_score),
     }))
     .filter(
-      (snippet) =>
-        snippet.content.length > 0 &&
-        Number.isFinite(snippet.score) &&
-        snippet.score >= floor,
+      ({ snippet, keywordScore }) =>
+        Number.isFinite(keywordScore) && clearsFloor(snippet, floor),
     )
-    .sort((a, b) => rank(b) - rank(a))
+    .sort((a, b) => b.keywordScore - a.keywordScore)
+
+  const lists = [vector, keyword.map(({ snippet }) => snippet)]
+  const scores = [
+    vector.map(vectorScore),
+    keyword.map(({ keywordScore }) => keywordScore),
+  ]
+  if (isCareerIntentQuestion(query)) {
+    // #236's nudge, as a third ranked list: career sources that cleared the
+    // floor in either list, best cosine first. Fusing two lists alone diluted
+    // it — measured, see docs/AI.md § Hybrid retrieval.
+    const seen = new Set<string>()
+    const career = [...lists[0], ...lists[1]]
+      .filter((snippet) => {
+        const id = snippetKey(snippet)
+        if (!isCareerSource(snippet) || seen.has(id)) return false
+        seen.add(id)
+        return true
+      })
+      .sort((a, b) => b.score - a.score)
+    lists.push(career)
+    scores.push(career.map((snippet) => snippet.score))
+  }
+  return fuseReciprocalRank(lists, snippetKey, { scores })
     .slice(0, topK)
+    .map(({ item }) => item)
 }
 
 /**
@@ -558,18 +835,25 @@ export function markSiteSubject(
 }
 
 /**
- * Embed one query, run the gated vector search, and apply the floor.
+ * Embed one query, run the gated vector and keyword searches side by side,
+ * and fuse what clears the floor.
  *
- * @remarks Both round trips are bounded, as {@link retrieveCorvusContext}
- * documents, and the viewer's auth state is bound into the query's gating
- * predicate on every call, so a follow-up's second lookup is gated exactly as
+ * @remarks Every round trip is bounded, as {@link retrieveCorvusContext}
+ * documents, and the viewer's auth state is bound into both queries' gating
+ * predicates on every call, so a follow-up's second lookup is gated exactly as
  * the first. The career nudge reads the text that was embedded.
+ *
+ * The keyword half is an addition, never a dependency: if it fails or runs
+ * past its timeout, the lookup logs it and answers from the vector rows
+ * alone, which is exactly what retrieval did before hybrid search. With
+ * `CORVUS_DISABLE_HYBRID=true` it is not sent at all.
  *
  * @param text - The text to search for.
  * @param isAuthenticated - Whether the visitor has a Clerk session.
  * @param topK - Maximum snippets to return.
  * @param embed - Embeds the query with the caller's approved provider.
- * @returns Snippets above the floor, best first. Rejects on any failure.
+ * @returns Snippets above the floor, best fused rank first. Rejects when the
+ * embedding or the vector search fails.
  */
 async function searchWindow(
   text: string,
@@ -582,20 +866,42 @@ async function searchWindow(
   })
 
   const payload = await getPayload({ config: configPromise })
-  const result = await withTimeout(
+  const vectorLiteral = toVectorLiteral(embedding)
+  const limit = topK * RETRIEVAL_OVERFETCH_FACTOR
+  const vectorWork = withTimeout(
     payload.db.drizzle.execute(
-      buildRetrievalQuery(
-        toVectorLiteral(embedding),
-        isAuthenticated,
-        topK * RETRIEVAL_OVERFETCH_FACTOR,
-      ),
+      buildRetrievalQuery(vectorLiteral, isAuthenticated, limit),
     ),
     RETRIEVAL_QUERY_TIMEOUT_MS,
     `[corvus] retrieval query exceeded ${RETRIEVAL_QUERY_TIMEOUT_MS}ms`,
   )
+  // Started together, so the keyword half adds no round trip to the wait.
+  // Its failure is never the answer's: the vector half alone is what
+  // retrieval was before hybrid search, so it degrades to exactly that.
+  const keywordWork = isHybridDisabled()
+    ? Promise.resolve([] as RetrievalRow[])
+    : withTimeout(
+        payload.db.drizzle.execute(
+          buildKeywordQuery(text, vectorLiteral, isAuthenticated, limit),
+        ),
+        RETRIEVAL_QUERY_TIMEOUT_MS,
+        `[corvus] keyword query exceeded ${RETRIEVAL_QUERY_TIMEOUT_MS}ms`,
+      ).then(toRows, (error: unknown) => {
+        console.error(
+          '[corvus] keyword retrieval failed; using vector results alone:',
+          error,
+        )
+        return [] as RetrievalRow[]
+      })
 
-  return applySimilarityFloor(
-    toRows(result),
+  const [vectorResult, keywordRows] = await Promise.all([
+    vectorWork,
+    keywordWork,
+  ])
+
+  return applyHybridFloor(
+    toRows(vectorResult),
+    keywordRows,
     topK,
     CORVUS_SIMILARITY_FLOOR,
     text,

@@ -48,8 +48,14 @@ import {
   DEFAULT_RETRIEVAL_TOP_K,
   RETRIEVAL_OVERFETCH_FACTOR,
   RETRIEVAL_QUERY_TIMEOUT_MS,
+  BM25_B,
+  BM25_K1,
+  MAX_KEYWORD_TERMS,
+  applyHybridFloor,
   applySimilarityFloor,
+  buildKeywordQuery,
   buildRetrievalQuery,
+  isHybridDisabled,
   extractContextQuery,
   extractRetrievalQuery,
   fillFromContext,
@@ -87,6 +93,26 @@ const renderSql = (fragment: unknown) => {
   return { text: text.replace(/\s+/g, ' ').trim(), params }
 }
 
+/** Is this fragment the keyword half of hybrid retrieval? */
+const isKeywordQuery = (fragment: unknown) =>
+  renderSql(fragment).text.includes('"keyword_score"')
+
+/** The vector queries executed so far, in order. */
+const vectorCalls = () =>
+  executeMock.mock.calls.filter(([fragment]) => !isKeywordQuery(fragment))
+
+/** The keyword queries executed so far, in order. */
+const keywordCalls = () =>
+  executeMock.mock.calls.filter(([fragment]) => isKeywordQuery(fragment))
+
+/** Every value bound to a `::boolean` placeholder: the gating inputs. */
+const boundAuthFlags = (fragment: unknown): unknown[] => {
+  const { text, params } = renderSql(fragment)
+  return [...text.matchAll(/\$(\d+)::boolean/g)].map(
+    (match) => params[Number(match[1]) - 1],
+  )
+}
+
 const row = (over: Record<string, unknown> = {}) => ({
   collection: 'posts',
   title: 'T',
@@ -102,6 +128,7 @@ beforeEach(() => {
   // (#298); `afterEach` restores them.
   vi.stubEnv('CORVUS_DISABLE_RETRIEVAL', undefined)
   vi.stubEnv('CORVUS_RETRIEVAL_TOP_K', undefined)
+  vi.stubEnv('CORVUS_DISABLE_HYBRID', undefined)
 })
 
 afterEach(() => {
@@ -1270,9 +1297,11 @@ describe('retrieveCorvusContext — a follow-up fills empty slots from the previ
     })
 
     expect(result.map((s) => s.content)).toEqual(own.map((r) => r.content))
-    // A full window is today's behaviour exactly: one embedding, one query.
+    // A full window makes one lookup: one embedding, one vector query and
+    // the keyword query that runs beside it.
     expect(embedQueryMock).toHaveBeenCalledTimes(1)
-    expect(executeMock).toHaveBeenCalledTimes(1)
+    expect(vectorCalls()).toHaveLength(1)
+    expect(keywordCalls()).toHaveLength(1)
   })
 
   it('applies the floor to the previous-turn window too', async () => {
@@ -1301,9 +1330,13 @@ describe('retrieveCorvusContext — a follow-up fills empty slots from the previ
         isAuthenticated,
       })
 
-      expect(executeMock).toHaveBeenCalledTimes(2)
-      for (const [fragment] of executeMock.mock.calls)
-        expect(renderSql(fragment).params[1]).toBe(isAuthenticated)
+      expect(vectorCalls()).toHaveLength(2)
+      expect(keywordCalls()).toHaveLength(2)
+      for (const [fragment] of executeMock.mock.calls) {
+        const flags = boundAuthFlags(fragment)
+        expect(flags.length).toBeGreaterThan(0)
+        for (const flag of flags) expect(flag).toBe(isAuthenticated)
+      }
     }
   })
 
@@ -1336,7 +1369,7 @@ describe('retrieveCorvusContext — a follow-up fills empty slots from the previ
     })
 
     expect(embedQueryMock).toHaveBeenCalledTimes(2)
-    expect(executeMock).toHaveBeenCalledTimes(2)
+    expect(vectorCalls()).toHaveLength(2)
   })
 
   it('still returns [] on an empty latest turn and under the kill switch', async () => {
@@ -1367,9 +1400,12 @@ describe('retrieveCorvusContext — a follow-up fills empty slots from the previ
     const SITE = 'What does this site run on?'
     const BRANDON = 'Where does Brandon work?'
     embedQueryMock.mockResolvedValue([vectors.latest])
+    // Each lookup starts its vector query, then its keyword query.
     executeMock
       .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [row({ score: 0.6 })] })
+      .mockResolvedValueOnce({ rows: [] })
 
     const result = await retrieveCorvusContext({
       query: BRANDON,
@@ -1449,5 +1485,355 @@ describe('searchWithFollowUp (#560)', () => {
     await expect(searchWithFollowUp('b', 'a\nb', 5, search)).rejects.toThrow(
       'down',
     )
+  })
+})
+
+describe('buildKeywordQuery — the keyword half of hybrid retrieval', () => {
+  const build = (isAuthenticated = false) =>
+    renderSql(
+      buildKeywordQuery('What is Corvus?', '[0.1,0.2]', isAuthenticated, 20),
+    )
+
+  it('binds the question, the vector and the limit as parameters', () => {
+    const { text, params } = build()
+    expect(params).toContain('What is Corvus?')
+    expect(params).toContain('[0.1,0.2]')
+    expect(params).toContain(20)
+    expect(text).not.toContain('What is Corvus?')
+    expect(text).not.toContain('[0.1,0.2]')
+  })
+
+  it('parses the question with the same configuration as the stored column', () => {
+    expect(build().text).toMatch(/to_tsvector\('english', \$\d+\)/)
+    expect(build().text).toContain('"search_tsv" @@ "tsq"."q"')
+  })
+
+  it('ORs the question’s terms rather than requiring all of them', () => {
+    expect(build().text).toContain(`string_agg(quote_literal("lexeme"), ' | ')`)
+  })
+
+  it('drops a lexeme holding a quote or a backslash instead of escaping it', () => {
+    expect(build().text).toContain('strpos("lexeme", chr(39)) = 0')
+    expect(build().text).toContain('strpos("lexeme", chr(92)) = 0')
+  })
+
+  it('caps the terms it scores', () => {
+    expect(build().params).toContain(MAX_KEYWORD_TERMS)
+  })
+
+  it('carries both safety predicates on the statistics AND the matches', () => {
+    const { text } = build()
+    expect(text.match(/"visibility" = 'public'/g)).toHaveLength(2)
+    expect(text.match(/"published_at" <= now\(\)/g)).toHaveLength(2)
+    expect(text.match(/"published_at" IS NULL/g)).toHaveLength(2)
+  })
+
+  it('binds the viewer’s auth state on every gating placeholder', () => {
+    for (const isAuthenticated of [false, true]) {
+      const flags = boundAuthFlags(
+        buildKeywordQuery('q', '[0.1]', isAuthenticated, 20),
+      )
+      expect(flags).toEqual([isAuthenticated, isAuthenticated])
+    }
+  })
+
+  it('scores with BM25’s IDF and length normalization, not ts_rank', () => {
+    const { text, params } = build()
+    expect(text).not.toMatch(/ts_rank/)
+    expect(text).toContain('ln(1 + (k."n" - d."df" + 0.5) / (d."df" + 0.5))')
+    expect(params).toContain(BM25_K1)
+    expect(params).toContain(BM25_B)
+  })
+
+  it('returns each row’s cosine similarity for the floor, best BM25 first', () => {
+    const { text } = build()
+    expect(text).toMatch(/1 - \(c\."embedding" <=> \$\d+::vector\) AS "score"/)
+    expect(text).toContain('ORDER BY s."keyword_score" DESC')
+  })
+})
+
+describe('applyHybridFloor — fusion behind the same floor', () => {
+  const vectorRow = (content: string, score: number, over = {}) =>
+    row({ content, score, ...over })
+  const keywordRow = (
+    content: string,
+    score: number,
+    keyword_score: number,
+    over = {},
+  ) => row({ content, score, keyword_score, ...over })
+
+  it('is exactly applySimilarityFloor when the keyword list is empty', () => {
+    const rows = [vectorRow('a', 0.9), vectorRow('b', 0.7), vectorRow('c', 0.2)]
+    expect(applyHybridFloor(rows, [], 5)).toEqual(applySimilarityFloor(rows, 5))
+  })
+
+  it('still yields [] when nothing clears the floor in either list', () => {
+    expect(
+      applyHybridFloor(
+        [vectorRow('weak', 0.1)],
+        [keywordRow('literal', 0.2, 30)],
+        5,
+      ),
+    ).toEqual([])
+  })
+
+  it('never admits a keyword match the embedding scores under the floor', () => {
+    const result = applyHybridFloor(
+      [vectorRow('related', 0.6)],
+      [keywordRow('shares a word', CORVUS_SIMILARITY_FLOOR - 0.01, 99)],
+      5,
+    )
+    expect(result.map((s) => s.content)).toEqual(['related'])
+  })
+
+  it('adds a keyword match above the floor that the vector list missed', () => {
+    const vector = [1, 2, 3, 4, 5].map((n) => vectorRow(`v${n}`, 0.9 - n / 100))
+    const result = applyHybridFloor(
+      vector,
+      [keywordRow('NAMED', 0.5, 12), keywordRow('v1', 0.89, 3)],
+      5,
+    )
+    expect(result.map((s) => s.content)).toContain('NAMED')
+  })
+
+  it('ranks a passage both lists hold above one only the vector list leads with', () => {
+    const result = applyHybridFloor(
+      [vectorRow('vector-only', 0.8), vectorRow('both', 0.7)],
+      [keywordRow('both', 0.7, 9)],
+      5,
+    )
+    expect(result.map((s) => s.content)).toEqual(['both', 'vector-only'])
+  })
+
+  it('counts the same chunk once, with its raw cosine as the score', () => {
+    const result = applyHybridFloor(
+      [vectorRow('same', 0.7)],
+      [keywordRow('same', 0.7, 9)],
+      5,
+    )
+    expect(result).toHaveLength(1)
+    expect(result[0].score).toBe(0.7)
+  })
+
+  it('keeps two chunks with the same text under different citations apart', () => {
+    const result = applyHybridFloor(
+      [vectorRow('same', 0.7, { source_url: '/a' })],
+      [keywordRow('same', 0.7, 9, { source_url: '/b' })],
+      5,
+    )
+    expect(result.map((s) => s.sourceUrl).sort()).toEqual(['/a', '/b'])
+  })
+
+  it('orders the keyword list by BM25 score, whatever order it arrives in', () => {
+    const result = applyHybridFloor(
+      [],
+      [keywordRow('low', 0.5, 1), keywordRow('high', 0.5, 9)],
+      5,
+    )
+    expect(result.map((s) => s.content)).toEqual(['high', 'low'])
+  })
+
+  it('drops keyword rows with a non-numeric BM25 score', () => {
+    expect(applyHybridFloor([], [keywordRow('x', 0.9, Number.NaN)], 5)).toEqual(
+      [],
+    )
+  })
+
+  it('truncates the fused list to topK', () => {
+    const vector = [1, 2, 3, 4].map((n) => vectorRow(`v${n}`, 0.9 - n / 100))
+    const keyword = [1, 2, 3, 4].map((n) => keywordRow(`k${n}`, 0.5, 10 - n))
+    expect(applyHybridFloor(vector, keyword, 3)).toHaveLength(3)
+  })
+
+  /**
+   * #236's nudge survives fusion. Measured on production's public corpus
+   * (docs/AI.md § Hybrid retrieval): fusing two lists alone pushed the
+   * work-history passage for "What is Brandon's professional background?"
+   * out of the window, because /about and the GitHub profile led BOTH lists.
+   * Career sources count as a third ranked list on a career question.
+   */
+  it('keeps a career source in the window when other passages lead both lists', () => {
+    const query = "What is Brandon's professional background?"
+    const others = ['about', 'profile', 'how-i-work', 'uses', 'tech'].map(
+      (name, i) => ({ content: name, score: 0.6 - i / 100 }),
+    )
+    const career = { content: 'WORK_HISTORY', score: 0.55 }
+    const workRow = (score: number, keyword_score?: number) =>
+      row({
+        ...career,
+        collection: 'work-history',
+        source_url: '/work/acme',
+        score,
+        ...(keyword_score === undefined ? {} : { keyword_score }),
+      })
+    const vector = [
+      ...others.map((o) => vectorRow(o.content, o.score)),
+      workRow(career.score),
+    ]
+    const keyword = others.map((o, i) => keywordRow(o.content, o.score, 10 - i))
+
+    const result = applyHybridFloor(
+      vector,
+      keyword,
+      5,
+      CORVUS_SIMILARITY_FLOOR,
+      query,
+    )
+
+    expect(result.map((s) => s.content)).toContain('WORK_HISTORY')
+    // The same rows for a question that is not about his career: no third
+    // list, and the work-history row stays outside a full window.
+    const neutral = applyHybridFloor(
+      vector,
+      keyword,
+      5,
+      CORVUS_SIMILARITY_FLOOR,
+      'What does Brandon use?',
+    )
+    expect(neutral.map((s) => s.content)).not.toContain('WORK_HISTORY')
+  })
+
+  it('never lifts a career source under the floor', () => {
+    const result = applyHybridFloor(
+      [
+        row({
+          content: 'WEAK_ROLE',
+          collection: 'work-history',
+          source_url: '/work/acme',
+          score: CORVUS_SIMILARITY_FLOOR - 0.01,
+        }),
+      ],
+      [],
+      5,
+      CORVUS_SIMILARITY_FLOOR,
+      'What roles has Brandon held?',
+    )
+    expect(result).toEqual([])
+  })
+})
+
+describe('retrieveCorvusContext — hybrid retrieval', () => {
+  it('runs the keyword query beside the vector query, under the same gate', async () => {
+    embedQueryMock.mockResolvedValue([0.1])
+    executeMock.mockResolvedValue({ rows: [] })
+
+    await retrieveCorvusContext({
+      query: 'What is Corvus?',
+      isAuthenticated: false,
+    })
+
+    expect(vectorCalls()).toHaveLength(1)
+    expect(keywordCalls()).toHaveLength(1)
+    const [[keyword]] = keywordCalls()
+    const { params } = renderSql(keyword)
+    expect(params).toContain('What is Corvus?')
+    expect(params).toContain('[0.1]')
+    expect(params).toContain(
+      DEFAULT_RETRIEVAL_TOP_K * RETRIEVAL_OVERFETCH_FACTOR,
+    )
+    expect(boundAuthFlags(keyword)).toEqual([false, false])
+  })
+
+  it('grounds on a passage only the keyword query found', async () => {
+    embedQueryMock.mockResolvedValue([0.1])
+    executeMock.mockImplementation(async (fragment: unknown) => ({
+      rows: isKeywordQuery(fragment)
+        ? [row({ content: 'NAMED_PROJECT', score: 0.5, keyword_score: 8 })]
+        : [],
+    }))
+
+    const result = await retrieveCorvusContext({
+      query: 'q',
+      isAuthenticated: false,
+    })
+
+    expect(result.map((s) => s.content)).toEqual(['NAMED_PROJECT'])
+  })
+
+  it('keeps the vector results when the keyword query fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    embedQueryMock.mockResolvedValue([0.1])
+    executeMock.mockImplementation(async (fragment: unknown) => {
+      if (isKeywordQuery(fragment))
+        throw new Error('column "search_tsv" does not exist')
+      return { rows: [row({ content: 'VECTOR_HIT', score: 0.8 })] }
+    })
+
+    const result = await retrieveCorvusContext({
+      query: 'q',
+      isAuthenticated: false,
+    })
+
+    expect(result.map((s) => s.content)).toEqual(['VECTOR_HIT'])
+    expect(consoleError).toHaveBeenCalledWith(
+      '[corvus] keyword retrieval failed; using vector results alone:',
+      expect.any(Error),
+    )
+  })
+
+  it('keeps the vector results when the keyword query hangs past the bound', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      embedQueryMock.mockResolvedValue([0.1])
+      executeMock.mockImplementation((fragment: unknown) =>
+        isKeywordQuery(fragment)
+          ? new Promise(() => {})
+          : Promise.resolve({
+              rows: [row({ content: 'VECTOR_HIT', score: 0.8 })],
+            }),
+      )
+
+      const pending = retrieveCorvusContext({
+        query: 'q',
+        isAuthenticated: false,
+      })
+      await vi.advanceTimersByTimeAsync(RETRIEVAL_QUERY_TIMEOUT_MS + 1)
+
+      expect((await pending).map((s) => s.content)).toEqual(['VECTOR_HIT'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('still degrades to [] when the vector query fails, keyword rows or not', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    embedQueryMock.mockResolvedValue([0.1])
+    executeMock.mockImplementation(async (fragment: unknown) => {
+      if (!isKeywordQuery(fragment)) throw new Error('relation does not exist')
+      return {
+        rows: [row({ content: 'KEYWORD_HIT', score: 0.8, keyword_score: 5 })],
+      }
+    })
+
+    expect(
+      await retrieveCorvusContext({ query: 'q', isAuthenticated: false }),
+    ).toEqual([])
+  })
+
+  it('runs the vector query alone under CORVUS_DISABLE_HYBRID', async () => {
+    vi.stubEnv('CORVUS_DISABLE_HYBRID', 'true')
+    embedQueryMock.mockResolvedValue([0.1])
+    executeMock.mockResolvedValue({
+      rows: [row({ content: 'VECTOR_HIT', score: 0.8 })],
+    })
+
+    const result = await retrieveCorvusContext({
+      query: 'q',
+      isAuthenticated: false,
+    })
+
+    expect(result.map((s) => s.content)).toEqual(['VECTOR_HIT'])
+    expect(vectorCalls()).toHaveLength(1)
+    expect(keywordCalls()).toHaveLength(0)
+  })
+
+  it('switches hybrid off ONLY for the exact string "true"', () => {
+    for (const value of [undefined, '', 'false', '1', 'TRUE', 'yes']) {
+      vi.stubEnv('CORVUS_DISABLE_HYBRID', value)
+      expect(isHybridDisabled()).toBe(false)
+    }
+    vi.stubEnv('CORVUS_DISABLE_HYBRID', 'true')
+    expect(isHybridDisabled()).toBe(true)
   })
 })
