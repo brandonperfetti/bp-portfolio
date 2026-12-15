@@ -185,6 +185,11 @@ const CASES: Record<string, Case> = {
     hidden: true,
     drawsTheFigure: true,
   },
+  'the diagram keyword in capitals, which Mermaid does not detect': {
+    body: chart(([, ...rest]) => ['XYCHART-BETA', ...rest]),
+    hidden: false,
+    drawsTheFigure: false,
+  },
   'the title and y-axis after the series': {
     body: chart(([chartLine, title, xAxis, yAxis, ...series]) => [
       chartLine,
@@ -292,6 +297,11 @@ const CASES: Record<string, Case> = {
       line([...merged, 99]),
       line(releases),
     ]),
+    hidden: false,
+    drawsTheFigure: true,
+  },
+  '`xychart-BETA`, which Mermaid detects by its lower-case prefix': {
+    body: chart(([, ...rest]) => ['xychart-BETA', ...rest]),
     hidden: false,
     drawsTheFigure: true,
   },

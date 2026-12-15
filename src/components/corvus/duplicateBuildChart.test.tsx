@@ -593,6 +593,16 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
       ],
     ],
     [
+      'the diagram keyword in capitals, which Mermaid does not detect (#614 re-review 3)',
+      [
+        'XYCHART-BETA',
+        'title "Build activity by week"',
+        weeks('"Week"'),
+        series('mergedPullRequests'),
+        series('publishedReleases'),
+      ],
+    ],
+    [
       'a third series',
       [
         'xychart-beta',

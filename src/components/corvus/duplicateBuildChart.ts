@@ -64,8 +64,12 @@ const LABEL = String.raw`(?:"([^"]*)"|([^\s"\[\d-][^\s"\[]*))`
 // an explicit y-axis range or `horizontal`, which swaps the axes) is not
 // recognized, and keeps the chart. `vertical` is Mermaid's default, so it
 // draws the same chart.
+//
+// The diagram keyword is compared case-sensitively. Mermaid's detector
+// (`/^\s*xychart(-beta)?/`, 11.17.0) is, so `XYCHART-BETA` is no chart at all:
+// Mermaid throws UnknownDiagramError and shows no figure (#614 re-review 3).
 const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
-  [/^xychart(?:-beta)?(?:\s+vertical)?$/i, () => ({ kind: 'chart' })],
+  [/^xychart(?:-beta)?(?:\s+vertical)?$/, () => ({ kind: 'chart' })],
   [
     new RegExp(String.raw`^title\s+${LABEL}$`),
     (match) => ({ kind: 'title', label: match[1] ?? match[2] }),
@@ -166,8 +170,8 @@ function allowedSeriesMetrics(
  *
  * - the fence's language is `mermaid`, compared case-insensitively, with
  *   nothing after it;
- * - the first statement is `xychart` or `xychart-beta`, optionally
- *   `vertical`, and the rest are one `title`, one `x-axis`, at most one
+ * - the first statement is `xychart` or `xychart-beta`, in lower case as
+ *   Mermaid detects it, optionally `vertical`, and the rest are one `title`, one `x-axis`, at most one
  *   `y-axis` and one or two `bar` or `line` series of plain counts, besides
  *   blank lines and `%%` comments; a `%%{` directive anywhere keeps the chart;
  * - the x-axis comes before the first series: Mermaid binds a series written
