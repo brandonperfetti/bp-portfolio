@@ -263,7 +263,7 @@ export const MAX_KEYWORD_TERMS = 32
  *   taking over-fetch slots, but it fills those slots with qualifying rows
  *   that share only a common word with the question, and each of them then
  *   gains a second-list score in the fusion. Measured over production's
- *   public corpus, it lowered the rare-word set's hit@1 from 17 to 15 of 40
+ *   public corpus, it lowered the rare-word set's rank-1 hits from 17 to 15 of 40
  *   and changed nothing else (docs/AI.md § Hybrid retrieval).
  *
  * A lexeme holding a quote or backslash (the default parser does not produce
