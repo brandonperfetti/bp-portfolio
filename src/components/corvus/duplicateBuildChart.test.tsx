@@ -262,12 +262,15 @@ describe('hiding a duplicate Build chart (#610)', () => {
       await expectChartKept(['Intro.', '', ...lines, '', 'Outro.'].join('\n'))
     })
 
-    it('keeps prose an unclosed fence swallowed', async () => {
-      const hidden = await expectChartKept(
-        ['```mermaid', ...chartBody(), '', 'The source is Build.'].join('\n'),
-      )
-      expect(hidden).toHaveTextContent('The source is Build.')
-    })
+    it.each(['The source is Build.', 'Line charts show weekly trends.'])(
+      'keeps prose an unclosed fence swallowed: %s',
+      async (prose) => {
+        const hidden = await expectChartKept(
+          ['```mermaid', ...chartBody(), '', prose].join('\n'),
+        )
+        expect(hidden).toHaveTextContent(prose)
+      },
+    )
   })
 })
 
@@ -280,7 +283,19 @@ describe('onlyDuplicateBuildChart', () => {
     expect(
       onlyDuplicateBuildChart([...fenced(), '', 'Source.'].join('\n'), rows),
     ).toBe(false)
-    expect(onlyDuplicateBuildChart(fenced('> ').join('\n'), rows)).toBe(false)
+    expect(onlyDuplicateBuildChart(fenced('> ').join('\n'), rows)).toBe(true)
+    expect(
+      onlyDuplicateBuildChart(
+        ['- ' + fenced()[0], ...fenced('  ').slice(1)].join('\n'),
+        rows,
+      ),
+    ).toBe(true)
+    expect(
+      onlyDuplicateBuildChart(
+        [...fenced('> '), '>', '> Quoted source.'].join('\n'),
+        rows,
+      ),
+    ).toBe(false)
     expect(
       onlyDuplicateBuildChart(
         ['```mermaid', 'flowchart LR', 'A-->B', '```'].join('\n'),

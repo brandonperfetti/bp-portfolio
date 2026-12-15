@@ -12,11 +12,17 @@ export type ShippingRows = ReturnType<typeof projectWeeklyShipping>['rows']
 const BUILD_CHART_TITLE =
   /\b(?:merged (?:pull requests|prs)|published releases|(?:build|shipping) activity)\b/i
 
-// The statements a Build chart copy is made of. A body line outside this set
-// (prose an unclosed fence swallowed, a series we do not draw) keeps the
-// chart: a kept duplicate is harmless, hidden content is not.
-const XYCHART_STATEMENT =
-  /^\s*(?:xychart(?:-beta)?|title|x-axis|y-axis|bar|line)(?:\s|$)/i
+// The complete statements a Build chart copy is made of, each matched as a
+// whole line. A body line outside this set (prose an unclosed fence swallowed,
+// such as "Line charts show weekly trends.", or a series we do not draw) keeps
+// the chart: a kept duplicate is harmless, hidden content is not.
+const XYCHART_STATEMENTS = [
+  /^\s*xychart(?:-beta)?(?:\s+(?:horizontal|vertical))?\s*$/i,
+  /^\s*title\s+(?:"[^"]*"|[^\s"]+)\s*$/,
+  /^\s*x-axis(?:\s+"[^"]*")?\s+\[[^\]]+\]\s*$/,
+  /^\s*y-axis(?:\s+"[^"]*")?(?:\s+-?\d+(?:\.\d+)?\s*-->\s*-?\d+(?:\.\d+)?)?\s*$/,
+  /^\s*(?:bar|line)\s+\[\s*\d+(?:\s*,\s*\d+)*\s*\]\s*$/,
+]
 
 function matchesBuildSnapshot(block: string[], rows: ShippingRows): boolean {
   const axes = block.filter((line) => /^\s*x-axis\b/.test(line))
@@ -67,7 +73,9 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
   })
   return (
     /^\s*xychart(?:-beta)?(?:\s|$)/i.test(statements[0] ?? '') &&
-    statements.every((line) => XYCHART_STATEMENT.test(line)) &&
+    statements.every((line) =>
+      XYCHART_STATEMENTS.some((statement) => statement.test(line)),
+    ) &&
     statements.some(
       (line) => /^\s*title\s+/.test(line) && BUILD_CHART_TITLE.test(line),
     ) &&
@@ -136,12 +144,24 @@ export function remarkPluginsForBuildReply(rows: ShippingRows) {
 
 const replyParser = unified().use(remarkParse).use(remarkGfm)
 
+// Containers that show nothing once they hold nothing. Any other node, a
+// leaf included, counts as content.
+const CONTAINERS = new Set(['root', 'blockquote', 'list', 'listItem'])
+
+function hasContent(node: Root | Root['children'][number]): boolean {
+  return (
+    !CONTAINERS.has(node.type) ||
+    ('children' in node && node.children.some(hasContent))
+  )
+}
+
 /**
  * Whether a reply holds nothing but Mermaid copies of the native Build
  * figure, so it needs no message bubble of its own.
  *
  * @remarks Parses with the same remark and GFM parser Streamdown renders with,
- * so it agrees with what the reader would see.
+ * so it agrees with what the reader would see. A quote or list left holding
+ * nothing counts as nothing; one that holds any other node keeps the bubble.
  */
 export function onlyDuplicateBuildChart(
   text: string,
@@ -149,5 +169,5 @@ export function onlyDuplicateBuildChart(
 ): boolean {
   const tree = replyParser.parse(text)
   hideDuplicateBuildChart(tree, rows)
-  return tree.children.length === 0
+  return !hasContent(tree)
 }
