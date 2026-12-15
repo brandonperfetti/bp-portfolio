@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CorvusChat from '@/components/CorvusChat'
 import { requestedBuildPresentation } from '@/components/corvus/buildPresentation'
 import {
-  rehypePluginsForBuildReply,
   remarkHideDuplicateBuildChart,
   remarkPluginsForBuildReply,
 } from '@/components/corvus/duplicateBuildChart'
@@ -78,7 +77,6 @@ const streamdownPlugins = vi.hoisted(() => ({
 }))
 vi.mock('streamdown', () => ({
   defaultRemarkPlugins: {},
-  defaultRehypePlugins: {},
   Streamdown: ({
     children,
     remarkPlugins,
@@ -367,14 +365,20 @@ describe('CorvusChat', () => {
     if (activity?.state !== 'output-available')
       throw new Error('Expected a Build result')
     const { rows } = activity.output.chart
-    expect(streamdownPlugins.last).toBe(remarkPluginsForBuildReply(rows))
-    expect(streamdownPlugins.last).toContainEqual([
+    // The reply's own plugin list, recording into the reply's own record
+    // (#614 re-review 6).
+    const plugins = streamdownPlugins.last as unknown[]
+    expect(plugins).toContainEqual([
       remarkHideDuplicateBuildChart,
-      rows,
+      { rows, hidden: expect.objectContaining({ id: expect.any(String) }) },
     ])
-    // Streamdown's defaults with the hidden-copy mark allowed (#614
-    // re-review 5).
-    expect(streamdownPlugins.rehype).toBe(rehypePluginsForBuildReply())
+    const [, { hidden }] = plugins.at(-1) as [
+      unknown,
+      { hidden: Parameters<typeof remarkPluginsForBuildReply>[1] },
+    ]
+    expect(plugins).toBe(remarkPluginsForBuildReply(rows, hidden))
+    // Streamdown's default rehype plugins, and its sanitize schema, stand.
+    expect(streamdownPlugins.rehype).toBeUndefined()
     expect(screen.getByText(/A real answer/)).toHaveTextContent(
       'The source is Build.',
     )

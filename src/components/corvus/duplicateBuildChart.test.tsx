@@ -5,10 +5,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   buildReplyView,
-  isHiddenBuildChartCopy,
+  hiddenBuildCharts,
   onlyDuplicateBuildChart,
-  rehypePluginsForBuildReply,
   remarkPluginsForBuildReply,
+  wasHiddenBuildChartCopy,
   type ShippingRows,
 } from '@/components/corvus/duplicateBuildChart'
 import { activityResponse } from '@/lib/ai/build/contract'
@@ -69,10 +69,7 @@ function normalize(html: string) {
 
 function renderBoth(markdown: string, chartRows = rows) {
   const hidden = render(
-    <Streamdown
-      rehypePlugins={rehypePluginsForBuildReply()}
-      remarkPlugins={remarkPluginsForBuildReply(chartRows)}
-    >
+    <Streamdown remarkPlugins={remarkPluginsForBuildReply(chartRows)}>
       {markdown}
     </Streamdown>,
   ).container
@@ -1101,26 +1098,7 @@ describe('a finished reply in the history (#614 re-review 2)', () => {
   })
 })
 
-describe('the slot a hidden copy leaves (#614 re-review 5)', () => {
-  type PreNode = { properties?: Record<string, unknown> }
-  /** Whether each `pre` Streamdown renders is marked as a hidden copy. */
-  function preMarks(markdown: string, withRehype: boolean) {
-    const marks: boolean[] = []
-    const Pre = ({ node }: { node?: PreNode }) => {
-      marks.push(isHiddenBuildChartCopy(node))
-      return null
-    }
-    render(
-      <Streamdown
-        components={{ pre: Pre }}
-        rehypePlugins={withRehype ? rehypePluginsForBuildReply() : undefined}
-        remarkPlugins={remarkPluginsForBuildReply(rows)}
-      >
-        {markdown}
-      </Streamdown>,
-    )
-    return marks
-  }
+describe('what the plugin hid, and where the reply records it (#614 re-review 6)', () => {
   const reply = [
     'Intro.',
     '',
@@ -1131,13 +1109,147 @@ describe('the slot a hidden copy leaves (#614 re-review 5)', () => {
     '```',
   ].join('\n')
 
-  it('marks the hidden copy’s `pre`, and no other', () => {
-    expect([...new Set(preMarks(reply, true))].sort()).toEqual([false, true])
-    expect(preMarks(chartOnly(chartBody()), true)).not.toContain(false)
-    expect(preMarks('```sh\npnpm test\n```', true)).not.toContain(true)
+  it('records the text of each copy it hides in the reply’s record, and nothing else', () => {
+    const hidden = hiddenBuildCharts()
+    const { className, remarkPlugins } = buildReplyView(
+      reply,
+      rows,
+      false,
+      hidden,
+    )
+    const { container } = render(
+      <Streamdown className={className} remarkPlugins={remarkPlugins}>
+        {reply}
+      </Streamdown>,
+    )
+    expect(container.querySelector(MERMAID)).toBeNull()
+    expect([...hidden.texts]).toEqual([
+      chartBody().join('').replace(/\s+/g, ''),
+    ])
   })
 
-  it('loses the mark to Streamdown’s default sanitize schema', () => {
-    expect(preMarks(reply, false)).not.toContain(true)
+  it('keeps each reply’s record its own on the same snapshot', () => {
+    // Streamdown caches a processor per plugin list by each plugin's name and
+    // first option as JSON, so two replies' records must serialize apart.
+    const first = hiddenBuildCharts()
+    const second = hiddenBuildCharts()
+    for (const [hidden, text] of [
+      [first, reply],
+      [second, 'Intro.'],
+    ] as const)
+      render(
+        <Streamdown
+          className="corvus-build-reply-settled"
+          remarkPlugins={remarkPluginsForBuildReply(rows, hidden)}
+        >
+          {text}
+        </Streamdown>,
+      )
+    expect(first.texts.size).toBe(1)
+    expect(second.texts.size).toBe(0)
+    render(
+      <Streamdown remarkPlugins={remarkPluginsForBuildReply(rows, second)}>
+        {chartOnly(chartBody())}
+      </Streamdown>,
+    )
+    expect(second.texts.size).toBe(1)
+    expect(first.texts.size).toBe(1)
+  })
+
+  it('leaves a settled Build reply on Streamdown’s default sanitize schema', () => {
+    // Finding 4: the hidden-copy mark was allowed through the sanitize schema,
+    // so model HTML could carry it. A settled Build reply now passes no rehype
+    // plugins, and a `data-*` attribute in model HTML is dropped as on any
+    // other reply.
+    const forged =
+      'Intro.\n\n<pre data-hidden-build-chart-copy=""><code>x</code></pre>'
+    const view = buildReplyView(forged, rows, false, hiddenBuildCharts())
+    expect(view).not.toHaveProperty('rehypePlugins')
+    const properties: Record<string, unknown>[] = []
+    const Pre = ({
+      node,
+    }: {
+      node?: { properties?: Record<string, unknown> }
+    }) => {
+      properties.push({ ...node?.properties })
+      return null
+    }
+    render(
+      <Streamdown
+        className={view.className}
+        components={{ pre: Pre }}
+        remarkPlugins={view.remarkPlugins}
+      >
+        {forged}
+      </Streamdown>,
+    )
+    expect(properties).not.toHaveLength(0)
+    for (const seen of properties)
+      expect(Object.keys(seen).join()).not.toMatch(/hidden/i)
+  })
+})
+
+describe('wasHiddenBuildChartCopy (#614 re-review 6)', () => {
+  const copy = chartBody().join('\n')
+  const squashed = copy.replace(/\s+/g, '')
+  const hidden = hiddenBuildCharts()
+  hidden.texts.add(squashed)
+  // A rendered code block's text has no line breaks.
+  const asRendered = (text: string) => text.replace(/\n/g, '')
+  const half = copy.slice(0, Math.floor(copy.length / 2))
+
+  it('is true for a Mermaid block the plugin hid, whole or still streaming', () => {
+    expect(
+      wasHiddenBuildChartCopy(
+        { language: 'mermaid', text: asRendered(copy) },
+        hidden,
+        [],
+      ),
+    ).toBe(true)
+    expect(
+      wasHiddenBuildChartCopy(
+        { language: 'mermaid', text: asRendered(half) },
+        hidden,
+        [{ language: 'sh', text: 'pnpm test' }],
+      ),
+    ).toBe(true)
+  })
+
+  it('is false when a Mermaid block on the page could be the one that left', () => {
+    // A block that stayed and remounted renders again with the same text or
+    // a longer one: identical text in model HTML or under another info
+    // string, or the same copy still growing.
+    for (const onPage of [copy, half + ' more', copy + '\n%% note'])
+      expect(
+        wasHiddenBuildChartCopy(
+          { language: 'mermaid', text: asRendered(half) },
+          hidden,
+          [{ language: 'mermaid', text: asRendered(onPage) }],
+        ),
+      ).toBe(false)
+  })
+
+  it('is false for any other block, or when the plugin hid nothing that matches', () => {
+    expect(
+      wasHiddenBuildChartCopy(
+        { language: 'sh', text: 'pnpm test' },
+        hidden,
+        [],
+      ),
+    ).toBe(false)
+    expect(
+      wasHiddenBuildChartCopy(
+        { language: 'mermaid', text: 'flowchart LR A --> B' },
+        hidden,
+        [],
+      ),
+    ).toBe(false)
+    expect(
+      wasHiddenBuildChartCopy(
+        { language: 'mermaid', text: asRendered(copy) },
+        hiddenBuildCharts(),
+        [],
+      ),
+    ).toBe(false)
   })
 })

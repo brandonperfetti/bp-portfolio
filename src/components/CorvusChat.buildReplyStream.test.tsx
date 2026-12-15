@@ -173,40 +173,72 @@ describe('a Build reply whose last text and end arrive together (#614 re-review 
   })
 })
 
+const FOOTNOTE = '\n\nSee notes[^1].\n\n[^1]: From Build.'
+const sourceLink = () =>
+  screen.getByRole('button', { name: 'View source on Build' })
+
+/** Renders the chat and sends one message, so the fixture response streams. */
+async function ask() {
+  render(
+    <StrictMode>
+      <CorvusChat />
+    </StrictMode>,
+  )
+  await userEvent.type(
+    screen.getByLabelText('Message Corvus'),
+    'Show my Build activity',
+  )
+  await userEvent.click(screen.getByRole('button', { name: /send/i }))
+}
+
+/** The whole copy, fenced. */
+const COPY = UNFINISHED_COPY.split('\n').slice(2).join('\n') + COPY_END
+
 /**
- * #614 re-review 5 — a code block that stays visible keeps focus.
+ * #614 re-review 6 — a code block that stays visible but remounts.
  *
  * @remarks A footnote makes Streamdown parse the reply as one block instead
  * of one per paragraph, so the last chunk regroups the reply's blocks and
- * remounts every code block in it. The block is still on screen with a new
- * Copy Code button; only a block the plugin hid hands focus to the figure.
+ * remounts every code block in it: the old Copy Code button leaves the page
+ * and a new one renders. Focus falls to the page body. This is `develop`'s
+ * behaviour, measured by running these cases against `origin/develop`'s
+ * `CorvusChat`, and this PR keeps it: restoring that focus is #617. What the
+ * PR must not do is send it to the Build figure, which is only for a copy the
+ * plugin hid. On 10aec118, focus was restored to the new button instead.
  */
-describe('a code block that remounts when the reply ends (#614 re-review 5)', () => {
-  const FOOTNOTE = '\n\nSee notes[^1].\n\n[^1]: From Build.'
-
+describe('a code block that stays visible and remounts when the reply ends (#614 re-review 6)', () => {
   it.each([
-    ['an `sh` block', 'sh', 'pnpm test'],
-    ['an unrelated Mermaid flowchart', 'mermaid', 'flowchart LR\n  A --> B'],
+    ['an `sh` block', 'sh', 'pnpm test', ''],
+    [
+      'an unrelated Mermaid flowchart',
+      'mermaid',
+      'flowchart LR\n  A --> B',
+      '',
+    ],
+    [
+      'an `sh` block beside a copy hidden in the same commit',
+      'sh',
+      'pnpm test',
+      COPY,
+    ],
   ])(
-    'keeps focus on the Copy Code button of %s',
-    async (_label, language, code) => {
+    'leaves focus where it fell, as on develop, for %s',
+    async (_label, language, code, after) => {
       stream = controlledResponse(
-        ['A summary.', '', '```' + language, code, '```'].join('\n'),
+        [
+          'A summary.',
+          '',
+          '```' + language,
+          code,
+          '```',
+          ...(after ? ['', after] : []),
+        ].join('\n'),
         FOOTNOTE,
       )
       const block = `[data-streamdown="code-block"][data-language="${language}"]`
       const blockCopyCode = () =>
         document.querySelector<HTMLElement>(`${block} ${COPY_CODE}`)
-      render(
-        <StrictMode>
-          <CorvusChat />
-        </StrictMode>,
-      )
-      await userEvent.type(
-        screen.getByLabelText('Message Corvus'),
-        'Show my Build activity',
-      )
-      await userEvent.click(screen.getByRole('button', { name: /send/i }))
+      await ask()
 
       await waitFor(() => expect(blockCopyCode()).not.toBeNull())
       const copyCode = blockCopyCode()!
@@ -224,10 +256,106 @@ describe('a code block that remounts when the reply ends (#614 re-review 5)', ()
       expect(document.querySelector(block)).toHaveTextContent(
         code.replace(/\s+/g, ' '),
       )
-      await waitFor(() => expect(document.activeElement).toBe(blockCopyCode()))
-      expect(
-        screen.getByRole('button', { name: 'View source on Build' }),
-      ).not.toHaveFocus()
+      if (after)
+        await waitFor(() =>
+          expect(document.body).not.toHaveTextContent('xychart-beta'),
+        )
+      // Let any queued handoff run before reading focus.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(document.activeElement).toBe(document.body)
+      expect(sourceLink()).not.toHaveFocus()
     },
   )
+
+  it('leaves focus where it fell for a copy forged in model HTML, beside a real one', async () => {
+    // Finding 4: model HTML may carry the old hidden-copy mark and a code
+    // element with the copy's exact text. Streamdown renders it as a Mermaid
+    // code block, which the plugin never touches. The real copy beside it is
+    // hidden in the same commit, so the forged block's text begins one the
+    // plugin hid; it is still on the page after it remounts, so focus stays
+    // where it fell.
+    const body = COPY.split('\n').slice(1, -1).join('\n')
+    stream = controlledResponse(
+      [
+        'A summary.',
+        '',
+        '<pre data-hidden-build-chart-copy=""><code class="language-mermaid">' +
+          body +
+          '</code></pre>',
+        '',
+        COPY,
+      ].join('\n'),
+      FOOTNOTE,
+    )
+    const forgedCopyCode = () =>
+      document.querySelector<HTMLElement>(`${MERMAID} ${COPY_CODE}`)
+    await ask()
+
+    await waitFor(() =>
+      expect(document.querySelectorAll(MERMAID)).toHaveLength(2),
+    )
+    const copyCode = forgedCopyCode()!
+    copyCode.focus()
+
+    stream.finish()
+
+    await waitFor(() =>
+      expect(screen.getByText('From Build.')).toBeInTheDocument(),
+    )
+    await waitFor(() =>
+      expect(document.querySelectorAll(MERMAID)).toHaveLength(1),
+    )
+    expect(copyCode.isConnected).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(sourceLink()).not.toHaveFocus()
+    expect(document.activeElement).toBe(document.body)
+  })
 })
+
+/**
+ * #614 re-review 6, finding 3 — a hidden copy that leaves with its whole
+ * `pre`.
+ *
+ * @remarks Focus is on the Copy Code button of a matching copy beneath
+ * prose, at the top level, in a list item or in a quote. The last chunk finishes the copy and adds a footnote. The footnote
+ * regroups the reply, so the copy's whole `pre` unmounts and the slot that
+ * replaces it is new. On 10aec118 the focus record lived in that `pre`, and
+ * focus landed on the page body. The record is now the reply's.
+ */
+const PLACEMENTS = {
+  'at the top level': (line: string) => line,
+  'inside a list item': (line: string, index: number) =>
+    (index === 0 ? '- ' : line ? '  ' : '') + line,
+  'inside a quote': (line: string) => (line ? '> ' + line : '>'),
+}
+
+describe.each(Object.entries(PLACEMENTS))(
+  'a hidden copy %s whose last chunk adds a footnote (#614 re-review 6)',
+  (_placement, place) => {
+    it('moves focus from its Copy Code button to the figure', async () => {
+      // The prose is its own block before the copy's container, so the
+      // regroup takes the copy's whole `pre`, whatever holds it.
+      const whole =
+        'A summary.\n\n' +
+        ['In short:', '', ...COPY.split('\n')].map(place).join('\n') +
+        FOOTNOTE
+      // Cut inside the series, so the copy is still growing when focused.
+      const cut = whole.indexOf(COPY_END.slice(0, 2))
+      stream = controlledResponse(whole.slice(0, cut), whole.slice(cut))
+      await ask()
+
+      await waitFor(() => expect(chartCopyCode()).not.toBeNull())
+      expect(screen.getByText('A summary.')).toBeInTheDocument()
+      chartCopyCode()!.focus()
+
+      stream.finish()
+
+      await waitFor(() =>
+        expect(screen.getByText('From Build.')).toBeInTheDocument(),
+      )
+      await waitFor(() => expect(chartCopy()).toBeNull())
+      expect(screen.getByText('A summary.')).toBeInTheDocument()
+      await waitFor(() => expect(sourceLink()).toHaveFocus())
+    })
+  },
+)
