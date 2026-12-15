@@ -140,8 +140,9 @@ export function isRetrievalDisabled(): boolean {
  *
  * @remarks The same exact-`'true'` idiom as {@link isRetrievalDisabled}. On,
  * each turn runs the vector search alone, which is retrieval as it was before
- * hybrid search: a one-flag revert of the ranking change that needs no
- * deploy and leaves the vector path, the floor and the gating untouched.
+ * hybrid search: a one-flag revert of the ranking change that needs no code
+ * change (an environment change, live once a redeploy picks it up) and
+ * leaves the vector path, the floor and the gating untouched.
  *
  * @returns `true` when `CORVUS_DISABLE_HYBRID === 'true'`.
  */
@@ -257,7 +258,13 @@ export const MAX_KEYWORD_TERMS = 32
  * - **Each row carries its cosine similarity too** (`score`), because the
  *   relevance floor is applied to it before fusion
  *   ({@link applyHybridFloor}): a keyword match the embedding does not
- *   recognize as related stays a miss.
+ *   recognize as related stays a miss. The floor is not applied here,
+ *   before the `LIMIT`, on purpose. That would keep sub-floor rows from
+ *   taking over-fetch slots, but it fills those slots with qualifying rows
+ *   that share only a common word with the question, and each of them then
+ *   gains a second-list score in the fusion. Measured over production's
+ *   public corpus, it lowered the rare-word set's hit@1 from 17 to 15 of 40
+ *   and changed nothing else (docs/AI.md § Hybrid retrieval).
  *
  * A lexeme holding a quote or backslash (the default parser does not produce
  * one) is dropped rather than escaped, so the `tsquery` text built from the
@@ -844,6 +851,40 @@ export function markSiteSubject(
 }
 
 /**
+ * A log line for a failed keyword query that carries no visitor text.
+ *
+ * @remarks A Drizzle query error's message holds the query and its bound
+ * parameters, and the keyword query binds the visitor's question. Logging
+ * the error would copy chat text into the server logs, which the site tells
+ * visitors it does not keep (`aboutCorvus.ts`, the retention passage). So the
+ * log names the Postgres error code, or repeats this module's own timeout
+ * message, and nothing else.
+ *
+ * @param error - Whatever the keyword query rejected with.
+ * @returns `postgres <code>`, the timeout message, or a generic label.
+ */
+export function describeQueryError(error: unknown): string {
+  const codeOf = (value: unknown): string | undefined => {
+    if (typeof value !== 'object' || value === null) return undefined
+    const code = (value as { code?: unknown }).code
+    return typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)
+      ? code
+      : undefined
+  }
+  const code =
+    codeOf(error) ??
+    codeOf(
+      typeof error === 'object' && error !== null
+        ? (error as { cause?: unknown }).cause
+        : undefined,
+    )
+  if (code) return `postgres ${code}`
+  if (error instanceof Error && error.message.startsWith('[corvus] '))
+    return error.message
+  return 'query error (details withheld: they can hold the question)'
+}
+
+/**
  * Embed one query, run the gated vector and keyword searches side by side,
  * and fuse what clears the floor.
  *
@@ -898,7 +939,7 @@ async function searchWindow(
       ).then(toRows, (error: unknown) => {
         console.error(
           '[corvus] keyword retrieval failed; using vector results alone:',
-          error,
+          describeQueryError(error),
         )
         return [] as RetrievalRow[]
       })

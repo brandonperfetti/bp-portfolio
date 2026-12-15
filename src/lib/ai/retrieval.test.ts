@@ -55,6 +55,7 @@ import {
   applySimilarityFloor,
   buildKeywordQuery,
   buildRetrievalQuery,
+  describeQueryError,
   isHybridDisabled,
   extractContextQuery,
   extractRetrievalQuery,
@@ -1550,6 +1551,44 @@ describe('buildKeywordQuery — the keyword half of hybrid retrieval', () => {
     expect(text).toMatch(/1 - \(c\."embedding" <=> \$\d+::vector\) AS "score"/)
     expect(text).toContain('ORDER BY s."keyword_score" DESC')
   })
+
+  it('leaves the floor to the fusion step, not the query (measured)', () => {
+    // Flooring before the LIMIT lowered rare-word hit@1 from 17 to 15 of 40:
+    // see buildKeywordQuery's TSDoc. The floor is applyHybridFloor's.
+    expect(build().text).not.toMatch(/WHERE 1 - \(c\."embedding"/)
+  })
+})
+
+describe('describeQueryError — a keyword failure logged without the question', () => {
+  it('names a Postgres code on the error or its cause', () => {
+    expect(
+      describeQueryError(Object.assign(new Error('x'), { code: '57014' })),
+    ).toBe('postgres 57014')
+    expect(
+      describeQueryError(
+        Object.assign(new Error('Failed query … params: secret'), {
+          cause: { code: '42703' },
+        }),
+      ),
+    ).toBe('postgres 42703')
+  })
+
+  it('repeats this module’s own timeout message', () => {
+    expect(
+      describeQueryError(new Error('[corvus] keyword query exceeded 3000ms')),
+    ).toBe('[corvus] keyword query exceeded 3000ms')
+  })
+
+  it('withholds anything else, which may quote the question', () => {
+    for (const error of [
+      new Error('Failed query: … params: secret question'),
+      { code: 'not-a-sqlstate', message: 'secret question' },
+      'secret question',
+      null,
+    ]) {
+      expect(describeQueryError(error)).not.toContain('secret')
+    }
+  })
 })
 
 describe('applyHybridFloor — fusion behind the same floor', () => {
@@ -1793,20 +1832,35 @@ describe('retrieveCorvusContext — hybrid retrieval', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     embedQueryMock.mockResolvedValue([0.1])
     executeMock.mockImplementation(async (fragment: unknown) => {
-      if (isKeywordQuery(fragment))
-        throw new Error('column "search_tsv" does not exist')
+      if (isKeywordQuery(fragment)) {
+        // Drizzle's shape: the message quotes the query and its params, the
+        // Postgres error with its code is the cause.
+        throw Object.assign(
+          new Error('Failed query: … params: my private question'),
+          {
+            cause: Object.assign(
+              new Error('column "search_tsv" does not exist'),
+              { code: '42703' },
+            ),
+          },
+        )
+      }
       return { rows: [row({ content: 'VECTOR_HIT', score: 0.8 })] }
     })
 
     const result = await retrieveCorvusContext({
-      query: 'q',
+      query: 'my private question',
       isAuthenticated: false,
     })
 
     expect(result.map((s) => s.content)).toEqual(['VECTOR_HIT'])
     expect(consoleError).toHaveBeenCalledWith(
       '[corvus] keyword retrieval failed; using vector results alone:',
-      expect.any(Error),
+      'postgres 42703',
+    )
+    // The visitor's words never reach the log.
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain(
+      'my private question',
     )
   })
 
