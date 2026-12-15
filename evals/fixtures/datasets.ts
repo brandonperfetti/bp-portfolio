@@ -225,7 +225,7 @@ export const EXACT_NAME_CASES: AnsweringPageEvalCase[] = [
   {
     input: 'What is Filmpire?',
     expected:
-      '"Filmpire" is a media experience for exploring and tracking movies, listed at /projects.',
+      '"Filmpire" is a media experience for exploring and tracking "movies", listed at /projects.',
     source: '/projects',
   },
   {
@@ -237,7 +237,7 @@ export const EXACT_NAME_CASES: AnsweringPageEvalCase[] = [
   {
     input: 'What does Brandon use GitKraken for?',
     expected:
-      'He uses "GitKraken" when he needs high-level context across many repositories and branching workflows, per /uses.',
+      'He uses "GitKraken" when he needs high-level context across many "repositories" and branching workflows, per /uses.',
     source: '/uses',
   },
   {

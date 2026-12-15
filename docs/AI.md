@@ -1047,8 +1047,9 @@ by rank into the window the answer step sees.
 - **The keyword half.** `search_tsv` is a stored, generated
   `to_tsvector('english', title || ' ' || content)` column with a GIN index
   (`src/migrations/20261215_200000_corvus_keyword_search.ts`; an existing
-  table, so no RLS change). `buildKeywordQuery` ORs the question's lexemes
-  into a `tsquery` (bound as a parameter, at most 32 terms) and ranks matches
+  table, so no RLS change). `buildKeywordQuery` binds the question text as
+  a parameter; Postgres turns its lexemes, at most 32, into an OR-ed `tsquery`
+  and the query ranks matches
   by BM25 computed in SQL (k1 1.2, b 0.75, document length in distinct
   lexemes), not `ts_rank`, which has no inverse document frequency: a word in
   every passage would count as much as a name in one. Corpus statistics are
@@ -1076,7 +1077,8 @@ by rank into the window the answer step sees.
 - **Additive, never a dependency.** The keyword query runs in parallel under
   the same timeout. A failure or timeout logs and answers from the vector rows
   alone, and the window is then exactly the vector-only one, career nudge
-  included. `CORVUS_DISABLE_HYBRID=true` turns it off the same way. On a
+  included. `CORVUS_DISABLE_HYBRID=true` turns it off the same way, once a
+  redeploy picks up the variable. On a
   database the migration has not reached yet (a PR preview against staging),
   the query fails on the missing column and takes that path.
 
@@ -1113,6 +1115,13 @@ the keyword query, often first, and held out by the cosine floor. Admitting a
 strong keyword match under the floor is the obvious next step, and it changes
 the decline rule, so it needs its own eval evidence first. The keyword query
 took a median of 22 ms locally (114 ms max), alongside the vector query.
+
+One variant was measured and left out: applying the floor inside the keyword
+query, before its `LIMIT`, so sub-floor rows cannot take over-fetch slots. It
+filled those slots with passages that share only a common word with the
+question ("Brandon", "say"), each of which then gained a second-list score,
+and the rare-word set fell from 17 to 15 at rank 1 (25 to 24 in the top 5)
+with nothing else changed. The floor stays in `applyHybridFloor`.
 
 **Where it is pinned.** `rankFusion.test.ts` (the fusion function),
 `retrieval.test.ts` (the query's shape and gating, `applyHybridFloor`, the
