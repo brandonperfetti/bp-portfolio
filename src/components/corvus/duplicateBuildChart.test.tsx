@@ -435,6 +435,250 @@ describe('a title binds each series to its metric (#614 review)', () => {
   })
 })
 
+describe('a copy only when every statement and label agrees (#614 re-review)', () => {
+  const weeks = (label: string | undefined, chartRows = okRows) =>
+    'x-axis ' +
+    (label === undefined ? '' : label + ' ') +
+    '[' +
+    chartRows.map((row) => '"' + row.start + '"').join(', ') +
+    ']'
+  const series = (metric: Metric, chartRows = okRows, kind = 'line') =>
+    kind + ' [' + chartRows.map((row) => row[metric]).join(', ') + ']'
+  const offByOne = okRows.map((row, index) => ({
+    ...row,
+    mergedPullRequests: (row.mergedPullRequests ?? 0) + (index === 7 ? 1 : 0),
+  }))
+
+  it.each<[string, string[]]>([
+    [
+      'a title with a double space naming both, over the release series only',
+      [
+        'xychart-beta',
+        'title "Weekly merged  pull requests and published releases"',
+        weeks('"Week"'),
+        series('publishedReleases'),
+      ],
+    ],
+    [
+      'merged counts under a y-axis naming published releases',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests"',
+        weeks('"Week"'),
+        'y-axis "Published releases"',
+        series('mergedPullRequests'),
+      ],
+    ],
+    [
+      'an x-axis that does not name the week',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests"',
+        weeks('"Month"'),
+        series('mergedPullRequests'),
+      ],
+    ],
+    [
+      'a y-axis naming one metric over both series',
+      [
+        'xychart-beta',
+        'title "Build activity"',
+        weeks('"Week"'),
+        'y-axis "Merged pull requests"',
+        series('mergedPullRequests'),
+        series('publishedReleases'),
+      ],
+    ],
+    [
+      'a y-axis naming both metrics over one series',
+      [
+        'xychart-beta',
+        'title "Build activity"',
+        weeks(undefined),
+        'y-axis "Merged PRs and published releases"',
+        series('publishedReleases'),
+      ],
+    ],
+    [
+      'a second y-axis',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests"',
+        weeks('"Week"'),
+        'y-axis "Count"',
+        'y-axis "Merged pull requests"',
+        series('mergedPullRequests'),
+      ],
+    ],
+    [
+      'a second x-axis',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests"',
+        weeks('"Week"'),
+        weeks('"Week"'),
+        series('mergedPullRequests'),
+      ],
+    ],
+    [
+      'an accessibility title Build does not draw',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests"',
+        'accTitle: Weekly merged pull requests',
+        weeks('"Week"'),
+        series('mergedPullRequests'),
+      ],
+    ],
+    [
+      'an unknown word in the title',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests excluding bots"',
+        weeks('"Week"'),
+        series('mergedPullRequests'),
+      ],
+    ],
+    [
+      'an unknown word before a Build title',
+      [
+        'xychart-beta',
+        'title "Projected Build activity"',
+        weeks('"Week"'),
+        series('mergedPullRequests'),
+      ],
+    ],
+    [
+      'release counts under a merged pull requests title',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests"',
+        weeks('"Week"'),
+        series('publishedReleases'),
+      ],
+    ],
+    [
+      'one week counted one off',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests"',
+        weeks('"Week"'),
+        series('mergedPullRequests', offByOne),
+      ],
+    ],
+    [
+      'a third series',
+      [
+        'xychart-beta',
+        'title "Build activity"',
+        weeks('"Week"'),
+        series('mergedPullRequests'),
+        series('publishedReleases'),
+        series('mergedPullRequests', okRows, 'bar'),
+      ],
+    ],
+  ])('keeps %s', async (_label, body) => {
+    await expectChartKept(
+      ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
+      okRows,
+    )
+    expect(onlyDuplicateBuildChart(chartOnly(body), okRows)).toBe(false)
+  })
+
+  it('keeps a chart split across two fences', async () => {
+    const raw = [
+      chartOnly(['xychart-beta', 'title "Build activity"', weeks('"Week"')]),
+      '',
+      chartOnly([series('mergedPullRequests')]),
+    ].join('\n')
+    const { hidden, plain } = renderBoth(raw, okRows)
+    await waitFor(() => {
+      expect(hidden.querySelectorAll(MERMAID)).toHaveLength(2)
+      expect(normalize(hidden.innerHTML)).toBe(normalize(plain.innerHTML))
+    })
+    expect(onlyDuplicateBuildChart(raw, okRows)).toBe(false)
+  })
+
+  it.each<[string, string[]]>([
+    [
+      'the canonical form',
+      [
+        'xychart-beta',
+        'title "Build activity by week"',
+        weeks('"Week"'),
+        'y-axis "Count"',
+        series('mergedPullRequests'),
+        series('publishedReleases'),
+      ],
+    ],
+    [
+      'the canonical form in capitals',
+      [
+        'xychart-beta',
+        'title "BUILD ACTIVITY BY WEEK"',
+        weeks('"WEEK"'),
+        'y-axis "COUNT"',
+        series('mergedPullRequests'),
+        series('publishedReleases'),
+      ],
+    ],
+    [
+      'the canonical form with extra whitespace',
+      [
+        '  xychart-beta  ',
+        '',
+        '    title "  Build \t activity   by week "',
+        '    x-axis  "Week "  [ ' +
+          okRows.map((row) => ' "' + row.start + '" ').join(',') +
+          ' ]',
+        '    y-axis   " Count"   0 -->  100',
+        '    line [ ' +
+          okRows.map((row) => row.mergedPullRequests).join(' ,  ') +
+          ' ]',
+        '    ' + series('publishedReleases'),
+      ],
+    ],
+    [
+      'a both-metric title with a double space over both series',
+      [
+        'xychart-beta',
+        'title "Weekly merged  pull requests and published releases"',
+        weeks('"Week"'),
+        series('publishedReleases'),
+        series('mergedPullRequests'),
+      ],
+    ],
+    [
+      'a y-axis naming its one series, in bars',
+      [
+        'xychart-beta horizontal',
+        'title "Weekly Merged PRs"',
+        weeks('Weeks'),
+        'y-axis "Merged pull requests per week"',
+        series('mergedPullRequests', okRows, 'bar'),
+      ],
+    ],
+    [
+      'a y-axis naming both series under Shipping activity',
+      [
+        'xychart',
+        'title "Shipping activity"',
+        weeks(undefined),
+        'y-axis "Published releases and merged PRs"',
+        series('mergedPullRequests'),
+        series('publishedReleases'),
+      ],
+    ],
+  ])('hides %s', async (_label, body) => {
+    await expectChartHidden(
+      ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
+      1,
+      okRows,
+    )
+    expect(onlyDuplicateBuildChart(chartOnly(body), okRows)).toBe(true)
+  })
+})
+
 describe('a reply that is still streaming (#614 review)', () => {
   it('hides a copy once, when the reply ends, and never flickers', async () => {
     const body = chartBody(okRows, 'Build activity', [

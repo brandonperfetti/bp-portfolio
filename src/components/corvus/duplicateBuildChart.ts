@@ -9,122 +9,205 @@ import type { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
 /** The weekly rows behind a native Build activity figure. */
 export type ShippingRows = ReturnType<typeof projectWeeklyShipping>['rows']
 
-// What a Build chart title names. A title that names one metric binds the
-// chart's one series to it; a title naming both, or Build activity in general,
-// binds each series to a metric of its own.
-const METRIC_TITLES = {
-  mergedPullRequests: /\bmerged (?:pull requests|prs)\b/i,
-  publishedReleases: /\bpublished releases\b/i,
-} as const
-const BUILD_ACTIVITY_TITLE = /\b(?:build|shipping) activity\b/i
+type Metric = 'mergedPullRequests' | 'publishedReleases'
 
-type Metric = keyof typeof METRIC_TITLES
-const METRICS = Object.keys(METRIC_TITLES) as Metric[]
+// The labels a copy of the figure may carry. Each is compared after
+// `normalizeLabel`, as a whole label: a label with any other word, or naming
+// a metric its series does not show, keeps the chart.
+const METRIC_NAMES: Record<Metric, readonly string[]> = {
+  mergedPullRequests: ['merged pull requests', 'merged prs'],
+  publishedReleases: ['published releases'],
+}
+const METRICS = Object.keys(METRIC_NAMES) as Metric[]
+const ACTIVITY_NAMES = ['build activity', 'shipping activity']
+const WEEK_LABELS = ['week', 'weeks', 'week start', 'week starting', 'week of']
+const COUNT_LABELS = ['count', 'counts']
 
-// The complete statements a Build chart copy is made of, each matched as a
-// whole line. A body line outside this set (prose an unclosed fence swallowed,
-// such as "Line charts show weekly trends.", or a series we do not draw) keeps
-// the chart: a kept duplicate is harmless, hidden content is not.
-const XYCHART_STATEMENTS = [
-  /^\s*xychart(?:-beta)?(?:\s+(?:horizontal|vertical))?\s*$/i,
-  /^\s*title\s+(?:"[^"]*"|[^\s"]+)\s*$/,
-  /^\s*x-axis(?:\s+"[^"]*")?\s+\[[^\]]+\]\s*$/,
-  /^\s*y-axis(?:\s+"[^"]*")?(?:\s+-?\d+(?:\.\d+)?\s*-->\s*-?\d+(?:\.\d+)?)?\s*$/,
-  /^\s*(?:bar|line)\s+\[\s*\d+(?:\s*,\s*\d+)*\s*\]\s*$/,
-]
+/** Lower case, with each run of whitespace one space and none at the ends. */
+function normalizeLabel(label: string): string {
+  return label.replace(/\s+/g, ' ').trim().toLowerCase()
+}
 
 /**
- * The metrics a chart's series must show, one series each, read from its
- * only title; `undefined` when the title is missing, repeated or not Build's.
+ * The metrics a whole label names: one metric, both joined by `and`, or
+ * `'activity'` for Build or Shipping activity in general. `weekly` before it
+ * and `by week` or `per week` after it are allowed; any other word makes the
+ * label unknown.
  */
-function titledMetrics(statements: string[]): Metric[][] | undefined {
-  const titles = statements.filter((line) => /^\s*title\s+/.test(line))
-  if (titles.length !== 1) return undefined
-  const title = titles[0].replace(/^\s*title\s+/, '')
-  const named = METRICS.filter((metric) => METRIC_TITLES[metric].test(title))
-  // One named metric: exactly one series, and it is that metric.
-  if (named.length === 1) return [named]
-  // Both named: one series each, in either order.
-  if (named.length === 2) return [METRICS, [...METRICS].reverse()]
-  // "Build activity": one series of either metric, or one series each.
-  if (BUILD_ACTIVITY_TITLE.test(title))
-    return [
-      ...METRICS.map((metric) => [metric]),
-      METRICS,
-      [...METRICS].reverse(),
-    ]
+function namedMetrics(label: string): Metric[] | 'activity' | undefined {
+  const subject = normalizeLabel(label)
+    .replace(/^weekly /, '')
+    .replace(/ (?:by|per) week$/, '')
+  if (ACTIVITY_NAMES.includes(subject)) return 'activity'
+  const metricOf = (name: string) =>
+    METRICS.find((metric) => METRIC_NAMES[metric].includes(name))
+  const parts = subject.split(' and ').map(metricOf)
+  if (parts.some((metric) => !metric)) return undefined
+  const named = parts as Metric[]
+  if (named.length === 1) return named
+  if (named.length === 2 && named[0] !== named[1]) return named
   return undefined
 }
 
-function matchesBuildSnapshot(
-  block: string[],
-  rows: ShippingRows,
-  allowed: Metric[][],
-): boolean {
-  const axes = block.filter((line) => /^\s*x-axis\b/.test(line))
-  const labels = /^\s*x-axis(?:\s+"[^"]*")?\s+\[([^\]]+)\]\s*$/
-    .exec(axes[0] ?? '')?.[1]
-    ?.split(',')
-  if (axes.length !== 1 || !labels || labels.length !== rows.length)
-    return false
+type Statement =
+  | { kind: 'chart' }
+  | { kind: 'title'; label: string }
+  | { kind: 'x-axis'; label?: string; categories: string[] }
+  | { kind: 'y-axis'; label?: string }
+  | { kind: 'series'; values: number[] }
 
-  const dates = labels.map((label) => label.trim().replace(/^"([^"]*)"$/, '$1'))
-  if (!rows.every((row, index) => row.start === dates[index])) return false
+const LABEL = String.raw`(?:"([^"]*)"|([^\s"\[\d-][^\s"\[]*))`
 
-  const series = block
-    .filter((line) => /^\s*(?:bar|line)\b/.test(line))
-    .map((plot) =>
-      /^\s*(?:bar|line)\s+\[(\s*\d+(?:\s*,\s*\d+)*\s*)\]\s*$/
-        .exec(plot)?.[1]
-        ?.split(',')
-        .map(Number),
-    )
-  // Each series is bound to the metric its title gave it, by position; one
-  // assignment must fit every series.
-  return allowed.some(
+// The only statements a copy is made of, each matched as a whole line. A line
+// outside this set (prose an unclosed fence swallowed, such as "Line charts
+// show weekly trends.", a named series or an accessibility title) is not
+// recognized, and keeps the chart.
+const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
+  [
+    /^xychart(?:-beta)?(?:\s+(?:horizontal|vertical))?$/i,
+    () => ({ kind: 'chart' }),
+  ],
+  [
+    new RegExp(String.raw`^title\s+${LABEL}$`),
+    (match) => ({ kind: 'title', label: match[1] ?? match[2] }),
+  ],
+  [
+    new RegExp(String.raw`^x-axis(?:\s+${LABEL})?\s+\[([^\]]*)\]$`),
+    (match) => ({
+      kind: 'x-axis',
+      label: match[1] ?? match[2],
+      categories: match[3]
+        .split(',')
+        .map((category) => category.trim().replace(/^"([^"]*)"$/, '$1')),
+    }),
+  ],
+  [
+    new RegExp(
+      String.raw`^y-axis(?=\s)(?:\s+${LABEL})?(?:\s+-?\d+(?:\.\d+)?\s*-->\s*-?\d+(?:\.\d+)?)?$`,
+    ),
+    (match) => ({ kind: 'y-axis', label: match[1] ?? match[2] }),
+  ],
+  [
+    /^(?:bar|line)\s+\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]$/,
+    (match) => ({
+      kind: 'series',
+      values: match[1].split(',').map(Number),
+    }),
+  ],
+]
+
+/** Every statement of a chart body, or `undefined` if any is unrecognized. */
+function parseStatements(body: string): Statement[] | undefined {
+  const statements: Statement[] = []
+  for (const line of body.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('%%')) continue
+    const parsed = STATEMENTS.map(([pattern, read]) => {
+      const match = pattern.exec(trimmed)
+      return match && read(match)
+    }).find(Boolean)
+    if (!parsed) return undefined
+    statements.push(parsed)
+  }
+  return statements
+}
+
+/**
+ * The ways a chart's series may be read as metrics, one metric per series in
+ * order, that both its title and its y-axis label allow.
+ */
+function allowedSeriesMetrics(
+  title: string,
+  yLabel: string | undefined,
+): Metric[][] {
+  const titled = namedMetrics(title)
+  if (!titled) return []
+  const bothOrders = [METRICS, [...METRICS].reverse()]
+  // A title naming one metric allows one series of it; naming both, one
+  // series each; Build activity, one series of either metric or one each.
+  const candidates =
+    titled === 'activity'
+      ? [...METRICS.map((metric) => [metric]), ...bothOrders]
+      : titled.length === 1
+        ? [titled]
+        : bothOrders
+  if (yLabel === undefined || COUNT_LABELS.includes(normalizeLabel(yLabel)))
+    return candidates
+  const named = namedMetrics(yLabel)
+  if (!named) return []
+  if (named === 'activity') return candidates
+  // A y-axis naming metrics must name exactly the series' metrics.
+  return candidates.filter(
     (metrics) =>
-      metrics.length === series.length &&
-      metrics.every((metric, index) => {
-        const values = series[index]
-        return (
-          values?.length === rows.length &&
-          rows.every((row, week) => row[metric] === values[week])
-        )
-      }),
+      metrics.length === named.length &&
+      metrics.every((metric) => named.includes(metric)),
   )
 }
 
 /**
- * Whether a fenced code node is a Mermaid copy of the native Build figure:
- * an XY chart with one Build title whose week starts match `rows` and whose
- * series each match the metric that title names.
+ * Whether a fenced code node is a Mermaid copy of the native Build figure.
  *
- * @remarks Built on the match rules the raw-text removal used in the
- * v2026.12.14 release cut (#585), read from the parsed node instead of from
- * lines; the parser has already stripped quote markers and list indentation,
- * so a chart matches the same way wherever it sits. They are narrower: a
- * title naming merged pull requests or published releases binds the chart's
- * one series to that metric, a title naming both or "Build activity" binds
- * each series to a metric of its own, and a second title keeps the chart. An
- * ambiguous chart stays visible, because hiding a chart that says something
- * the figure does not would hide content (#614 review).
+ * @remarks A strict allowlist (#614 review): hiding a chart that says
+ * something the figure does not hides content, while a kept copy is only a
+ * repeat. A chart is a copy only when every statement is recognized and every
+ * label agrees with the snapshot:
+ *
+ * - the fence's info string is exactly `mermaid`;
+ * - the first statement is `xychart` or `xychart-beta`, and the rest are one
+ *   `title`, one `x-axis`, at most one `y-axis` and one or two `bar` or
+ *   `line` series, besides blank lines and `%%` comments;
+ * - the title names merged pull requests, published releases, both, or Build
+ *   or Shipping activity, and nothing else;
+ * - the x-axis label, if any, names the week, and its categories are the
+ *   snapshot's week starts in order;
+ * - the y-axis label, if any, is a count or names exactly the series' metrics;
+ * - each series equals the counts of the metric the title binds it to.
+ *
+ * Labels are compared after folding case and runs of whitespace. Anything
+ * unrecognized, extra or conflicting keeps the chart visible.
  */
 export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
   if (node.lang?.toLowerCase() !== 'mermaid' || node.meta) return false
-  const block = node.value.split('\n')
-  const statements = block.filter((line) => {
-    const trimmed = line.trim()
-    return trimmed && !trimmed.startsWith('%%')
-  })
-  if (
-    !/^\s*xychart(?:-beta)?(?:\s|$)/i.test(statements[0] ?? '') ||
-    !statements.every((line) =>
-      XYCHART_STATEMENTS.some((statement) => statement.test(line)),
+  const statements = parseStatements(node.value)
+  if (!statements || statements[0]?.kind !== 'chart') return false
+  const of = <Kind extends Statement['kind']>(kind: Kind) =>
+    statements.filter(
+      (statement): statement is Extract<Statement, { kind: Kind }> =>
+        statement.kind === kind,
     )
+  const charts = of('chart')
+  const titles = of('title')
+  const xAxes = of('x-axis')
+  const yAxes = of('y-axis')
+  const series = of('series')
+  if (
+    charts.length !== 1 ||
+    titles.length !== 1 ||
+    xAxes.length !== 1 ||
+    yAxes.length > 1 ||
+    series.length < 1 ||
+    series.length > 2
   )
     return false
-  const allowed = titledMetrics(statements)
-  return !!allowed && matchesBuildSnapshot(block, rows, allowed)
+
+  const [xAxis] = xAxes
+  if (
+    (xAxis.label !== undefined &&
+      !WEEK_LABELS.includes(normalizeLabel(xAxis.label))) ||
+    xAxis.categories.length !== rows.length ||
+    !rows.every((row, index) => row.start === xAxis.categories[index])
+  )
+    return false
+
+  return allowedSeriesMetrics(titles[0].label, yAxes[0]?.label).some(
+    (metrics) =>
+      metrics.length === series.length &&
+      metrics.every(
+        (metric, index) =>
+          series[index].values.length === rows.length &&
+          rows.every((row, week) => row[metric] === series[index].values[week]),
+      ),
+  )
 }
 
 /**
