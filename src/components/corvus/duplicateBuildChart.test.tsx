@@ -741,6 +741,16 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
       ].map((line) => line + '\r'),
     ],
     [
+      'bars of one series beside a line of the other, whose least count is 0',
+      [
+        'xychart-beta',
+        'title "Build activity by week"',
+        weeks('"Week"'),
+        series('mergedPullRequests', okRows, 'bar'),
+        series('publishedReleases'),
+      ],
+    ],
+    [
       'a y-axis naming both series under Shipping activity',
       [
         'xychart',
@@ -805,6 +815,55 @@ describe('a `%%` comment a reader would see (#614 re-review 4)', () => {
       .join('\n')
     expect(onlyDuplicateBuildChart(reply, rows)).toBe(false)
     expect(buildReplyView(reply, rows, false).text).toBe(reply)
+  })
+})
+
+describe('bars under Mermaid’s automatic y-axis range (#614 re-review 4)', () => {
+  // Weekly merged counts that repeat 2, 3, 4: Mermaid's y-axis starts at 2,
+  // and every bar of 2 is drawn at zero height.
+  const positiveRows: ShippingRows = rows.map((row, index) => ({
+    ...row,
+    mergedPullRequests: [2, 3, 4][index % 3],
+  }))
+  const zeroRows: ShippingRows = rows.map((row) => ({
+    ...row,
+    mergedPullRequests: 0,
+  }))
+  const chartOf = (chartRows: ShippingRows, kind: string) =>
+    chartOnly([
+      'xychart-beta',
+      'title "Weekly merged pull requests"',
+      'x-axis "Week" [' +
+        chartRows.map((row) => '"' + row.start + '"').join(', ') +
+        ']',
+      kind +
+        ' [' +
+        chartRows.map((row) => row.mergedPullRequests).join(', ') +
+        ']',
+    ])
+
+  it.each([
+    ['whose least count is above 0', positiveRows],
+    ['whose every count is 0', zeroRows],
+  ])('keeps bars %s', async (_label, chartRows) => {
+    await expectChartKept(
+      ['Intro.', '', chartOf(chartRows, 'bar'), '', 'Outro.'].join('\n'),
+      chartRows,
+    )
+    expect(onlyDuplicateBuildChart(chartOf(chartRows, 'bar'), chartRows)).toBe(
+      false,
+    )
+  })
+
+  it('hides a line of counts whose least is above 0', async () => {
+    await expectChartHidden(
+      ['Intro.', '', chartOf(positiveRows, 'line'), '', 'Outro.'].join('\n'),
+      1,
+      positiveRows,
+    )
+    expect(
+      onlyDuplicateBuildChart(chartOf(positiveRows, 'line'), positiveRows),
+    ).toBe(true)
   })
 })
 

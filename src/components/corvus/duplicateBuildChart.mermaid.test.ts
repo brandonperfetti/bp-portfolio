@@ -111,6 +111,10 @@ function drawsTheFigure(
     // holds every count, changes the bars' heights.
     yAxis.min === Math.min(...values) &&
     yAxis.max === Math.max(...values) &&
+    // A bar runs from the bottom of the plot, the range's minimum, to its
+    // count: bars draw their counts only on a range from 0 to above it.
+    (plots.every((plot) => plot.type !== 'bar') ||
+      (yAxis.min === 0 && yAxis.max > 0)) &&
     plots.length >= 1 &&
     plots.length <= 2 &&
     plots.every(
@@ -352,9 +356,9 @@ describe('a copy only when Mermaid draws the figure (#614 re-review 2)', () => {
   })
 })
 
-describe('an explicit y-axis range, as Mermaid draws it (#614 re-review 3)', () => {
-  // jsdom lays out no text; Mermaid sizes its axes from `getBBox`. A fixed
-  // size per character is enough to place the bars.
+// jsdom lays out no text; Mermaid sizes its axes from `getBBox`. A fixed size
+// per character is enough to place the bars.
+function stubGetBBox() {
   beforeAll(() => {
     Object.defineProperty(SVGElement.prototype, 'getBBox', {
       configurable: true,
@@ -367,19 +371,29 @@ describe('an explicit y-axis range, as Mermaid draws it (#614 re-review 3)', () 
   afterAll(() => {
     delete (SVGElement.prototype as { getBBox?: unknown }).getBBox
   })
+}
 
-  let renders = 0
-  /** The height of every bar Mermaid draws for a chart body. */
-  async function barHeights(body: string) {
-    mermaid.mermaidAPI.reset()
-    const { svg } = await mermaid.render(`range-${++renders}`, body)
-    mermaid.mermaidAPI.reset()
-    const host = document.createElement('div')
-    host.innerHTML = svg
-    return [...host.querySelectorAll('g[class^="bar-plot"] rect')].map((bar) =>
-      Number(bar.getAttribute('height')),
-    )
-  }
+let renders = 0
+/** The SVG Mermaid draws for a chart body, in a detached element. */
+async function svgOf(body: string) {
+  mermaid.mermaidAPI.reset()
+  const { svg } = await mermaid.render(`chart-${++renders}`, body)
+  mermaid.mermaidAPI.reset()
+  const host = document.createElement('div')
+  host.innerHTML = svg
+  return host
+}
+
+/** The height of every bar Mermaid draws for a chart body. */
+async function barHeights(body: string) {
+  return [
+    ...(await svgOf(body)).querySelectorAll('g[class^="bar-plot"] rect'),
+  ].map((bar) => Number(bar.getAttribute('height')))
+}
+
+describe('an explicit y-axis range, as Mermaid draws it (#614 re-review 3)', () => {
+  stubGetBBox()
+
   const bars = (range?: string) =>
     chart((lines) => [
       ...lines.slice(0, 3),
@@ -413,6 +427,93 @@ describe('an explicit y-axis range, as Mermaid draws it (#614 re-review 3)', () 
       expect(isDuplicateBuildChart(code(bars(range)), rows)).toBe(false)
     },
   )
+})
+
+describe('bars under Mermaid’s automatic y-axis range (#614 re-review 4)', () => {
+  stubGetBBox()
+
+  // Weekly merged counts that repeat 2, 3, 4: the least count is above 0.
+  const positiveRows: ShippingRows = rows.map((row, index) => ({
+    ...row,
+    mergedPullRequests: [2, 3, 4][index % 3],
+  }))
+  const positive = positiveRows.map((row) => row.mergedPullRequests ?? 0)
+  const zeroRows: ShippingRows = rows.map((row) => ({
+    ...row,
+    mergedPullRequests: 0,
+  }))
+  const mergedChart = (kind: string, counts: number[]) =>
+    [
+      'xychart-beta',
+      'title "Weekly merged pull requests"',
+      weeks,
+      line(counts, kind),
+    ].join('\n')
+
+  it('erases every bar of the least count when it is above 0', async () => {
+    const body = mergedChart('bar', positive)
+    const heights = await barHeights(body)
+    expect(heights).toHaveLength(rows.length)
+    // Every week of 2 is drawn at zero height; 3 and 4 are not.
+    positive.forEach((count, week) =>
+      count === 2
+        ? expect(heights[week]).toBe(0)
+        : expect(heights[week]).toBeGreaterThan(0),
+    )
+    expect(drawsTheFigure(await drawn(body), positiveRows)).toBe(false)
+    expect(isDuplicateBuildChart(code(body), positiveRows)).toBe(false)
+  })
+
+  it('draws every count of 0 at half height', async () => {
+    const body = mergedChart(
+      'bar',
+      zeroRows.map(() => 0),
+    )
+    const heights = await barHeights(body)
+    expect(heights).toHaveLength(rows.length)
+    expect(new Set(heights).size).toBe(1)
+    expect(heights[0]).toBeGreaterThan(0)
+    expect(drawsTheFigure(await drawn(body), zeroRows)).toBe(false)
+    expect(isDuplicateBuildChart(code(body), zeroRows)).toBe(false)
+  })
+
+  it('draws each bar to its count when the least count is 0', async () => {
+    const body = mergedChart(
+      'bar',
+      rows.map((row) => row.mergedPullRequests ?? 0),
+    )
+    const heights = await barHeights(body)
+    const counts = rows.map((row) => row.mergedPullRequests ?? 0)
+    const unit = heights[counts.indexOf(1)]
+    expect(unit).toBeGreaterThan(0)
+    counts.forEach((count, week) =>
+      expect(heights[week]).toBeCloseTo(count * unit, 6),
+    )
+    expect(isDuplicateBuildChart(code(body), rows)).toBe(true)
+  })
+
+  it('draws every point of a line of the same counts, in order', async () => {
+    const body = mergedChart('line', positive)
+    const path = (await svgOf(body))
+      .querySelector('g[class^="line-plot"] path')
+      ?.getAttribute('d')
+    const points = [...(path ?? '').matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(
+      ([, x, y]) => [Number(x), Number(y)],
+    )
+    expect(points).toHaveLength(rows.length)
+    expect(points.flat().every(Number.isFinite)).toBe(true)
+    // A greater count is drawn higher, and an equal count at the same height.
+    const heightOf = new Map<number, number>()
+    positive.forEach((count, week) => {
+      const y = points[week][1]
+      if (heightOf.has(count)) expect(y).toBeCloseTo(heightOf.get(count)!, 6)
+      else heightOf.set(count, y)
+    })
+    expect(heightOf.get(2)!).toBeGreaterThan(heightOf.get(3)!)
+    expect(heightOf.get(3)!).toBeGreaterThan(heightOf.get(4)!)
+    expect(drawsTheFigure(await drawn(body), positiveRows)).toBe(true)
+    expect(isDuplicateBuildChart(code(body), positiveRows)).toBe(true)
+  })
 })
 
 function code(body: string): Code {

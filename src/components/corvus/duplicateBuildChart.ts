@@ -54,7 +54,7 @@ type Statement =
   | { kind: 'title'; label: string }
   | { kind: 'x-axis'; label?: string; categories: string[] }
   | { kind: 'y-axis'; label: string }
-  | { kind: 'series'; values: number[] }
+  | { kind: 'series'; plot: 'bar' | 'line'; values: number[] }
 
 const LABEL = String.raw`(?:"([^"]*)"|([^\s"\[\d-][^\s"\[]*))`
 
@@ -95,10 +95,11 @@ const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
     (match) => ({ kind: 'y-axis', label: match[1] ?? match[2] }),
   ],
   [
-    /^(?:bar|line)\s+\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]$/,
+    /^(bar|line)\s+\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]$/,
     (match) => ({
       kind: 'series',
-      values: match[1].split(',').map(Number),
+      plot: match[1] as 'bar' | 'line',
+      values: match[2].split(',').map(Number),
     }),
   ],
 ]
@@ -197,7 +198,9 @@ function allowedSeriesMetrics(
  * - the y-axis, if any, has a title and no range, and that title is a count
  *   or names exactly the series' metrics;
  * - each series equals the counts of the metric the title binds it to, and
- *   two series are not the same counts.
+ *   two series are not the same counts;
+ * - a chart with a `bar` series has a least count, across every series, of 0
+ *   and a greatest count above 0.
  *
  * Labels are compared after folding case and runs of whitespace. Anything
  * unrecognized, extra or conflicting keeps the chart visible: the rule is to
@@ -227,6 +230,22 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
   )
     return false
   if (statements.indexOf(xAxes[0]) > statements.indexOf(series[0])) return false
+
+  // With no range set, Mermaid's y-axis runs from the least to the greatest
+  // count across every series, lines and bars alike (`setYAxisRangeFromPlotData`,
+  // 11.17.0), and draws a bar from the bottom of the plot to its count. A bar
+  // at that least count therefore has no height. Bars draw their counts only
+  // when the range starts at 0 and ends above it: a least count above 0 erases
+  // its bars, as weekly counts of 2, 3 and 4 erase every week of 2, and when
+  // every count is equal, Mermaid places them all at half height, a count of
+  // 0 included (#614 re-review 4). A line under the same range draws every
+  // count as a point, a greater count higher, which Mermaid's SVG confirms.
+  const counts = series.flatMap((plot) => plot.values)
+  if (
+    series.some((plot) => plot.plot === 'bar') &&
+    (Math.min(...counts) !== 0 || Math.max(...counts) === 0)
+  )
+    return false
 
   // The same counts twice is not a copy of the figure, even when both
   // metrics happen to agree week for week: it shows one series as two.
