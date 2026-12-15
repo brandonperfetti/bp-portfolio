@@ -4,12 +4,15 @@ import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, type InferUITools, type UIMessage } from 'ai'
 import { useRouter } from 'next/navigation'
 import {
+  Component,
+  createRef,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type AnchorHTMLAttributes,
+  type ReactNode,
 } from 'react'
 import { Streamdown } from 'streamdown'
 
@@ -114,6 +117,20 @@ function buildChartForMessage(
 }
 
 /**
+ * Focus the native Build figure in a message's column: its own "View source
+ * on Build" link, or its "Weekly data" summary when the source link is not
+ * focusable. With no figure, nothing moves.
+ */
+function focusBuildFigureIn(column: Element | null | undefined) {
+  const figure = column?.querySelector('[data-slot="build-shipping-result"]')
+  if (!figure) return
+  const target =
+    [...figure.children].find((child) => child.matches('a[href], button')) ??
+    figure.querySelector('summary')
+  if (target instanceof HTMLElement) target.focus()
+}
+
+/**
  * Ref for a reply's bubble and Copy button: if either holds focus when it
  * goes, focus moves to the native Build figure beside it.
  *
@@ -129,15 +146,60 @@ function buildChartForMessage(
 function handFocusToBuildFigure(element: HTMLElement | null) {
   if (!element) return
   return () => {
-    if (!element.contains(document.activeElement)) return
-    const figure = element.parentElement?.querySelector(
-      '[data-slot="build-shipping-result"]',
+    if (element.contains(document.activeElement))
+      focusBuildFigureIn(element.parentElement)
+  }
+}
+
+/**
+ * The Markdown body of an assistant reply. When the reply settles and its
+ * Mermaid copy of the Build figure is hidden, a control focused inside that
+ * copy goes with it; focus then moves to the figure, as it does when the
+ * whole bubble goes.
+ *
+ * @remarks A reply with prose beside the copy keeps its bubble, so
+ * {@link handFocusToBuildFigure} never runs, and a focused Copy Code button
+ * inside the copy was left on the page body (#614 re-review 3). No ref
+ * cleanup can see this: the copy is Streamdown's own element. A class is the
+ * only React component with a hook before the commit, `getSnapshotBeforeUpdate`,
+ * so it reads the focused element while it is still in the reply. Only the
+ * commit that first applies the plugins is checked, and only an element that
+ * has left the document with focus on the body moves focus: a control that
+ * stays keeps it.
+ */
+class BuildReplyMarkdown extends Component<
+  { hidesCopies: boolean; children: ReactNode },
+  object,
+  Element | null
+> {
+  private container = createRef<HTMLDivElement>()
+
+  getSnapshotBeforeUpdate(previous: Readonly<{ hidesCopies: boolean }>) {
+    if (previous.hidesCopies || !this.props.hidesCopies) return null
+    const focused = document.activeElement
+    return focused && this.container.current?.contains(focused) ? focused : null
+  }
+
+  componentDidUpdate(
+    _previous: unknown,
+    _state: unknown,
+    focused: Element | null,
+  ) {
+    if (!focused || focused.isConnected) return
+    const active = document.activeElement
+    if (active && active !== document.body) return
+    focusBuildFigureIn(
+      this.container.current?.closest('[data-slot="message-content"]')
+        ?.parentElement,
     )
-    if (!figure) return
-    const target =
-      [...figure.children].find((child) => child.matches('a[href], button')) ??
-      figure.querySelector('summary')
-    if (target instanceof HTMLElement) target.focus()
+  }
+
+  render() {
+    return (
+      <div ref={this.container} className="corvus-markdown max-w-full min-w-0">
+        {this.props.children}
+      </div>
+    )
   }
 }
 
@@ -915,7 +977,9 @@ export default function CorvusChat({
                       }
                     >
                       {isAssistant ? (
-                        <div className="corvus-markdown max-w-full min-w-0">
+                        <BuildReplyMarkdown
+                          hidesCopies={Boolean(reply.remarkPlugins)}
+                        >
                           {/* #158: `components.a` — NOT `linkSafety`. See
                             {@link CorvusReplyLink}: streamdown's guarded link
                             is a `<button>` in every branch, so an internal
@@ -928,7 +992,7 @@ export default function CorvusChat({
                           >
                             {text}
                           </Streamdown>
-                        </div>
+                        </BuildReplyMarkdown>
                       ) : (
                         <span className="whitespace-pre-wrap">{text}</span>
                       )}

@@ -295,3 +295,45 @@ describe('a reply that only redraws the figure, when it settles (#614 CodeRabbit
     expect(document.activeElement).toBe(input)
   })
 })
+
+describe('a reply with prose beside the copy, when it settles (#614 re-review 3)', () => {
+  const withProse = () => ['A summary.', '', ...copyLines()].join('\n')
+  const chartCopyCode = () =>
+    document.querySelector<HTMLElement>(`${MERMAID} ${COPY_CODE}`)
+
+  it.each([
+    ['the figure’s source link', undefined, 'View source on Build'],
+    ['the weekly data when the source link cannot take it', '', 'Weekly data'],
+  ])(
+    'moves focus from the chart’s Copy Code button to %s',
+    async (_label, sourceUrl, target) => {
+      const finish = await streamThenFinish(withProse(), sourceUrl)
+      await waitFor(() => expect(chartCopyCode()).not.toBeNull())
+      chartCopyCode()!.focus()
+
+      finish()
+
+      await waitFor(() => expect(chartCopy()).toBeNull())
+      expect(screen.getByText('A summary.')).toBeInTheDocument()
+      expect(document.activeElement).toBe(
+        sourceUrl === ''
+          ? screen.getByText(target)
+          : screen.getByRole('button', { name: target }),
+      )
+    },
+  )
+
+  it('leaves focus on the reply’s Copy button, which stays', async () => {
+    const finish = await streamThenFinish(withProse())
+    const messageCopy = document.querySelector<HTMLElement>(
+      '[data-slot="message-copy-button"]',
+    )!
+    messageCopy.focus()
+
+    finish()
+
+    await waitFor(() => expect(chartCopy()).toBeNull())
+    expect(messageCopy.isConnected).toBe(true)
+    expect(document.activeElement).toBe(messageCopy)
+  })
+})
