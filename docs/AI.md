@@ -1148,20 +1148,30 @@ parsed Markdown tree, by a remark plugin passed to Streamdown
 (`src/components/corvus/duplicateBuildChart.ts`), never cut from the reply
 text: removing lines from the text re-parses the blocks around them, which is
 why the v2026.12.14 text-based removal was turned off. Every other node renders
-as parsed, in a paragraph flow, a quote or a list item alike.
+as parsed, in a paragraph flow, a quote or a list item alike. The copy's slot
+keeps an empty `pre` that renders nothing, so a later code block in the same
+quote or item keeps its React key and is not remounted.
 
 The filter is a strict allowlist, narrow on purpose: a kept copy is harmless,
-hidden content is not. A chart is hidden only when every statement is
+hidden content is not. The rule is to hide only what Mermaid would draw as the
+same chart as the figure. A chart is hidden only when every statement is
 recognized and every label agrees with the snapshot. Labels are compared whole,
 after folding case and each run of whitespace to one space.
 
-- **Fence.** The info string is exactly `mermaid`, with nothing after it.
-- **Statements.** The first statement is `xychart` or `xychart-beta`
-  (optionally `horizontal` or `vertical`). The rest are exactly one `title`,
+- **Fence.** The language is `mermaid`, compared case-insensitively, with
+  nothing after it.
+- **Statements.** The first statement is `xychart` or `xychart-beta`,
+  optionally `vertical` (Mermaid's default). The rest are exactly one `title`,
   exactly one `x-axis`, at most one `y-axis` and one or two `bar` or `line`
   series of plain counts, besides blank lines and `%%` comments. Any other
-  line keeps the chart: prose an unclosed fence swallowed, an `accTitle`, a
-  named series, a second axis.
+  line keeps the chart: prose an unclosed fence swallowed, `horizontal` (which
+  swaps the axes), front matter, an `accTitle`, a named series, a labelled
+  point, a numeric x-axis, a second axis.
+- **Directives.** A `%%{` anywhere in the chart keeps it. Mermaid reads a
+  directive as configuration wherever it appears, for example
+  `%%{init: {"xyChart": {"showDataLabel": true}}}%%`, which prints every value.
+- **Order.** The `x-axis` comes before the first series. Mermaid binds a series
+  written before it to the points 1, 2, … instead of the weeks.
 - **Title.** The title names `merged pull requests` (or `merged PRs`),
   `published releases`, both joined by `and`, or `Build activity` or
   `Shipping activity`. `Weekly` before it and `by week` or `per week` after it
@@ -1173,18 +1183,27 @@ after folding case and each run of whitespace to one space.
   metric's counts. A title naming both metrics requires two series, one per
   metric, in either order. A `Build activity` or `Shipping activity` title
   allows one series of either metric, or two series with one metric each.
-- **Y-axis.** A range (`0 --> 100`) is allowed. The `y-axis` label, if any, is
-  `Count`, `Counts` or a Build or Shipping activity title, or names exactly the
-  metrics of the series, in the title's form.
+- **Y-axis.** A range (`0 --> 100`) must increase and hold every plotted
+  count; Mermaid uses it in place of the data's range, wherever the statement
+  sits. The `y-axis` label, if any, is `Count`, `Counts` or a Build or Shipping
+  activity title, or names exactly the metrics of the series, in the title's
+  form.
 
 Anything else stays visible beside the figure, even when it repeats the data:
 for example one series under a title naming both, a series under the wrong
-metric's title or y-axis label, the same series twice, a third series, a count
-off by one, or a chart split across two fences. Both removal paths wait
+metric's title or y-axis label, the same counts twice (even when both metrics
+agree in every week), a third series, a count off by one, or a chart split
+across two fences. `duplicateBuildChart.mermaid.test.ts` checks each of these
+drawing rules against the Mermaid Streamdown renders with. Both removal paths wait
 until the reply finishes streaming, so a copy shows while it streams and is
 hidden once, when it ends. A reply left with nothing once the copy is removed
-shows the figure with no message bubble; one that was empty before removal
-(`1.`, an empty list) keeps its bubble. Build calls neither fetch repository
+shows the figure with no message bubble; an unused link or footnote
+definition counts as nothing. One that was empty before removal (`1.`, an
+empty list) keeps its bubble. When the bubble goes and focus was on its Copy
+button or inside it, focus moves to the figure's **View source on Build**
+link, or to its **Weekly data** summary when that link is not focusable. A
+finished reply is checked once per text and snapshot, not on every streamed
+token of a later reply. Build calls neither fetch repository
 files nor enqueue fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
