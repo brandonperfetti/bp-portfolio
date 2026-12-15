@@ -823,7 +823,7 @@ describe('a `%%` comment a reader would see (#614 re-review 4)', () => {
   })
 })
 
-describe('bars under Mermaid’s automatic y-axis range (#614 re-review 4)', () => {
+describe('Mermaid’s automatic y-axis range (#614 re-review 4, 5)', () => {
   // Weekly merged counts that repeat 2, 3, 4: Mermaid's y-axis starts at 2,
   // and every bar of 2 is drawn at zero height.
   const positiveRows: ShippingRows = rows.map((row, index) => ({
@@ -860,15 +860,36 @@ describe('bars under Mermaid’s automatic y-axis range (#614 re-review 4)', () 
     )
   })
 
-  it('hides a line of counts whose least is above 0', async () => {
-    await expectChartHidden(
-      ['Intro.', '', chartOf(positiveRows, 'line'), '', 'Outro.'].join('\n'),
-      1,
-      positiveRows,
+  // The native figure's y-axis starts at 0, so a line is the same drawing
+  // only on a range from 0 to above it, and over at least two weeks: one
+  // week is a path of no length (#614 re-review 5).
+  it.each([
+    ['whose least count is above 0', positiveRows],
+    ['whose every count is 0', zeroRows],
+    ['of one week', [{ ...rows[0], mergedPullRequests: 3 }] as ShippingRows],
+  ])('keeps a line %s', async (_label, chartRows) => {
+    await expectChartKept(
+      ['Intro.', '', chartOf(chartRows, 'line'), '', 'Outro.'].join('\n'),
+      chartRows,
     )
-    expect(
-      onlyDuplicateBuildChart(chartOf(positiveRows, 'line'), positiveRows),
-    ).toBe(true)
+    expect(onlyDuplicateBuildChart(chartOf(chartRows, 'line'), chartRows)).toBe(
+      false,
+    )
+  })
+
+  it('hides a line of two weeks, 0 then 3', async () => {
+    const twoWeeks: ShippingRows = [
+      { ...rows[0], mergedPullRequests: 0 },
+      { ...rows[1], mergedPullRequests: 3 },
+    ]
+    await expectChartHidden(
+      ['Intro.', '', chartOf(twoWeeks, 'line'), '', 'Outro.'].join('\n'),
+      1,
+      twoWeeks,
+    )
+    expect(onlyDuplicateBuildChart(chartOf(twoWeeks, 'line'), twoWeeks)).toBe(
+      true,
+    )
   })
 })
 

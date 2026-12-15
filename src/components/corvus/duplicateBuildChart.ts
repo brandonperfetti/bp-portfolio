@@ -203,8 +203,8 @@ function allowedSeriesMetrics(
  *   or names exactly the series' metrics;
  * - each series equals the counts of the metric the title binds it to, and
  *   two series are not the same counts;
- * - a chart with a `bar` series has a least count, across every series, of 0
- *   and a greatest count above 0.
+ * - the least count, across every series, is 0 and the greatest is above it,
+ *   for bars and lines alike, and there are at least two weeks.
  *
  * Labels are compared after folding case and runs of whitespace. Anything
  * unrecognized, extra or conflicting keeps the chart visible: the rule is to
@@ -237,19 +237,21 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
 
   // With no range set, Mermaid's y-axis runs from the least to the greatest
   // count across every series, lines and bars alike (`setYAxisRangeFromPlotData`,
-  // 11.17.0), and draws a bar from the bottom of the plot to its count. A bar
-  // at that least count therefore has no height. Bars draw their counts only
-  // when the range starts at 0 and ends above it: a least count above 0 erases
-  // its bars, as weekly counts of 2, 3 and 4 erase every week of 2, and when
-  // every count is equal, Mermaid places them all at half height, a count of
-  // 0 included (#614 re-review 4). A line under the same range draws every
-  // count as a point, a greater count higher, which Mermaid's SVG confirms.
+  // 11.17.0). The native figure's runs from 0 (Recharts' default domain,
+  // `[0, 'auto']`), up to the greatest count rounded to a tick. The two draw
+  // each count at the same share of the greatest only when Mermaid's range
+  // also starts at 0 and ends above it. A least count above 0 sits on the
+  // plot's bottom: bars of counts 2, 3 and 4 draw every week of 2 with no
+  // height (#614 re-review 4), and a line of them draws every 2 at the
+  // bottom, where the native figure draws it halfway up (#614 re-review 5).
+  // When every count is equal, Mermaid places them all at half height, a
+  // count of 0 included. One rule, for bars and lines alike.
   const counts = series.flatMap((plot) => plot.values)
-  if (
-    series.some((plot) => plot.plot === 'bar') &&
-    (Math.min(...counts) !== 0 || Math.max(...counts) === 0)
-  )
-    return false
+  if (Math.min(...counts) !== 0 || Math.max(...counts) === 0) return false
+  // A line of one week is a path of no length, which Mermaid draws with no
+  // point marker, where the native figure draws a dot; the rule covers bars
+  // too.
+  if (rows.length < 2) return false
 
   // The same counts twice is not a copy of the figure, even when both
   // metrics happen to agree week for week: it shows one series as two.

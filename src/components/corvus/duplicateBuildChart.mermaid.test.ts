@@ -3,9 +3,18 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { render } from '@testing-library/react'
 import type { Code } from 'mdast'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  cloneElement,
+  createElement,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import BuildShippingPlot from '@/components/corvus/BuildShippingPlot'
 import {
   isDuplicateBuildChart,
   type ShippingRows,
@@ -30,8 +39,25 @@ import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
  * kept for a drawing reason must fail that check in Mermaid too, so the
  * reason is measured, not assumed. A few cases are kept although Mermaid
  * would draw the same chart: the matcher is an allowlist, and keeping a copy
- * is harmless. One test renders the SVG, for the y-axis range rule.
+ * is harmless. The y-axis range tests render the SVG, and the last compares
+ * each mark's place in it with the real native figure's (#614 re-review 5).
  */
+
+// jsdom lays nothing out, so Recharts' `ResponsiveContainer` measures 0 and
+// draws nothing. The native plot is drawn here at a fixed size instead.
+vi.mock('recharts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('recharts')>()),
+  ResponsiveContainer: ({ children }: { children: ReactNode }) =>
+    isValidElement(children)
+      ? cloneElement(
+          children as ReactElement<{ width: number; height: number }>,
+          {
+            width: 700,
+            height: 220,
+          },
+        )
+      : null,
+}))
 
 type Mermaid = {
   initialize(config: object): void
@@ -111,10 +137,14 @@ function drawsTheFigure(
     // holds every count, changes the bars' heights.
     yAxis.min === Math.min(...values) &&
     yAxis.max === Math.max(...values) &&
-    // A bar runs from the bottom of the plot, the range's minimum, to its
-    // count: bars draw their counts only on a range from 0 to above it.
-    (plots.every((plot) => plot.type !== 'bar') ||
-      (yAxis.min === 0 && yAxis.max > 0)) &&
+    // The native figure's y-axis starts at 0. Mermaid's starts at the least
+    // count, and places every count at half height when all are equal, so
+    // bars and lines alike draw their counts only on a range from 0 to above
+    // it (#614 re-review 5).
+    yAxis.min === 0 &&
+    yAxis.max > 0 &&
+    // One week draws a line as a path of no length, with no mark.
+    weeks.length >= 2 &&
     plots.length >= 1 &&
     plots.length <= 2 &&
     plots.every(
@@ -133,7 +163,8 @@ function drawsTheFigure(
 const input = activityResponse.parse(okActivity)
 if (input.status !== 'ok') throw new Error('Expected parsed activity')
 // Both series, which differ in most weeks.
-const rows = projectWeeklyShipping(input).rows
+const okChart = projectWeeklyShipping(input)
+const rows = okChart.rows
 
 const merged = rows.map((row) => row.mergedPullRequests ?? 0)
 const releases = rows.map((row) => row.publishedReleases ?? 0)
@@ -491,28 +522,221 @@ describe('bars under Mermaid’s automatic y-axis range (#614 re-review 4)', () 
     )
     expect(isDuplicateBuildChart(code(body), rows)).toBe(true)
   })
+})
 
-  it('draws every point of a line of the same counts, in order', async () => {
-    const body = mergedChart('line', positive)
-    const path = (await svgOf(body))
-      .querySelector('g[class^="line-plot"] path')
-      ?.getAttribute('d')
-    const points = [...(path ?? '').matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(
-      ([, x, y]) => [Number(x), Number(y)],
+type Metric = 'mergedPullRequests' | 'publishedReleases'
+const METRIC_NAMES: Record<Metric, string> = {
+  mergedPullRequests: 'Merged PRs',
+  publishedReleases: 'Published releases',
+}
+
+/** A drawn series: each week's mark, and whether a reader sees any mark. */
+type Plotted = { shares: number[]; marked: boolean }
+
+/** The `x,y` points of an SVG path. */
+function pointsOf(path: string | null | undefined) {
+  return [...(path ?? '').matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(
+    ([, x, y]) => [Number(x), Number(y)],
+  )
+}
+
+/**
+ * Each series Mermaid draws, in order: every week's mark as its height above
+ * the plot's bottom, a share of the plot's height.
+ *
+ * @remarks Mermaid draws a bar from the plot's bottom, and a line as one path
+ * with no point markers, so a line of one week is a path of no length.
+ */
+async function mermaidPlotted(body: string): Promise<Plotted[]> {
+  const svg = await svgOf(body)
+  // The y-axis line runs from the plot's top to its bottom.
+  const [top, bottom] = pointsOf(
+    svg.querySelector('g.left-axis path')?.getAttribute('d'),
+  ).map(([, y]) => y)
+  const height = bottom - top
+  return [...svg.querySelectorAll('g.plot > g')].map((plot) => {
+    if (plot.matches('[class^="bar-plot"]'))
+      return {
+        shares: [...plot.querySelectorAll('rect')].map(
+          (bar) => Number(bar.getAttribute('height')) / height,
+        ),
+        marked: true,
+      }
+    const points = pointsOf(plot.querySelector('path')?.getAttribute('d'))
+    return {
+      shares: points.map(([, y]) => (bottom - y) / height),
+      marked: points.length > 1,
+    }
+  })
+}
+
+/**
+ * Each series the native figure draws, by metric, as {@link mermaidPlotted}
+ * reads Mermaid's: the real `BuildShippingPlot`, through Recharts.
+ *
+ * @remarks Recharts leaves out a bar of no height, so each bar is placed in
+ * its week by where it starts. A line has a dot per week up to 8 weeks.
+ */
+function nativePlotted(
+  chartRows: ShippingRows,
+  presentation: 'line' | 'bar',
+): Record<Metric, Plotted> {
+  const { container, unmount } = render(
+    createElement(BuildShippingPlot, {
+      chart: { ...okChart, rows: chartRows },
+      presentation,
+    }),
+  )
+  const area = container.querySelector('clipPath rect')
+  const [left, top, width, height] = ['x', 'y', 'width', 'height'].map(
+    (attribute) => Number(area?.getAttribute(attribute)),
+  )
+  const bottom = top + height
+  const plotted = Object.fromEntries(
+    (Object.keys(METRIC_NAMES) as Metric[]).map((metric) => {
+      const name = `[name="${METRIC_NAMES[metric]}"]`
+      if (presentation === 'bar') {
+        const shares = chartRows.map(() => 0)
+        for (const bar of container.querySelectorAll(
+          `path.recharts-rectangle${name}`,
+        )) {
+          const x = Number(bar.getAttribute('x'))
+          const week = Math.floor((x - left) / (width / chartRows.length))
+          shares[week] = Number(bar.getAttribute('height')) / height
+        }
+        return [metric, { shares, marked: true }]
+      }
+      const dots = [
+        ...container.querySelectorAll(`circle.recharts-line-dot${name}`),
+      ].map((dot) => [0, Number(dot.getAttribute('cy'))])
+      const curve = pointsOf(
+        container
+          .querySelector(`path.recharts-line-curve${name}`)
+          ?.getAttribute('d'),
+      )
+      const points = curve.length ? curve : dots
+      return [
+        metric,
+        {
+          shares: points.map(([, y]) => (bottom - y) / height),
+          marked: points.length > 1 || dots.length > 0,
+        },
+      ]
+    }),
+  ) as Record<Metric, Plotted>
+  unmount()
+  return plotted
+}
+
+/**
+ * Each mark's effective y-position: its height as a share of the greatest
+ * count's, or of the plot when every count is 0. A drawing from 0 puts a
+ * count of 2 halfway to a greatest count of 4, whatever the axis's top.
+ */
+function effective(plotted: Plotted[], counts: number[][]) {
+  const shares = plotted.flatMap((plot) => plot.shares)
+  const flat = counts.flat()
+  const greatest = flat.indexOf(Math.max(...flat))
+  return flat[greatest] > 0
+    ? shares.map((share) => share / shares[greatest])
+    : shares
+}
+
+describe('Mermaid’s drawing against the native figure (#614 re-review 5)', () => {
+  stubGetBBox()
+
+  const withMerged = (counts: number[]) =>
+    counts.map((count, week) => ({ ...rows[week], mergedPullRequests: count }))
+  const chartOf = (
+    chartRows: ShippingRows,
+    kind: 'line' | 'bar',
+    metrics: Metric[],
+  ) =>
+    [
+      'xychart-beta',
+      'title "Build activity by week"',
+      'x-axis "Week" [' + chartRows.map((r) => `"${r.start}"`).join(', ') + ']',
+      ...metrics.map((metric) =>
+        line(
+          chartRows.map((row) => row[metric] ?? 0),
+          kind,
+        ),
+      ),
+    ].join('\n')
+  const BOTH: Metric[] = ['mergedPullRequests', 'publishedReleases']
+  const MERGED: Metric[] = ['mergedPullRequests']
+
+  // [label, weeks, presentation, series, whether Mermaid draws the figure]
+  const DRAWINGS: [string, ShippingRows, 'line' | 'bar', Metric[], boolean][] =
+    [
+      ['the fixture’s weeks as lines', rows, 'line', BOTH, true],
+      ['the fixture’s weeks as bars', rows, 'bar', BOTH, true],
+      [
+        'two weeks of 0 and 3, as a line',
+        withMerged([0, 3]),
+        'line',
+        MERGED,
+        true,
+      ],
+      // The re-review's first case: Mermaid puts every 2 at the bottom, the
+      // native figure halfway up.
+      [
+        'a line of counts 2, 3, 4, 2, 3',
+        withMerged([2, 3, 4, 2, 3]),
+        'line',
+        MERGED,
+        false,
+      ],
+      [
+        'bars of counts 2, 3, 4, 2, 3',
+        withMerged([2, 3, 4, 2, 3]),
+        'bar',
+        MERGED,
+        false,
+      ],
+      [
+        'a line whose every count is 0',
+        withMerged([0, 0, 0, 0]),
+        'line',
+        MERGED,
+        false,
+      ],
+      // The re-review's second case: a path of no length and no dot, where
+      // the native figure draws a dot.
+      ['a line of one week', withMerged([3]), 'line', MERGED, false],
+    ]
+
+  it.each(DRAWINGS)(
+    '%s',
+    async (_label, chartRows, presentation, metrics, expected) => {
+      const body = chartOf(chartRows, presentation, metrics)
+      const mermaidMarks = await mermaidPlotted(body)
+      const native = nativePlotted(chartRows, presentation)
+      const nativeMarks = metrics.map((metric) => native[metric])
+      const counts = metrics.map((metric) =>
+        chartRows.map((row) => row[metric] ?? 0),
+      )
+      for (const plotted of [...mermaidMarks, ...nativeMarks])
+        expect(plotted.shares).toHaveLength(chartRows.length)
+      const mermaidAt = effective(mermaidMarks, counts)
+      const nativeAt = effective(nativeMarks, counts)
+      const same =
+        mermaidAt.every((at, mark) => Math.abs(at - nativeAt[mark]) < 1e-6) &&
+        [...mermaidMarks, ...nativeMarks].every((plotted) => plotted.marked)
+
+      expect(same).toBe(expected)
+      expect(drawsTheFigure(await drawn(body), chartRows)).toBe(expected)
+      expect(isDuplicateBuildChart(code(body), chartRows)).toBe(expected)
+    },
+  )
+
+  it('draws the native figure’s y-axis from 0', () => {
+    // A count of 2 beside a greatest of 4 sits halfway up the plot.
+    const native = nativePlotted(withMerged([2, 3, 4, 2, 3]), 'line')
+    expect(native.mergedPullRequests.shares[0]).toBeCloseTo(
+      native.mergedPullRequests.shares[2] / 2,
+      6,
     )
-    expect(points).toHaveLength(rows.length)
-    expect(points.flat().every(Number.isFinite)).toBe(true)
-    // A greater count is drawn higher, and an equal count at the same height.
-    const heightOf = new Map<number, number>()
-    positive.forEach((count, week) => {
-      const y = points[week][1]
-      if (heightOf.has(count)) expect(y).toBeCloseTo(heightOf.get(count)!, 6)
-      else heightOf.set(count, y)
-    })
-    expect(heightOf.get(2)!).toBeGreaterThan(heightOf.get(3)!)
-    expect(heightOf.get(3)!).toBeGreaterThan(heightOf.get(4)!)
-    expect(drawsTheFigure(await drawn(body), positiveRows)).toBe(true)
-    expect(isDuplicateBuildChart(code(body), positiveRows)).toBe(true)
   })
 })
 
