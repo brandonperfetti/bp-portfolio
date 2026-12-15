@@ -1150,26 +1150,37 @@ text: removing lines from the text re-parses the blocks around them, which is
 why the v2026.12.14 text-based removal was turned off. Every other node renders
 as parsed, in a paragraph flow, a quote or a list item alike.
 
-The filter is narrow on purpose: a kept copy is harmless, hidden content is
-not. A chart is hidden only when all of these hold.
+The filter is a strict allowlist, narrow on purpose: a kept copy is harmless,
+hidden content is not. A chart is hidden only when every statement is
+recognized and every label agrees with the snapshot. Labels are compared whole,
+after folding case and each run of whitespace to one space.
 
 - **Fence.** The info string is exactly `mermaid`, with nothing after it.
-- **Statements.** The first statement is `xychart` or `xychart-beta`, and every
-  other line is a whole `title`, `x-axis`, `y-axis`, `bar` or `line` statement,
-  or a `%%` comment. Any other line, such as prose an unclosed fence swallowed,
-  keeps the chart.
-- **Title.** There is exactly one `title`, and it is a Build title.
-- **Weeks.** There is one `x-axis` whose labels are the snapshot's week starts,
+- **Statements.** The first statement is `xychart` or `xychart-beta`
+  (optionally `horizontal` or `vertical`). The rest are exactly one `title`,
+  exactly one `x-axis`, at most one `y-axis` and one or two `bar` or `line`
+  series of plain counts, besides blank lines and `%%` comments. Any other
+  line keeps the chart: prose an unclosed fence swallowed, an `accTitle`, a
+  named series, a second axis.
+- **Title.** The title names `merged pull requests` (or `merged PRs`),
+  `published releases`, both joined by `and`, or `Build activity` or
+  `Shipping activity`. `Weekly` before it and `by week` or `per week` after it
+  are allowed; any other word keeps the chart.
+- **Weeks.** The `x-axis` label, if any, is `Week`, `Weeks`, `Week start`,
+  `Week starting` or `Week of`. Its categories are the snapshot's week starts,
   in order.
-- **Series.** Each series is bound to the metric the title names. A title
-  naming merged pull requests (`merged pull requests` or `merged PRs`) or
-  `published releases` allows exactly one series, with that metric's counts. A
-  title naming both, or only `Build activity` or `Shipping activity`, allows one
-  series of either metric, or two series with one metric each.
+- **Series.** A title naming one metric allows exactly one series, with that
+  metric's counts. A title naming both metrics requires two series, one per
+  metric, in either order. A `Build activity` or `Shipping activity` title
+  allows one series of either metric, or two series with one metric each.
+- **Y-axis.** A range (`0 --> 100`) is allowed. The `y-axis` label, if any, is
+  `Count`, `Counts` or a Build or Shipping activity title, or names exactly the
+  metrics of the series, in the title's form.
 
-Anything else stays visible beside the figure, even when it repeats the data.
-That covers a second title, a series under the wrong metric's title, one series
-under a title naming both, and the same series twice. Both removal paths wait
+Anything else stays visible beside the figure, even when it repeats the data:
+for example one series under a title naming both, a series under the wrong
+metric's title or y-axis label, the same series twice, a third series, a count
+off by one, or a chart split across two fences. Both removal paths wait
 until the reply finishes streaming, so a copy shows while it streams and is
 hidden once, when it ends. A reply left with nothing once the copy is removed
 shows the figure with no message bubble; one that was empty before removal
