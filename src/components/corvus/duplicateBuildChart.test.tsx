@@ -572,6 +572,27 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
       ],
     ],
     [
+      'a y-axis range that holds every count (#614 re-review 3)',
+      [
+        'xychart-beta',
+        'title "Build activity by week"',
+        weeks('"Week"'),
+        'y-axis "Count" 0 --> 100',
+        series('mergedPullRequests'),
+        series('publishedReleases'),
+      ],
+    ],
+    [
+      'a y-axis with a range and no title (#614 re-review 3)',
+      [
+        'xychart-beta',
+        'title "Weekly merged pull requests"',
+        weeks('"Week"'),
+        'y-axis 0 --> 100',
+        series('mergedPullRequests'),
+      ],
+    ],
+    [
       'a third series',
       [
         'xychart-beta',
@@ -636,7 +657,7 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
         '    x-axis  "Week "  [ ' +
           okRows.map((row) => ' "' + row.start + '" ').join(',') +
           ' ]',
-        '    y-axis   " Count"   0 -->  100',
+        '    y-axis   " Count"  ',
         '    line [ ' +
           okRows.map((row) => row.mergedPullRequests).join(' ,  ') +
           ' ]',

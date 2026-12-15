@@ -53,19 +53,17 @@ type Statement =
   | { kind: 'chart' }
   | { kind: 'title'; label: string }
   | { kind: 'x-axis'; label?: string; categories: string[] }
-  | { kind: 'y-axis'; label?: string; range?: [number, number] }
+  | { kind: 'y-axis'; label: string }
   | { kind: 'series'; values: number[] }
 
 const LABEL = String.raw`(?:"([^"]*)"|([^\s"\[\d-][^\s"\[]*))`
-// Mermaid's own number token (`NUMBER_WITH_DECIMAL`, 11.17.0), so a range is
-// read as Mermaid reads it.
-const NUMBER = String.raw`([+-]?(?:\d+(?:\.\d+)?|\.\d+))`
 
 // The only statements a copy is made of, each matched as a whole line. A line
 // outside this set (prose an unclosed fence swallowed, such as "Line charts
-// show weekly trends.", a named series, a point label, an accessibility title
-// or `horizontal`, which swaps the axes) is not recognized, and keeps the
-// chart. `vertical` is Mermaid's default, so it draws the same chart.
+// show weekly trends.", a named series, a point label, an accessibility title,
+// an explicit y-axis range or `horizontal`, which swaps the axes) is not
+// recognized, and keeps the chart. `vertical` is Mermaid's default, so it
+// draws the same chart.
 const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
   [/^xychart(?:-beta)?(?:\s+vertical)?$/i, () => ({ kind: 'chart' })],
   [
@@ -82,15 +80,15 @@ const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
         .map((category) => category.trim().replace(/^"([^"]*)"$/, '$1')),
     }),
   ],
+  // A title only. An explicit range (`a --> b`) replaces the one Mermaid
+  // takes from the data, and a range that holds every count can still erase
+  // bars: `y-axis 2 --> 5` draws a bar of 2 at zero height, a bound of 10^20
+  // flattens every bar, and a bound of 309 digits is Infinity (#614 re-review
+  // 3). Ranges are not compared for an equivalent drawing; any range keeps
+  // the chart.
   [
-    new RegExp(
-      String.raw`^y-axis(?=\s)(?:\s+${LABEL})?(?:\s+${NUMBER}\s*-->\s*${NUMBER})?$`,
-    ),
-    (match) => ({
-      kind: 'y-axis',
-      label: match[1] ?? match[2],
-      range: match[3] === undefined ? undefined : [+match[3], +match[4]],
-    }),
+    new RegExp(String.raw`^y-axis\s+${LABEL}$`),
+    (match) => ({ kind: 'y-axis', label: match[1] ?? match[2] }),
   ],
   [
     /^(?:bar|line)\s+\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]$/,
@@ -178,8 +176,8 @@ function allowedSeriesMetrics(
  *   or Shipping activity, and nothing else;
  * - the x-axis label, if any, names the week, and its categories are the
  *   snapshot's week starts in order;
- * - the y-axis label, if any, is a count or names exactly the series' metrics,
- *   and its range, if any, increases and holds every plotted count;
+ * - the y-axis, if any, has a title and no range, and that title is a count
+ *   or names exactly the series' metrics;
  * - each series equals the counts of the metric the title binds it to, and
  *   two series are not the same counts.
  *
@@ -211,20 +209,6 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
   )
     return false
   if (statements.indexOf(xAxes[0]) > statements.indexOf(series[0])) return false
-
-  // An explicit range replaces the one Mermaid takes from the data, so it
-  // must increase and hold every count, or bars are clipped or inverted.
-  const range = yAxes[0]?.range
-  if (
-    range &&
-    !(
-      range[0] < range[1] &&
-      series.every((plot) =>
-        plot.values.every((value) => value >= range[0] && value <= range[1]),
-      )
-    )
-  )
-    return false
 
   // The same counts twice is not a copy of the figure, even when both
   // metrics happen to agree week for week: it shows one series as two.

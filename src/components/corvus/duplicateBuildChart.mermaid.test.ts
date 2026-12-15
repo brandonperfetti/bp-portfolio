@@ -4,7 +4,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import type { Code } from 'mdast'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import {
   isDuplicateBuildChart,
@@ -18,20 +18,25 @@ import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
  * #614 re-review 2 — a chart is hidden only when Mermaid would draw it as the
  * figure's data.
  *
- * @remarks Each case is read twice: by the matcher, and by the Mermaid that
- * Streamdown renders with (its own dependency, 11.17.0 when written), through
- * Mermaid's own preprocessing, parser and chart database. A case the matcher
- * hides must parse, in Mermaid, to no configuration, a vertical chart, the
- * snapshot's weeks as the x-axis, and series that each plot one metric's
- * counts against those weeks within the y-axis range. Each case kept for a
- * drawing reason must fail that check in Mermaid too, so the reason is
- * measured, not assumed. A few cases are kept although Mermaid would draw the
- * same chart: the matcher is an allowlist, and keeping a copy is harmless.
+ * @remarks This suite checks Mermaid's reading of the chart, not the page:
+ * `duplicateBuildChart.test.tsx` renders replies through Streamdown, where a
+ * chart is a code block and Mermaid never runs. Here each case is read twice:
+ * by the matcher, and by the Mermaid that Streamdown renders with (its own
+ * dependency, 11.17.0 when written), through Mermaid's own detector,
+ * preprocessing, parser and chart database. A case the matcher hides must
+ * parse, in Mermaid, to no configuration, a vertical chart, the snapshot's
+ * weeks as the x-axis, the y-axis range Mermaid takes from the data, and
+ * series that each plot one metric's counts against those weeks. Each case
+ * kept for a drawing reason must fail that check in Mermaid too, so the
+ * reason is measured, not assumed. A few cases are kept although Mermaid
+ * would draw the same chart: the matcher is an allowlist, and keeping a copy
+ * is harmless. One test renders the SVG, for the y-axis range rule.
  */
 
 type Mermaid = {
   initialize(config: object): void
   parse(text: string): Promise<{ config?: object } | false>
+  render(id: string, text: string): Promise<{ svg: string }>
   mermaidAPI: {
     reset(): void
     getDiagramFromText(text: string): Promise<{ type: string; db: ChartDb }>
@@ -63,11 +68,15 @@ beforeAll(async () => {
   mermaid.initialize({ startOnLoad: false })
 })
 
-/** What Mermaid draws from a chart body, read from its own chart database. */
+/**
+ * What Mermaid draws from a chart body, read from its own chart database, or
+ * `undefined` when Mermaid rejects it and draws nothing.
+ */
 async function drawn(body: string) {
   // A directive or front matter changes the global config; start clean.
   mermaid.mermaidAPI.reset()
-  const parsed = await mermaid.parse(body)
+  const parsed = await mermaid.parse(body).catch(() => undefined)
+  if (parsed === undefined) return undefined
   const config = parsed ? (parsed.config ?? {}) : {}
   const diagram = await mermaid.mermaidAPI.getDiagramFromText(body)
   const result = {
@@ -85,6 +94,7 @@ function drawsTheFigure(
   chart: Awaited<ReturnType<typeof drawn>>,
   chartRows: ShippingRows,
 ) {
+  if (!chart) return false
   const { xAxis, yAxis, plots } = chart.data
   const weeks = chartRows.map((row) => row.start)
   const metricCounts = (['mergedPullRequests', 'publishedReleases'] as const)
@@ -97,8 +107,10 @@ function drawsTheFigure(
     chart.orientation === 'vertical' &&
     xAxis.type === 'band' &&
     JSON.stringify(xAxis.categories) === JSON.stringify(weeks) &&
-    yAxis.min <= yAxis.max &&
-    values.every((value) => value >= yAxis.min && value <= yAxis.max) &&
+    // The range Mermaid takes from the data. Any other scale, even one that
+    // holds every count, changes the bars' heights.
+    yAxis.min === Math.min(...values) &&
+    yAxis.max === Math.max(...values) &&
     plots.length >= 1 &&
     plots.length <= 2 &&
     plots.every(
@@ -173,13 +185,6 @@ const CASES: Record<string, Case> = {
     hidden: true,
     drawsTheFigure: true,
   },
-  'a y-axis range that holds every count': {
-    body: chart((lines) =>
-      lines.map((l) => (l.startsWith('y-axis') ? `${l} 0 --> ${top + 5}` : l)),
-    ),
-    hidden: true,
-    drawsTheFigure: true,
-  },
   'the title and y-axis after the series': {
     body: chart(([chartLine, title, xAxis, yAxis, ...series]) => [
       chartLine,
@@ -227,6 +232,13 @@ const CASES: Record<string, Case> = {
       yAxis,
       second,
     ]),
+    hidden: false,
+    drawsTheFigure: false,
+  },
+  'a y-axis range that holds every count': {
+    body: chart((lines) =>
+      lines.map((l) => (l.startsWith('y-axis') ? `${l} 0 --> ${top + 5}` : l)),
+    ),
     hidden: false,
     drawsTheFigure: false,
   },
@@ -304,3 +316,70 @@ describe('a copy only when Mermaid draws the figure (#614 re-review 2)', () => {
       if (testCase.hidden) expect(testCase.drawsTheFigure).toBe(true)
   })
 })
+
+describe('an explicit y-axis range, as Mermaid draws it (#614 re-review 3)', () => {
+  // jsdom lays out no text; Mermaid sizes its axes from `getBBox`. A fixed
+  // size per character is enough to place the bars.
+  beforeAll(() => {
+    Object.defineProperty(SVGElement.prototype, 'getBBox', {
+      configurable: true,
+      value(this: SVGElement) {
+        const length = this.textContent?.length ?? 0
+        return { x: 0, y: 0, width: length * 7, height: 14 }
+      },
+    })
+  })
+  afterAll(() => {
+    delete (SVGElement.prototype as { getBBox?: unknown }).getBBox
+  })
+
+  let renders = 0
+  /** The height of every bar Mermaid draws for a chart body. */
+  async function barHeights(body: string) {
+    mermaid.mermaidAPI.reset()
+    const { svg } = await mermaid.render(`range-${++renders}`, body)
+    mermaid.mermaidAPI.reset()
+    const host = document.createElement('div')
+    host.innerHTML = svg
+    return [...host.querySelectorAll('g[class^="bar-plot"] rect')].map((bar) =>
+      Number(bar.getAttribute('height')),
+    )
+  }
+  const bars = (range?: string) =>
+    chart((lines) => [
+      ...lines.slice(0, 3),
+      range ? `y-axis "Count" ${range}` : 'y-axis "Count"',
+      line(merged, 'bar'),
+      line(releases, 'bar'),
+    ])
+
+  it('draws the counts as bars without one', async () => {
+    const heights = await barHeights(bars())
+    expect(heights).toHaveLength(rows.length * 2)
+    expect(
+      heights.filter((height) => Number.isFinite(height) && height > 0),
+    ).not.toHaveLength(0)
+    expect(isDuplicateBuildChart(code(bars()), rows)).toBe(true)
+  })
+
+  // Each range holds every count, and each erases the bars: 10^20 flattens
+  // them, and a 309-digit bound is Infinity. Both were hidden before.
+  it.each([
+    ['a bound of 10^20', '0 --> 100000000000000000000'],
+    ['a bound of 309 digits', `0 --> 1${'0'.repeat(308)}`],
+  ])(
+    'keeps the chart for %s, which erases every bar',
+    async (_label, range) => {
+      const heights = await barHeights(bars(range))
+      expect(heights).toHaveLength(rows.length * 2)
+      expect(
+        heights.every((height) => height === 0 || !Number.isFinite(height)),
+      ).toBe(true)
+      expect(isDuplicateBuildChart(code(bars(range)), rows)).toBe(false)
+    },
+  )
+})
+
+function code(body: string): Code {
+  return { type: 'code', lang: 'mermaid', value: body }
+}
