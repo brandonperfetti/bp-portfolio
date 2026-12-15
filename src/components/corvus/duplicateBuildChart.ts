@@ -135,17 +135,29 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
  * lines out of the text re-parses the blocks around them: a paragraph above
  * and a `---` below become a heading, and list items gain or lose lines.
  * Removing a node from the tree cannot change how its neighbours parsed.
+ *
+ * @returns The containers that held a removed copy, the root included; empty
+ * when nothing was removed.
  */
-export function hideDuplicateBuildChart(tree: Root, rows: ShippingRows): void {
-  const visit = (parent: Parent) => {
+export function hideDuplicateBuildChart(
+  tree: Root,
+  rows: ShippingRows,
+): Set<Parent> {
+  const touched = new Set<Parent>()
+  const visit = (parent: Parent): boolean => {
+    let removed = false
     for (let index = parent.children.length - 1; index >= 0; index--) {
       const child = parent.children[index]
-      if (child.type === 'code' && isDuplicateBuildChart(child, rows))
+      if (child.type === 'code' && isDuplicateBuildChart(child, rows)) {
         parent.children.splice(index, 1)
-      else if ('children' in child) visit(child)
+        removed = true
+      } else if ('children' in child && visit(child)) removed = true
     }
+    if (removed) touched.add(parent)
+    return removed
   }
   visit(tree)
+  return touched
 }
 
 /**
@@ -188,32 +200,30 @@ export function remarkPluginsForBuildReply(rows: ShippingRows) {
 
 const replyParser = unified().use(remarkParse).use(remarkGfm)
 
-// Containers that show nothing once they hold nothing. Any other node, a
-// leaf included, counts as content.
+// Containers that show nothing once they hold nothing.
 const CONTAINERS = new Set(['root', 'blockquote', 'list', 'listItem'])
-
-function hasContent(node: Root | Root['children'][number]): boolean {
-  return (
-    !CONTAINERS.has(node.type) ||
-    ('children' in node && node.children.some(hasContent))
-  )
-}
 
 /**
  * Whether a reply holds nothing but Mermaid copies of the native Build
  * figure, so it needs no message bubble of its own.
  *
  * @remarks Parses with the same remark and GFM parser Streamdown renders with,
- * so it agrees with what the reader would see. A quote or list left holding
- * nothing counts as nothing; one that holds any other node keeps the bubble.
+ * so it agrees with what the reader would see. At least one copy must have
+ * been removed, and only a quote or list that the removal left empty counts
+ * as nothing: a reply of `1.`, or an empty item beside the copy, was empty
+ * before any removal and keeps its bubble (#614 review).
  */
 export function onlyDuplicateBuildChart(
   text: string,
   rows: ShippingRows,
 ): boolean {
   const tree = replyParser.parse(text)
-  hideDuplicateBuildChart(tree, rows)
-  return !hasContent(tree)
+  const touched = hideDuplicateBuildChart(tree, rows)
+  const hasContent = (node: Root | Root['children'][number]): boolean =>
+    !CONTAINERS.has(node.type) ||
+    !touched.has(node as Parent) ||
+    (node as Parent).children.some(hasContent)
+  return touched.size > 0 && !hasContent(tree)
 }
 
 /**

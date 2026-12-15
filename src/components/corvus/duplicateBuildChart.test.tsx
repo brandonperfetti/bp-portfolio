@@ -498,3 +498,37 @@ describe('a reply that is still streaming (#614 review)', () => {
     )
   })
 })
+
+describe('a reply empty before any removal (#614 review)', () => {
+  it.each([
+    ['an empty ordered list', '1.', 'ol'],
+    ['an empty bullet list', '-', 'ul'],
+    ['an empty quote', '>', 'blockquote'],
+  ])('keeps the bubble for %s', async (_label, raw, tag) => {
+    expect(onlyDuplicateBuildChart(raw, rows)).toBe(false)
+    render(<Reply raw={raw} />)
+    await waitFor(() =>
+      expect(screen.getByTestId('bubble').querySelector(tag)).not.toBeNull(),
+    )
+  })
+
+  it.each([
+    ['an empty list after the copy', [...fenced(), '', '-'].join('\n')],
+    [
+      'an empty item beside the copy',
+      ['- ' + fenced()[0], ...fenced('  ').slice(1), '-'].join('\n'),
+    ],
+  ])('keeps the bubble for %s and hides the copy', async (_label, raw) => {
+    expect(onlyDuplicateBuildChart(raw, rows)).toBe(false)
+    render(<Reply raw={raw} />)
+    await waitFor(() =>
+      expect(screen.getByTestId('bubble').querySelector('ul')).not.toBeNull(),
+    )
+    expect(screen.getByTestId('bubble')).not.toHaveTextContent('xychart')
+  })
+
+  it('drops the bubble when the removal empties the reply', () => {
+    render(<Reply raw={fenced('> ').join('\n')} />)
+    expect(screen.queryByTestId('bubble')).toBeNull()
+  })
+})
