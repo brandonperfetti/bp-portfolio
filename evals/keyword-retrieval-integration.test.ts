@@ -303,10 +303,10 @@ describe.skipIf(!connectionString)(
     })
 
     it('keeps a gated passage from an anonymous visitor and gives it to a signed-in one', async () => {
-      expect(await keywordRows('Tell me about quarnelith')).toEqual([])
-      expect(
-        sources(await keywordRows('Tell me about quarnelith', true)),
-      ).toEqual([sourceOf(2)])
+      expect(await keywordRows('What is quarnelith?')).toEqual([])
+      expect(sources(await keywordRows('What is quarnelith?', true))).toEqual([
+        sourceOf(2),
+      ])
     })
 
     it('keeps a passage scheduled for the future from everyone', async () => {
@@ -337,7 +337,7 @@ describe.skipIf(!connectionString)(
     })
 
     it('holds a keyword match under the similarity floor out of the answer', async () => {
-      const keyword = await keywordRows('What does plixandrel mean?')
+      const keyword = await keywordRows('What is plixandrel?')
       expect(sources(keyword)).toEqual([sourceOf(1)])
       expect(keyword[0].score).toBeLessThan(CORVUS_SIMILARITY_FLOOR)
 
@@ -346,7 +346,7 @@ describe.skipIf(!connectionString)(
         keyword,
         5,
         CORVUS_SIMILARITY_FLOOR,
-        'What does plixandrel mean?',
+        'What is plixandrel?',
       )
       expect(hybrid.map((s) => s.sourceUrl)).not.toContain(sourceOf(1))
     })

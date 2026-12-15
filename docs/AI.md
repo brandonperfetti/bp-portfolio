@@ -1044,9 +1044,10 @@ lookup now runs a Postgres full-text query beside the vector query. Each list
 keeps only the passages whose cosine clears the floor, and the two are merged
 by rank into the window the answer step sees.
 
-- **The keyword half.** `search_tsv` is a stored, generated
-  `to_tsvector('english', title || ' ' || content)` column with a GIN index
-  (`src/migrations/20261215_200000_corvus_keyword_search.ts`; an existing
+- **The keyword half.** `search_tsv` is a stored, generated English
+  `tsvector` over the passage's content and its title when it has one, with
+  a GIN index (the expression is in
+  `src/migrations/20261215_200000_corvus_keyword_search.ts`; an existing
   table, so no RLS change). `buildKeywordQuery` binds the question text as
   a parameter; Postgres turns its lexemes, at most 32, into an OR-ed `tsquery`
   and the query ranks matches
@@ -1060,10 +1061,12 @@ by rank into the window the answer step sees.
   constant from Cormack, Clarke and Büttcher (2009). Rank fusion needs no
   calibration between a cosine and a BM25 score, which live on unrelated
   scales. Equal scores share a rank, so arbitrary tie order in one list does
-  not decide the fused order. On a career question the career sources go in
-  as a third list: with two lists the #236 nudge was diluted (a role fell
-  from first to fourth on one phrasing), and the third list restored every
-  measured career window to its pre-hybrid ranks.
+  not decide the fused order. On a career question with at least one keyword
+  match over the floor, the career sources go in as a third list: with two
+  lists the #236 nudge was diluted (a role fell from first to fourth on one
+  phrasing), and the third list restored every measured career window to its
+  pre-hybrid ranks. With no keyword match over the floor there is nothing to
+  fuse, and the window is the vector one, nudge included, unchanged.
 - **The floor is unchanged and still reads the cosine.** `applyHybridFloor`
   admits a passage only if its own cosine clears `CORVUS_SIMILARITY_FLOOR`,
   whichever list found it. A keyword match can lift a passage that already
