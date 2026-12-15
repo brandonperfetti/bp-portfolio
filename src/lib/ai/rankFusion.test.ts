@@ -29,6 +29,24 @@ describe('fuseReciprocalRank', () => {
     expect(a.ranks).toEqual([1, 2])
   })
 
+  it('gives the same ranks in different lists bit-identical scores', () => {
+    // x holds ranks 1, 2, 6 and y holds 2, 6, 1. With k = 0, summing in list
+    // order gives 1.6666666666666667 for x and 1.6666666666666665 for y, and
+    // the higher one would win on rounding alone.
+    const fused = fuseReciprocalRank(
+      [
+        ['x', 'y'],
+        ['p', 'x', 'q', 'r', 's', 'y'],
+        ['y', 't', 'u', 'v', 'w', 'x'],
+      ],
+      self,
+      { k: 0 },
+    )
+    const score = (item: string) =>
+      fused.find((entry) => entry.item === item)!.score
+    expect(score('x')).toBe(score('y'))
+  })
+
   it('puts an item both lists hold above one only a single list leads with', () => {
     // `shared` is second in both; `solo` is first in one and absent from the
     // other. 2/62 > 1/61, which is the whole argument for fusion.

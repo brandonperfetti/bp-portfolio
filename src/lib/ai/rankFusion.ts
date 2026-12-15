@@ -109,9 +109,17 @@ export function fuseReciprocalRank<T>(
       // A repeat inside the same list keeps its first, better rank.
       if (entry.ranks[listIndex] !== null) return
       entry.ranks[listIndex] = rank
-      entry.score += 1 / (k + rank)
     })
   })
+  // Summed best rank first, so two passages holding the same ranks in
+  // different lists get bit-identical scores: float addition depends on
+  // order, and the tie-breaks below must not be decided by rounding.
+  for (const entry of fused.values()) {
+    entry.score = entry.ranks
+      .filter((rank): rank is number => rank !== null)
+      .sort((a, b) => a - b)
+      .reduce((sum, rank) => sum + 1 / (k + rank), 0)
+  }
   const bestRank = (entry: FusedItem<T>) =>
     Math.min(...entry.ranks.map((rank) => rank ?? Number.POSITIVE_INFINITY))
   return [...fused.values()]
