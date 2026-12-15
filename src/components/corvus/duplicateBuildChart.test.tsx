@@ -351,6 +351,90 @@ function Reply({
 
 const chartOnly = (body: string[]) => ['```mermaid', ...body, '```'].join('\n')
 
+describe('a title binds each series to its metric (#614 review)', () => {
+  it('uses a fixture whose two series differ', () => {
+    expect(okRows).toHaveLength(53)
+    expect(
+      okRows.filter((row) => row.mergedPullRequests !== row.publishedReleases),
+    ).toHaveLength(42)
+  })
+
+  it.each<[string, string[]]>([
+    [
+      'release counts titled as merged pull requests',
+      chartBody(okRows, 'Weekly merged pull requests', ['publishedReleases']),
+    ],
+    [
+      'merged counts titled as published releases',
+      chartBody(okRows, 'Weekly published releases', ['mergedPullRequests']),
+    ],
+    [
+      'both series under a title that names one',
+      chartBody(okRows, 'Weekly merged pull requests', [
+        'mergedPullRequests',
+        'publishedReleases',
+      ]),
+    ],
+    [
+      'one series under a title that names both',
+      chartBody(okRows, 'Weekly merged pull requests and published releases', [
+        'mergedPullRequests',
+      ]),
+    ],
+    [
+      'a second, unrelated title',
+      [
+        'xychart-beta',
+        'title "Fibonacci sequence"',
+        ...chartBody(okRows).slice(1),
+      ],
+    ],
+    [
+      'the same series twice under "Build activity"',
+      chartBody(okRows, 'Build activity', [
+        'mergedPullRequests',
+        'mergedPullRequests',
+      ]),
+    ],
+  ])('keeps %s, with its bubble', async (_label, body) => {
+    await expectChartKept(
+      ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
+      okRows,
+    )
+    expect(onlyDuplicateBuildChart(chartOnly(body), okRows)).toBe(false)
+    render(<Reply raw={chartOnly(body)} chartRows={okRows} />)
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('bubble').querySelector(MERMAID),
+      ).not.toBeNull(),
+    )
+  })
+
+  it.each<[string, string, Metric[]]>([
+    ['published releases', 'Weekly published releases', ['publishedReleases']],
+    ['merged pull requests', 'Weekly merged PRs', ['mergedPullRequests']],
+    [
+      'both, named',
+      'Weekly merged pull requests and published releases',
+      ['publishedReleases', 'mergedPullRequests'],
+    ],
+    [
+      'both, as Build activity',
+      'Build activity by week',
+      ['mergedPullRequests', 'publishedReleases'],
+    ],
+    ['one, as Build activity', 'Shipping activity', ['publishedReleases']],
+  ])('hides a copy of %s', async (_label, title, metrics) => {
+    const body = chartBody(okRows, title, metrics)
+    await expectChartHidden(
+      ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
+      1,
+      okRows,
+    )
+    expect(onlyDuplicateBuildChart(chartOnly(body), okRows)).toBe(true)
+  })
+})
+
 describe('a reply that is still streaming (#614 review)', () => {
   it('hides a copy once, when the reply ends, and never flickers', async () => {
     const body = chartBody(okRows, 'Build activity', [

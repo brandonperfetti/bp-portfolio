@@ -9,8 +9,17 @@ import type { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
 /** The weekly rows behind a native Build activity figure. */
 export type ShippingRows = ReturnType<typeof projectWeeklyShipping>['rows']
 
-const BUILD_CHART_TITLE =
-  /\b(?:merged (?:pull requests|prs)|published releases|(?:build|shipping) activity)\b/i
+// What a Build chart title names. A title that names one metric binds the
+// chart's one series to it; a title naming both, or Build activity in general,
+// binds each series to a metric of its own.
+const METRIC_TITLES = {
+  mergedPullRequests: /\bmerged (?:pull requests|prs)\b/i,
+  publishedReleases: /\bpublished releases\b/i,
+} as const
+const BUILD_ACTIVITY_TITLE = /\b(?:build|shipping) activity\b/i
+
+type Metric = keyof typeof METRIC_TITLES
+const METRICS = Object.keys(METRIC_TITLES) as Metric[]
 
 // The complete statements a Build chart copy is made of, each matched as a
 // whole line. A body line outside this set (prose an unclosed fence swallowed,
@@ -24,7 +33,34 @@ const XYCHART_STATEMENTS = [
   /^\s*(?:bar|line)\s+\[\s*\d+(?:\s*,\s*\d+)*\s*\]\s*$/,
 ]
 
-function matchesBuildSnapshot(block: string[], rows: ShippingRows): boolean {
+/**
+ * The metrics a chart's series must show, one series each, read from its
+ * only title; `undefined` when the title is missing, repeated or not Build's.
+ */
+function titledMetrics(statements: string[]): Metric[][] | undefined {
+  const titles = statements.filter((line) => /^\s*title\s+/.test(line))
+  if (titles.length !== 1) return undefined
+  const title = titles[0].replace(/^\s*title\s+/, '')
+  const named = METRICS.filter((metric) => METRIC_TITLES[metric].test(title))
+  // One named metric: exactly one series, and it is that metric.
+  if (named.length === 1) return [named]
+  // Both named: one series each, in either order.
+  if (named.length === 2) return [METRICS, [...METRICS].reverse()]
+  // "Build activity": one series of either metric, or one series each.
+  if (BUILD_ACTIVITY_TITLE.test(title))
+    return [
+      ...METRICS.map((metric) => [metric]),
+      METRICS,
+      [...METRICS].reverse(),
+    ]
+  return undefined
+}
+
+function matchesBuildSnapshot(
+  block: string[],
+  rows: ShippingRows,
+  allowed: Metric[][],
+): boolean {
   const axes = block.filter((line) => /^\s*x-axis\b/.test(line))
   const labels = /^\s*x-axis(?:\s+"[^"]*")?\s+\[([^\]]+)\]\s*$/
     .exec(axes[0] ?? '')?.[1]
@@ -35,34 +71,43 @@ function matchesBuildSnapshot(block: string[], rows: ShippingRows): boolean {
   const dates = labels.map((label) => label.trim().replace(/^"([^"]*)"$/, '$1'))
   if (!rows.every((row, index) => row.start === dates[index])) return false
 
-  const plots = block.filter((line) => /^\s*(?:bar|line)\b/.test(line))
-  const metrics = ['mergedPullRequests', 'publishedReleases'] as const
-  return (
-    plots.length > 0 &&
-    plots.length <= metrics.length &&
-    plots.every((plot) => {
-      const values = /^\s*(?:bar|line)\s+\[(\s*\d+(?:\s*,\s*\d+)*\s*)\]\s*$/
+  const series = block
+    .filter((line) => /^\s*(?:bar|line)\b/.test(line))
+    .map((plot) =>
+      /^\s*(?:bar|line)\s+\[(\s*\d+(?:\s*,\s*\d+)*\s*)\]\s*$/
         .exec(plot)?.[1]
         ?.split(',')
-        .map(Number)
-      return (
-        values?.length === rows.length &&
-        metrics.some((metric) =>
-          rows.every((row, index) => row[metric] === values[index]),
+        .map(Number),
+    )
+  // Each series is bound to the metric its title gave it, by position; one
+  // assignment must fit every series.
+  return allowed.some(
+    (metrics) =>
+      metrics.length === series.length &&
+      metrics.every((metric, index) => {
+        const values = series[index]
+        return (
+          values?.length === rows.length &&
+          rows.every((row, week) => row[metric] === values[week])
         )
-      )
-    })
+      }),
   )
 }
 
 /**
  * Whether a fenced code node is a Mermaid copy of the native Build figure:
- * an XY chart with a Build title whose week starts and counts match `rows`.
+ * an XY chart with one Build title whose week starts match `rows` and whose
+ * series each match the metric that title names.
  *
- * @remarks The match rules are the ones the raw-text removal used in the
+ * @remarks Built on the match rules the raw-text removal used in the
  * v2026.12.14 release cut (#585), read from the parsed node instead of from
- * lines. The parser has already stripped quote markers and list indentation,
- * so a chart matches the same way wherever it sits.
+ * lines; the parser has already stripped quote markers and list indentation,
+ * so a chart matches the same way wherever it sits. They are narrower: a
+ * title naming merged pull requests or published releases binds the chart's
+ * one series to that metric, a title naming both or "Build activity" binds
+ * each series to a metric of its own, and a second title keeps the chart. An
+ * ambiguous chart stays visible, because hiding a chart that says something
+ * the figure does not would hide content (#614 review).
  */
 export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
   if (node.lang?.toLowerCase() !== 'mermaid' || node.meta) return false
@@ -71,16 +116,15 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
     const trimmed = line.trim()
     return trimmed && !trimmed.startsWith('%%')
   })
-  return (
-    /^\s*xychart(?:-beta)?(?:\s|$)/i.test(statements[0] ?? '') &&
-    statements.every((line) =>
+  if (
+    !/^\s*xychart(?:-beta)?(?:\s|$)/i.test(statements[0] ?? '') ||
+    !statements.every((line) =>
       XYCHART_STATEMENTS.some((statement) => statement.test(line)),
-    ) &&
-    statements.some(
-      (line) => /^\s*title\s+/.test(line) && BUILD_CHART_TITLE.test(line),
-    ) &&
-    matchesBuildSnapshot(block, rows)
+    )
   )
+    return false
+  const allowed = titledMetrics(statements)
+  return !!allowed && matchesBuildSnapshot(block, rows, allowed)
 }
 
 /**
