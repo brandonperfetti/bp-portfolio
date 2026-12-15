@@ -1150,7 +1150,11 @@ text: removing lines from the text re-parses the blocks around them, which is
 why the v2026.12.14 text-based removal was turned off. Every other node renders
 as parsed, in a paragraph flow, a quote or a list item alike. The copy's slot
 keeps an empty `pre` that renders nothing, so a later code block in the same
-quote or item keeps its React key and is not remounted.
+quote or item keeps its React key and is not remounted. That `pre` carries a
+`data-hidden-build-chart-copy` mark. Streamdown sanitizes with GitHub's schema,
+which drops it, so a Build reply also passes Streamdown's default rehype
+plugins in order, with the sanitize schema allowing that one attribute on
+`pre`.
 
 The filter is a strict allowlist, narrow on purpose: a kept copy is harmless,
 hidden content is not. The rule is to hide only what Mermaid would draw as the
@@ -1201,13 +1205,20 @@ after folding case and each run of whitespace to one space.
   bound of 10^20 flattens every bar, and a 309-digit bound is Infinity. The
   title is `Count`, `Counts` or a Build or Shipping activity title, or names
   exactly the metrics of the series, in the title's form.
-- **Bars.** With no range, Mermaid runs the y-axis from the least to the
-  greatest count across every series, and draws a bar from the bottom of the
-  plot to its count. A chart with a `bar` series is hidden only when that
-  least count is 0 and the greatest is above 0. Weekly counts of 2, 3 and 4
-  are drawn with every week of 2 at zero height, and counts that are all 0
-  are drawn at half height, so both are kept. A `line` series has no such
-  rule: Mermaid draws every count as a point, a greater count higher.
+- **Range from 0.** The native figure's y-axis starts at 0: its Recharts
+  `YAxis` sets no domain, so it takes Recharts' default `[0, 'auto']`, up to
+  the greatest count rounded to a tick. With no range, Mermaid runs the
+  y-axis from the least to the greatest count across every series, bars and
+  lines alike. The two draw each count at the same share of the greatest
+  only when that least count is 0 and the greatest is above 0, so a chart is
+  hidden only then, whatever its series. Otherwise the least count sits on
+  the plot's bottom: weekly counts of 2, 3 and 4 draw every bar of 2 at zero
+  height, and a line of them draws every 2 at the bottom, where the native
+  figure draws it halfway up. Counts that are all 0 are drawn at half height.
+  All three are kept.
+- **Weeks shown.** The chart covers at least two weeks. Mermaid draws a line
+  of one week as a path of no length, with no point marker, where the native
+  figure draws a dot. The rule covers bars too.
 
 Anything else stays visible beside the figure, even when it repeats the data:
 for example one series under a title naming both, a series under the wrong
@@ -1220,12 +1231,17 @@ is gone and the rest of the HTML is unchanged.
 `duplicateBuildChart.mermaid.test.ts` reads each drawing rule with the Mermaid
 that Streamdown depends on, through its detector, parser and chart database,
 and checks the chart data it parses: every hidden case plots the snapshot's
-counts against its weeks on the range Mermaid takes from the data, from 0 for
-bars. Its SVG tests render the chart: every bar is at zero height or
-non-finite under the 10^20 and 309-digit ranges, a bar of the least count is
-at zero height when that count is above 0, bars of 0 alone are at half
-height, bars are proportional to their counts from 0, and a line of positive
-counts draws one point per week, in the counts' order. Both removal paths wait until the reply
+counts against its weeks on the range Mermaid takes from the data, from 0 to
+above it, over at least two weeks. Its SVG tests render the chart: every bar
+is at zero height or non-finite under the 10^20 and 309-digit ranges, a bar
+of the least count is at zero height when that count is above 0, bars of 0
+alone are at half height, and bars are proportional to their counts from 0.
+The last SVG test draws each case twice, in Mermaid and in the real
+`BuildShippingPlot` at a fixed size, and compares each mark's height as a
+share of the greatest count's. The fixture's weeks, as lines and as bars,
+and a line of two weeks of 0 and 3 match and are hidden. A line or bars of
+2, 3 and 4, a line of all 0 and a line of one week do not match and are
+kept. Both removal paths wait until the reply
 finishes streaming, so a copy shows while it streams and is hidden once, when
 it ends. A reply left with nothing once the copy is removed
 shows the figure with no message bubble; an unused link or footnote
@@ -1237,11 +1253,19 @@ When the bubble stays and the focused control was inside the hidden copy,
 such as its Copy Code button, focus moves the same way when the copy's block
 leaves the page. The reply's `pre` is Streamdown's own between two renderless
 markers that React removes with the block: the first records the focused
-element, and the second moves focus if that element left with the block and
-focus fell to the page body. Streamdown applies a new text's blocks in a
+element, and the second notes whether that element left with the block and
+focus fell to the page body. Focus moves to the figure only when the `pre`
+stays and its slot is now marked as a hidden copy; the `pre`'s layout effect
+does it, in the same commit. Streamdown applies a new text's blocks in a
 transition, so when the last text and the end of the stream arrive together,
 the copy goes one commit after the reply settles; the markers go with it. A
-control that stays keeps focus. A finished reply is checked once
+code block that stays visible can still remount: when a footnote arrives,
+Streamdown regroups the reply's blocks and every code block comes back with
+new elements. Its `pre` goes with it, and focus returns, after the commit, to
+the control at the same place in the code block of the same language and text
+at the same place among such blocks in the reply. When none matches, focus is
+left where it fell. A control that stays keeps focus. A finished reply is
+checked once
 per text and snapshot, not on every streamed token of a later reply. Build
 calls neither fetch repository files nor enqueue fresh GitHub reads. See
 `docs/SECURITY.md` § Corvus (AI chat).
