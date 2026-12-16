@@ -185,10 +185,11 @@ function allowedSeriesMetrics(
  * - the fence's language is `mermaid`, compared case-insensitively, with
  *   nothing after it;
  * - the first statement is `xychart` or `xychart-beta`, in lower case as
- *   Mermaid detects it, optionally `vertical`, and the rest are one `title`, one `x-axis`, at most one
- *   `y-axis` and one or two `bar` or `line` series of plain counts, besides
- *   blank lines and bare `%%` lines; a `%%` comment with any text, a `%%{`
- *   directive or a lone carriage return anywhere keeps the chart;
+ *   Mermaid detects it, optionally `vertical`, and the rest are one `title`,
+ *   one `x-axis`, at most one `y-axis` and one or two `bar` or `line` series
+ *   of plain counts, at most one of them `bar`, besides blank lines and bare
+ *   `%%` lines; a `%%` comment with any text, a `%%{` directive or a lone
+ *   carriage return anywhere keeps the chart;
  * - the x-axis comes before the first series: Mermaid binds a series written
  *   before it to the points 1, 2, … instead of the weeks;
  * - the title names merged pull requests, published releases, both, or Build
@@ -230,6 +231,12 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
   )
     return false
   if (statements.indexOf(xAxes[0]) > statements.indexOf(series[0])) return false
+  // Mermaid draws every bar series at the same place and width in each week,
+  // one over the other (11.17.0), so a taller bar covers a shorter one: bars
+  // of 2 under bars of 4 are not seen. The native figure sets each metric's
+  // bar beside the other's. Bars beside a line are both seen (#614 re-review
+  // 7).
+  if (series.filter((plot) => plot.plot === 'bar').length > 1) return false
 
   // With no range set, Mermaid's y-axis runs from the least to the greatest
   // count across every series, lines and bars alike (`setYAxisRangeFromPlotData`,

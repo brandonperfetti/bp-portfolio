@@ -147,6 +147,10 @@ function drawsTheFigure(
     weeks.length >= 2 &&
     plots.length >= 1 &&
     plots.length <= 2 &&
+    // Mermaid draws every bar series in the same place in each week, one over
+    // the other, where the native figure sets them side by side (#614
+    // re-review 7).
+    plots.filter((plot) => plot.type === 'bar').length <= 1 &&
     plots.every(
       (plot) =>
         plot.title === '' &&
@@ -236,14 +240,23 @@ const CASES: Record<string, Case> = {
     hidden: false,
     drawsTheFigure: false,
   },
-  'bars instead of lines': {
+  'bars of one series beside a line of the other': {
+    body: chart((lines) => [
+      ...lines.slice(0, 4),
+      line(merged, 'bar'),
+      line(releases),
+    ]),
+    hidden: true,
+    drawsTheFigure: true,
+  },
+  'two bar series, which Mermaid draws one over the other': {
     body: chart((lines) => [
       ...lines.slice(0, 4),
       line(merged, 'bar'),
       line(releases, 'bar'),
     ]),
-    hidden: true,
-    drawsTheFigure: true,
+    hidden: false,
+    drawsTheFigure: false,
   },
   'the diagram keyword in capitals, which Mermaid does not detect': {
     body: chart(([, ...rest]) => ['XYCHART-BETA', ...rest]),
@@ -425,17 +438,18 @@ async function barHeights(body: string) {
 describe('an explicit y-axis range, as Mermaid draws it (#614 re-review 3)', () => {
   stubGetBBox()
 
+  // One bar series: two would draw one over the other (#614 re-review 7).
   const bars = (range?: string) =>
     chart((lines) => [
       ...lines.slice(0, 3),
       range ? `y-axis "Count" ${range}` : 'y-axis "Count"',
       line(merged, 'bar'),
-      line(releases, 'bar'),
+      line(releases),
     ])
 
   it('draws the counts as bars without one', async () => {
     const heights = await barHeights(bars())
-    expect(heights).toHaveLength(rows.length * 2)
+    expect(heights).toHaveLength(rows.length)
     expect(
       heights.filter((height) => Number.isFinite(height) && height > 0),
     ).not.toHaveLength(0)
@@ -451,7 +465,7 @@ describe('an explicit y-axis range, as Mermaid draws it (#614 re-review 3)', () 
     'keeps the chart for %s, which erases every bar',
     async (_label, range) => {
       const heights = await barHeights(bars(range))
-      expect(heights).toHaveLength(rows.length * 2)
+      expect(heights).toHaveLength(rows.length)
       expect(
         heights.every((height) => height === 0 || !Number.isFinite(height)),
       ).toBe(true)
@@ -530,8 +544,42 @@ const METRIC_NAMES: Record<Metric, string> = {
   publishedReleases: 'Published releases',
 }
 
-/** A drawn series: each week's mark, and whether a reader sees any mark. */
-type Plotted = { shares: number[]; marked: boolean }
+/**
+ * A drawn series: each week's mark, whether a reader sees any mark, and, for
+ * bars, each week's horizontal span (`undefined` for a week with no bar).
+ */
+type Plotted = {
+  shares: number[]
+  marked: boolean
+  spans?: ([number, number] | undefined)[]
+}
+
+/** The horizontal span of an SVG element with `x` and `width`. */
+function spanOf(element: Element): [number, number] {
+  const x = Number(element.getAttribute('x'))
+  return [x, x + Number(element.getAttribute('width'))]
+}
+
+/**
+ * Whether two bar series share horizontal space in any week, so the one
+ * drawn later covers the other wherever it is taller.
+ */
+function barsOverlap(plotted: Plotted[]) {
+  const bars = plotted.flatMap((plot) => (plot.spans ? [plot.spans] : []))
+  return bars.some((spans, series) =>
+    bars.slice(series + 1).some((other) =>
+      spans.some((span, week) => {
+        const beside = other[week]
+        return (
+          span !== undefined &&
+          beside !== undefined &&
+          span[0] < beside[1] &&
+          beside[0] < span[1]
+        )
+      }),
+    ),
+  )
+}
 
 /** The `x,y` points of an SVG path. */
 function pointsOf(path: string | null | undefined) {
@@ -555,13 +603,14 @@ async function mermaidPlotted(body: string): Promise<Plotted[]> {
   ).map(([, y]) => y)
   const height = bottom - top
   return [...svg.querySelectorAll('g.plot > g')].map((plot) => {
-    if (plot.matches('[class^="bar-plot"]'))
+    if (plot.matches('[class^="bar-plot"]')) {
+      const bars = [...plot.querySelectorAll('rect')]
       return {
-        shares: [...plot.querySelectorAll('rect')].map(
-          (bar) => Number(bar.getAttribute('height')) / height,
-        ),
+        shares: bars.map((bar) => Number(bar.getAttribute('height')) / height),
         marked: true,
+        spans: bars.map(spanOf),
       }
+    }
     const points = pointsOf(plot.querySelector('path')?.getAttribute('d'))
     return {
       shares: points.map(([, y]) => (bottom - y) / height),
@@ -597,14 +646,16 @@ function nativePlotted(
       const name = `[name="${METRIC_NAMES[metric]}"]`
       if (presentation === 'bar') {
         const shares = chartRows.map(() => 0)
+        const spans: Plotted['spans'] = chartRows.map(() => undefined)
         for (const bar of container.querySelectorAll(
           `path.recharts-rectangle${name}`,
         )) {
           const x = Number(bar.getAttribute('x'))
           const week = Math.floor((x - left) / (width / chartRows.length))
           shares[week] = Number(bar.getAttribute('height')) / height
+          spans[week] = spanOf(bar)
         }
-        return [metric, { shares, marked: true }]
+        return [metric, { shares, marked: true, spans }]
       }
       const dots = [
         ...container.querySelectorAll(`circle.recharts-line-dot${name}`),
@@ -670,7 +721,10 @@ describe('Mermaid’s drawing against the native figure (#614 re-review 5)', () 
   const DRAWINGS: [string, ShippingRows, 'line' | 'bar', Metric[], boolean][] =
     [
       ['the fixture’s weeks as lines', rows, 'line', BOTH, true],
-      ['the fixture’s weeks as bars', rows, 'bar', BOTH, true],
+      ['the fixture’s merged weeks as bars', rows, 'bar', MERGED, true],
+      // Mermaid draws both bar series in the same place, one over the other
+      // (#614 re-review 7).
+      ['the fixture’s weeks as two bar series', rows, 'bar', BOTH, false],
       [
         'two weeks of 0 and 3, as a line',
         withMerged([0, 3]),
@@ -716,19 +770,55 @@ describe('Mermaid’s drawing against the native figure (#614 re-review 5)', () 
       const counts = metrics.map((metric) =>
         chartRows.map((row) => row[metric] ?? 0),
       )
+      // Every expected series is drawn, so an empty drawing cannot pass the
+      // comparison below (#614 re-review 7).
+      expect(mermaidMarks).toHaveLength(metrics.length)
       for (const plotted of [...mermaidMarks, ...nativeMarks])
         expect(plotted.shares).toHaveLength(chartRows.length)
+      expect(barsOverlap(nativeMarks)).toBe(false)
       const mermaidAt = effective(mermaidMarks, counts)
       const nativeAt = effective(nativeMarks, counts)
       const same =
         mermaidAt.every((at, mark) => Math.abs(at - nativeAt[mark]) < 1e-6) &&
-        [...mermaidMarks, ...nativeMarks].every((plotted) => plotted.marked)
+        [...mermaidMarks, ...nativeMarks].every((plotted) => plotted.marked) &&
+        !barsOverlap(mermaidMarks)
 
       expect(same).toBe(expected)
       expect(drawsTheFigure(await drawn(body), chartRows)).toBe(expected)
       expect(isDuplicateBuildChart(code(body), chartRows)).toBe(expected)
     },
   )
+
+  it('draws a second bar series over the first, covering a shorter bar', async () => {
+    // CodeRabbit's case (#614 re-review 7): merged 0, 2 and releases 1, 4.
+    // Mermaid puts week two's bar of 4 exactly over its bar of 2; the native
+    // figure sets them side by side.
+    const twoWeeks: ShippingRows = [
+      { ...rows[0], mergedPullRequests: 0, publishedReleases: 1 },
+      { ...rows[1], mergedPullRequests: 2, publishedReleases: 4 },
+    ]
+    const body = chartOf(twoWeeks, 'bar', BOTH)
+    const [first, second] = [
+      ...(await svgOf(body)).querySelectorAll('g[class^="bar-plot"]'),
+    ].map((plot) => [...plot.querySelectorAll('rect')])
+    expect(first).toHaveLength(2)
+    expect(second).toHaveLength(2)
+    const [under, over] = [first[1], second[1]]
+    expect(spanOf(over)).toEqual(spanOf(under))
+    expect(Number(over.getAttribute('height'))).toBeGreaterThan(
+      Number(under.getAttribute('height')),
+    )
+    // The later bar is painted over the earlier one in document order.
+    expect(
+      under.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    const native = nativePlotted(twoWeeks, 'bar')
+    expect(
+      barsOverlap([native.mergedPullRequests, native.publishedReleases]),
+    ).toBe(false)
+    expect(drawsTheFigure(await drawn(body), twoWeeks)).toBe(false)
+    expect(isDuplicateBuildChart(code(body), twoWeeks)).toBe(false)
+  })
 
   it('draws the native figure’s y-axis from 0', () => {
     // A count of 2 beside a greatest of 4 sits halfway up the plot.

@@ -640,6 +640,17 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
         series('mergedPullRequests', okRows, 'bar'),
       ],
     ],
+    [
+      // Mermaid draws them one over the other (#614 re-review 7).
+      'two bar series',
+      [
+        'xychart-beta',
+        'title "Build activity"',
+        weeks('"Week"'),
+        series('mergedPullRequests', okRows, 'bar'),
+        series('publishedReleases', okRows, 'bar'),
+      ],
+    ],
   ])('keeps %s', async (_label, body) => {
     await expectChartKept(
       ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
