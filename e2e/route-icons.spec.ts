@@ -38,9 +38,10 @@ const SKIP_REASON =
 
 /**
  * Every icon link in `<head>`, in document order, as
- * `"<rel> <path>[ <sizes>]"`. A link whose resolved URL is on another origin
- * is reported with its full URL instead of its path, so it can never match an
- * expected same-origin path.
+ * `"<rel> <path+query>[ <sizes>][ media=<media>]"`. The query is kept, so
+ * `/favicon.ico?variant=other` never passes for `/favicon.ico`. A link whose
+ * resolved URL is on another origin is reported with its full URL instead,
+ * so it can never match an expected same-origin path.
  */
 async function iconLinks(page: Page) {
   return page.evaluate(() =>
@@ -51,9 +52,14 @@ async function iconLinks(page: Page) {
     ).map((link) => {
       const url = new URL(link.href)
       const where =
-        url.origin === window.location.origin ? url.pathname : link.href
+        url.origin === window.location.origin
+          ? `${url.pathname}${url.search}`
+          : link.href
       const sizes = link.getAttribute('sizes')
-      return [link.rel, where, sizes].filter(Boolean).join(' ')
+      const media = link.getAttribute('media')
+      return [link.rel, where, sizes, media && `media=${media}`]
+        .filter(Boolean)
+        .join(' ')
     }),
   )
 }
@@ -98,17 +104,18 @@ test('/admin/login links the site favicon.ico ahead of Payload’s favicons', as
 }) => {
   const res = await page.goto('/admin/login')
   expect(res?.status()).toBe(200)
-  // Payload's two favicons are bundled assets with hashed names, so they are
-  // matched by shape; the site ICO is matched exactly.
+  // Payload's two favicons are bundled assets with hashed names, so only the
+  // hash is left open: the dark mark first with no media query, then the
+  // light mark for dark color schemes. The site ICO is matched exactly.
   await expect
     .poll(() => iconLinks(page))
     .toEqual([
       'icon /favicon.ico 48x48',
       expect.stringMatching(
-        /^icon \/_next\/\S+payload-favicon-\S+\.png 32x32$/,
+        /^icon \/_next\/static\/\S+\/payload-favicon-dark\.[a-z0-9]+\.png 32x32$/,
       ),
       expect.stringMatching(
-        /^icon \/_next\/\S+payload-favicon-\S+\.png 32x32$/,
+        /^icon \/_next\/static\/\S+\/payload-favicon-light\.[a-z0-9]+\.png 32x32 media=\(prefers-color-scheme: dark\)$/,
       ),
     ])
 })
