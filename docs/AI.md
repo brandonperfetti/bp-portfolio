@@ -1280,25 +1280,31 @@ shows the figure with no message bubble; an unused link or footnote
 definition counts as nothing. One that was empty before removal (`1.`, an
 empty list) keeps its bubble.
 
-Focus across a settling reply (#617). Corvus renders each reply as one
-Streamdown block from its first token (`parseReplyAsOneBlock` in
-`CorvusChat`). Streamdown's default splitter keys blocks by index and returns a
-reply with a footnote as one block, so a footnote in the last chunk used to
-remount every code block and drop a focused Copy Code button to `<body>`. With
-one block nothing regroups, and the renderer keys elements by tag and count, so
-text appended at the end never rekeys an earlier block; the cost, measured in
-jsdom, is about a tenth more render time per streamed token on a 3 KB reply.
-A control that really leaves, a hidden copy's Copy Code button or the Copy
+Focus across a settling reply (#617). Corvus keeps Streamdown's default block
+splitter. It keys blocks by index and parses a reply with a footnote (`[^1]`)
+as one block, so a footnote in the last chunk unmounts every block after the
+first and renders its content again inside the first: a focused Copy Code
+button is replaced by an identical one. `useReplyFocusRescue`
+(`src/components/corvus/useReplyFocusRescue.ts`) remembers the focused
+element while it is inside a reply, with a description of it: its kind, its
+label, its code block's language and text, and its position among identical
+controls in the reply. When a DOM change removes it and focus is on nothing,
+the hook focuses the equivalent control in the reply, without scrolling. A
+control with no equivalent, a hidden copy's Copy Code button or the Copy
 button of a bubble that goes, hands focus to the figure's **View source on
-Build** link (its **Weekly data** summary if there is no link):
-`useReplyFocusRescue` remembers the focused element while it is inside a
-reply and, when a DOM change removes it and focus is on nothing, focuses the
-figure without scrolling. Focus that was outside the reply, or that the reader
-moved to nothing themselves, is never moved. One known limit remains from
-#614's timing: when the last text and the end arrive together, Streamdown
-renders the previous text once with the settled plugins, so a chart that is an
-exact copy until its last line is hidden for one commit and comes back with a
-new button; focus then lands on the figure rather than on that button.
+Build** link (its **Weekly data** summary if there is no link). Focus that was
+outside the reply is never moved. Focus the reader moved to nothing, by a
+click or a `blur()`, is never moved either, however soon the control is
+removed after; only a blur in the same synchronous step as the removal cannot
+be told apart from it. Rendering a reply as one block from its first token
+would avoid the remount, but Streamdown memoises each element on its source
+position, so an earlier element would never re-render: a reference link
+whose definition arrives later stayed literal text, and each token re-parsed
+the whole reply. One known limit remains from #614's timing: when the last
+text and the end arrive together, Streamdown renders the previous text once
+with the settled plugins, so a chart that is an exact copy until its last line
+is hidden for one commit and comes back with different text; focus then lands
+on the figure rather than on its button.
 `CorvusChat.buildReplyStream.test.tsx` checks every case through the real
 `useChat` and Streamdown.
 

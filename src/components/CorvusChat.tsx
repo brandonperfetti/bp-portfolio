@@ -406,27 +406,6 @@ function CorvusReplyLink({
 const CORVUS_MARKDOWN_COMPONENTS = { a: CorvusReplyLink }
 
 /**
- * Streamdown's block splitter for a Corvus reply: the whole reply, as one
- * block (#617).
- *
- * @remarks Streamdown 2.5.0 splits a reply into top-level blocks, parses each
- * on its own and keys each by its index. A footnote reference or definition
- * (`[^1]`) makes its default splitter return the reply as ONE block instead,
- * because a footnote and its definition must share a parse. So when a footnote
- * arrives late, every block after the first is unmounted and its content
- * re-renders inside block 0: a focused Copy Code button leaves the page and
- * focus drops to `<body>`.
- *
- * One block from the first token means there is no regroup to happen. Within
- * the block, the renderer keys each element by its tag and its count among
- * same-tag siblings, so content appended at the end (a footnote section, more
- * paragraphs) never rekeys an earlier code block. The cost is that every
- * streamed token re-parses the whole reply rather than its last block; a
- * Corvus reply is a few kilobytes, and the remount it avoids is the bug.
- */
-const parseReplyAsOneBlock = (markdown: string) => [markdown]
-
-/**
  * Heading levels the agent header's name may render at.
  *
  * @remarks Deliberately a closed set of three rather than a hand-narrowed
@@ -546,8 +525,8 @@ export default function CorvusChat({
 }: CorvusChatProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
-  // A focused control that leaves a settling Build reply hands focus to the
-  // reply's figure rather than dropping it to `<body>` (#617).
+  // A focused control that a settling reply removes hands focus to its
+  // remounted equivalent, or to the reply's Build figure (#617).
   useReplyFocusRescue(cardRef)
   // The agent name's tag. Capitalised local because JSX reads a lowercase
   // identifier as a literal element name, not as a variable.
@@ -930,7 +909,6 @@ export default function CorvusChat({
                           <Streamdown
                             className={reply.className}
                             components={CORVUS_MARKDOWN_COMPONENTS}
-                            parseMarkdownIntoBlocksFn={parseReplyAsOneBlock}
                             remarkPlugins={reply.remarkPlugins}
                           >
                             {text}

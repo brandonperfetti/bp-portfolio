@@ -15,14 +15,16 @@ import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
  *
  * @remarks Two things used to drop focus to `<body>` when a reply ended:
  *
- * - a footnote in the last chunk made Streamdown regroup the reply into one
- *   block and remount every code block in it. Corvus now renders a reply as
- *   one block from its first token, so nothing regroups and the focused
- *   button stays (`parseReplyAsOneBlock`);
+ * - a footnote in the last chunk makes Streamdown regroup the reply into one
+ *   block and remount every code block after the first block. Focus now moves
+ *   to the remounted block's equivalent button (`useReplyFocusRescue`);
  * - #610 hides a Mermaid copy of the native Build chart, or drops a bubble
- *   that held only the copy, and the focused control goes with it. Focus now
- *   moves to the figure's "View source on Build" link
- *   (`useReplyFocusRescue`).
+ *   that held only the copy, and the focused control goes with it. With no
+ *   equivalent, focus moves to the figure's "View source on Build" link.
+ *
+ * The reply keeps Streamdown's default block splitter: rendering it as one
+ * block would avoid the remount but leaves earlier elements stale, which the
+ * reference-link case at the end checks.
  *
  * When the remaining counts, the closing fence and the end of the stream come
  * in one chunk, the reply settles in the same commit as its text changes, and
@@ -265,6 +267,23 @@ describe('a hidden copy of the Build chart, with focus on one of its controls (#
     await settle()
     expect(document.activeElement).toBe(document.body)
   })
+
+  it('leaves focus alone when a blur comes just before the removal', async () => {
+    // Focus moved to nothing while the button was still on the page, and the
+    // button left in a microtask, before any timer could run: the blur was
+    // the reader's, so focus stays on `<body>`.
+    await ask()
+
+    await waitFor(() => expect(chartCopyCode()).not.toBeNull())
+    const copyCode = chartCopyCode()!
+    copyCode.focus()
+    copyCode.blur()
+    expect(copyCode.isConnected).toBe(true)
+    await Promise.resolve().then(() => copyCode.remove())
+    expect(copyCode.isConnected).toBe(false)
+    await settle()
+    expect(document.activeElement).toBe(document.body)
+  })
 })
 
 describe('a code block that stays visible when a footnote ends the reply (#617)', () => {
@@ -283,7 +302,7 @@ describe('a code block that stays visible when a footnote ends the reply (#617)'
       COPY,
     ],
   ])(
-    'keeps the same Copy Code button, and focus on it, for %s',
+    'moves focus to the remounted Copy Code button for %s',
     async (_label, language, code, after) => {
       stream = controlledResponse(
         [
@@ -316,19 +335,58 @@ describe('a code block that stays visible when a footnote ends the reply (#617)'
           expect(document.body).not.toHaveTextContent('xychart-beta'),
         )
       await settle()
-      // The same element, still connected and still focused: the footnote
-      // did not regroup the reply, so the block was not remounted.
-      expect(blockCopyCode()).toBe(copyCode)
-      expect(copyCode.isConnected).toBe(true)
-      expect(document.activeElement).toBe(copyCode)
+      // The footnote regrouped the reply and remounted the block; focus is on
+      // the new block's Copy Code button, not on `<body>`.
+      expect(copyCode.isConnected).toBe(false)
+      expect(blockCopyCode()).not.toBeNull()
+      expect(document.activeElement).toBe(blockCopyCode())
     },
   )
+
+  it('moves focus to the same one of two identical blocks', async () => {
+    stream = controlledResponse(
+      [
+        'A summary.',
+        '',
+        '```sh',
+        'pnpm test',
+        '```',
+        '',
+        '```sh',
+        'pnpm test',
+        '```',
+      ].join('\n'),
+      FOOTNOTE,
+    )
+    const shCopyCodes = () =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          `[data-streamdown="code-block"][data-language="sh"] ${COPY_CODE}`,
+        ),
+      )
+    await ask()
+
+    await waitFor(() => expect(shCopyCodes()).toHaveLength(2))
+    const second = shCopyCodes()[1]!
+    second.focus()
+
+    stream.finish()
+
+    await waitFor(() =>
+      expect(screen.getByText('From Build.')).toBeInTheDocument(),
+    )
+    await settle()
+    expect(second.isConnected).toBe(false)
+    expect(shCopyCodes()).toHaveLength(2)
+    expect(document.activeElement).toBe(shCopyCodes()[1])
+  })
 
   it('keeps focus on a Mermaid block from model HTML, beside a real copy that goes', async () => {
     // Model HTML may carry an old hidden-copy mark and a code element with the
     // copy's exact text. Streamdown renders it as a Mermaid code block, which
     // the plugin never touches. The real copy beside it is hidden in the same
-    // commit; the block from model HTML stays, and so does focus.
+    // commit; the block from model HTML stays (remounted by the footnote), and
+    // focus stays on its Copy Code button.
     const body = COPY.split('\n').slice(1, -1).join('\n')
     stream = controlledResponse(
       [
@@ -361,8 +419,7 @@ describe('a code block that stays visible when a footnote ends the reply (#617)'
       expect(document.querySelectorAll(MERMAID)).toHaveLength(1),
     )
     await settle()
-    expect(copyCode.isConnected).toBe(true)
-    expect(document.activeElement).toBe(copyCode)
+    expect(document.activeElement).toBe(firstCopyCode())
   })
 })
 
@@ -398,5 +455,45 @@ describe('a chart that is a copy until its last line arrives with the end (#617 
     expect(chartCopy()).not.toBeNull()
     expect(copyCode.isConnected).toBe(false)
     expect(sourceLink()).toHaveFocus()
+  })
+})
+
+describe('a reference definition that arrives with the end of the reply', () => {
+  it('resolves a reference link in an earlier quote', async () => {
+    // The definition and a footnote arrive in the last chunk. The quote was
+    // rendered long before; it must still re-render with the link resolved,
+    // not keep `[the guide][docs]` as literal text.
+    stream = controlledResponse(
+      [
+        'A summary.',
+        '',
+        '> Read [the guide][docs].',
+        '',
+        '```sh',
+        'pnpm test',
+        '```',
+      ].join('\n'),
+      '\n\n[docs]: https://example.org/guide' + FOOTNOTE,
+    )
+    await ask()
+
+    await waitFor(() =>
+      expect(document.querySelector('blockquote')).toHaveTextContent(
+        'Read [the guide][docs].',
+      ),
+    )
+
+    stream.finish()
+
+    await waitFor(() =>
+      expect(screen.getByText('From Build.')).toBeInTheDocument(),
+    )
+    await settle()
+    const quote = document.querySelector('blockquote')!
+    expect(quote).toHaveTextContent('Read the guide.')
+    expect(quote).not.toHaveTextContent('[docs]')
+    expect(
+      screen.getByRole('button', { name: 'the guide' }),
+    ).toBeInTheDocument()
   })
 })
