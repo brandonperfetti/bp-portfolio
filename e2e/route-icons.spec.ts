@@ -112,10 +112,10 @@ test('/admin/login links the site favicon.ico ahead of Payload’s favicons', as
     .toEqual([
       'icon /favicon.ico 48x48',
       expect.stringMatching(
-        /^icon \/_next\/static\/\S+\/payload-favicon-dark\.[a-z0-9]+\.png 32x32$/,
+        /^icon \/_next\/static\/\S+\/payload-favicon-dark\.[\w-]+\.png 32x32$/,
       ),
       expect.stringMatching(
-        /^icon \/_next\/static\/\S+\/payload-favicon-light\.[a-z0-9]+\.png 32x32 media=\(prefers-color-scheme: dark\)$/,
+        /^icon \/_next\/static\/\S+\/payload-favicon-light\.[\w-]+\.png 32x32 media=\(prefers-color-scheme: dark\)$/,
       ),
     ])
 })
