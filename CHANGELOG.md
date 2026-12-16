@@ -12,6 +12,72 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.16
+
+Corvus finds a passage by its exact words as well as by its meaning. A
+Mermaid copy of the Build chart is hidden when it only repeats the native
+figure. The contact route can take posts from bpOS, switched off until its
+allowlist is set.
+
+Release PR [#618](https://github.com/brandonperfetti/bp-portfolio/pull/618) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.16).
+
+**Visitors**
+
+- **Corvus finds exact names.** Retrieval runs a keyword search beside the
+  vector search and merges the two by rank. A tool, repository, file or
+  product name that appears in one passage can now reach the answer even when
+  its meaning ranks it lower. The similarity floor is unchanged, so a question
+  with no close passage still gets a decline (#616).
+- **A duplicate Build chart is hidden.** When Corvus shows the native Build
+  activity figure and its reply also draws the same chart in Mermaid, the copy
+  is hidden once the reply finishes. Everything around it renders as written.
+  The copy is hidden only when it is a true duplicate: Mermaid would draw it
+  as the same chart, with the figure's metric, weeks and counts. Any other
+  chart stays visible. A reply that holds nothing but the copy shows no
+  bubble, and Copy still copies the whole reply (#614).
+
+**External clients**
+
+- bpOS's Contact app can post to `/api/contact` from its own origin, with the
+  same rate limit, Turnstile check and validation as the site's form. This is
+  inert while `BPOS_CONTACT_ALLOWED_ORIGINS` is unset: every request is
+  answered exactly as before, and the bpOS origin is refused. The variable can
+  enable only bpOS's approved `https:` origins; Corvus's chat route is
+  unchanged (#613).
+
+**Developers**
+
+- One migration runs in the production build:
+  `20261215_200000_corvus_keyword_search` adds a stored generated
+  `search_tsv` column and a GIN index to `corvus_embeddings`. It writes no
+  data. Adding the column rewrites the table once under a brief lock, and a
+  chat turn that arrives then waits, bounded by retrieval's 5 s timeout.
+  Rollback: `CORVUS_DISABLE_HYBRID=true` and a redeploy return retrieval to
+  vector-only with no code change. `down` drops the index and the column,
+  losing nothing, because the column is derived. Without the column, the
+  keyword query fails, logs, and Corvus answers from the vector search alone
+  (#616).
+- Code, tests, fixtures and docs use a neutral sample employer, and the eval
+  fixtures and their datasets changed together. The Resume fallback, shown
+  only when Work History is empty, uses a placeholder for its current role.
+  The one-time CMS seed no longer carries that role (#612).
+- Commit IDs quoted in the docs, this changelog and test comments point at
+  commits in the current history (#611).
+- New dependencies: `unified` and `remark-parse`, at the versions Streamdown
+  already resolved, and dev `@types/mdast` (#614).
+
+**Known limits**
+
+- Contact CORS is off in every deployment. Turning it on: set
+  `BPOS_CONTACT_ALLOWED_ORIGINS` in production to the bpOS origin, and add
+  that host to the Turnstile widget's allowed hostnames (#571).
+- A keyword match whose passage the embedding scores under the floor is still
+  held out. Admitting one would change the decline rule, so it is a proposed
+  follow-up (#616).
+- A Mermaid chart that draws the Build data another way, such as bars beside
+  the native line chart, stays beside the figure by design (#614).
+
 ## v2026.12.14
 
 Line breaks in articles and case studies stay where the editor put them.
