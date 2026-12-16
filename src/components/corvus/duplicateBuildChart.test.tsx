@@ -651,6 +651,18 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
         series('publishedReleases', okRows, 'bar'),
       ],
     ],
+    [
+      // The native figure draws every series as bars or every series as
+      // lines, never both (#614 re-review 9).
+      'bars of one series before a line of the other',
+      [
+        'xychart-beta',
+        'title "Build activity by week"',
+        weeks('"Week"'),
+        series('mergedPullRequests', okRows, 'bar'),
+        series('publishedReleases'),
+      ],
+    ],
   ])('keeps %s', async (_label, body) => {
     await expectChartKept(
       ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
@@ -750,16 +762,6 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
         weeks('"Week"'),
         series('mergedPullRequests'),
       ].map((line) => line + '\r'),
-    ],
-    [
-      'bars of one series beside a line of the other, whose least count is 0',
-      [
-        'xychart-beta',
-        'title "Build activity by week"',
-        weeks('"Week"'),
-        series('mergedPullRequests', okRows, 'bar'),
-        series('publishedReleases'),
-      ],
     ],
     [
       'a y-axis naming both series under Shipping activity',
