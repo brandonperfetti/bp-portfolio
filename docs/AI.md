@@ -1951,11 +1951,14 @@ previous-turn search fails, the turn keeps the passages its own search found
 instead of dropping to `[]`; only a failure of the first search takes the paths
 above.
 
-A query that "misses" is a real path, not a theoretical one.
-`applySimilarityFloor` over-fetches 4× and discards everything under
-`CORVUS_SIMILARITY_FLOOR` (0.35, a constant, not an env knob), because a
-distance-sorted `LIMIT 5` always returns five rows if five rows exist, however
-unrelated — a vector index has no notion of "no match".
+A query that "misses" is a real path, not a theoretical one. `searchWindow`
+over-fetches 4× in both the vector and the keyword query, and
+`applyHybridFloor` discards every passage whose cosine is under
+`CORVUS_SIMILARITY_FLOOR` (0.35, a constant, not an env knob), whichever list
+found it, because a distance-sorted `LIMIT 5` always returns five rows if five
+rows exist, however unrelated — a vector index has no notion of "no match".
+`applySimilarityFloor` is the vector-only reference the tests hold
+`applyHybridFloor` to; production does not call it.
 
 **The keyword query (#615) degrades to the vector rows.** A failure or
 timeout of the full-text query logs and answers from the vector search alone,
