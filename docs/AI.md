@@ -1153,10 +1153,12 @@ keeps an empty `pre` that renders nothing, so a later code block in the same
 quote or item keeps its React key and is not remounted. That `pre` carries no
 mark. The rendered Markdown never says what was hidden, so model HTML cannot
 claim it, and a Build reply keeps Streamdown's default rehype plugins and
-sanitize schema. The plugin's only option is `{ rows }`, the weekly rows of the
+sanitize schema. The plugin receives only `{ rows }`, the weekly rows of the
 reply's Build snapshot. Streamdown 2.5.0 caches one processor per plugin list,
-keyed by each plugin's name and its option serialized as JSON, so the key holds
-the rows: two replies with different snapshots never share a processor.
+keyed by each plugin's name and its option serialized as JSON, so replies whose
+serialized rows differ use different cache keys. A refreshed snapshot with a new
+`asOf` but identical rows can share a processor safely: the plugin never reads
+`asOf`, so the processor hides exactly what it would have hidden.
 
 The filter is a strict allowlist, narrow on purpose: a kept copy is harmless,
 hidden content is not. The rule is to hide only what Mermaid would draw as the
@@ -1199,15 +1201,13 @@ after folding case and each run of whitespace to one space.
   metric's counts. A title naming both metrics requires two series, one per
   metric, in either order. A `Build activity` or `Shipping activity` title
   allows one series of either metric, or two series with one metric each.
-  At most one series is `bar`. Mermaid 11.17.0 draws every bar series at the
-  same place and width in each week, one over the other, so a taller bar
-  covers a shorter one; the native figure sets each metric's bar beside the
-  other's. Two bar series keep the chart. A `bar` comes before any `line`:
-  Mermaid paints its series in statement order, so bars written after a line
-  cover it, and a week's bar of 4 hides that week's point of 1. The native
-  figure's Recharts `ComposedChart` (3.10.1) paints every line over every bar,
-  whatever their order, so only bars written first are drawn as it layers
-  them. A line before the bars keeps the chart.
+  Every series has the same kind: the native figure draws every series as
+  bars or every series as lines, never both, so a chart with a `bar` and a
+  `line`, in either order, keeps the chart. At most one series is `bar`.
+  Mermaid 11.17.0 draws every bar series at the same place and width in each
+  week, one over the other, so a taller bar covers a shorter one; the native
+  figure sets each metric's bar beside the other's. Two bar series keep the
+  chart. So a hidden chart has one `bar` series or one or two `line` series.
 - **Y-axis.** The `y-axis`, if any, is a title alone. Any explicit range
   (`a --> b`) keeps the chart, wherever the statement sits, even one that
   holds every count: Mermaid draws with it in place of the data's range, and
@@ -1255,11 +1255,10 @@ a week. The fixture's weeks as lines, its merged weeks as bars and a line of
 two weeks of 0 and 3 match and are hidden. Two bar series, a line or bars of
 2, 3 and 4, a line of all 0 and a line of one week do not match and are
 kept. A further SVG test draws merged 0, 2 and releases 1, 4 as two bar
-series: Mermaid places week two's bar of 4 exactly over its bar of 2. Paint
-order is checked in the SVG's document order: Mermaid's bars written after a
-line follow its path and cover the fixture's 2026-02-09 point of 1 with a bar
-of 4, bars written first precede the path, and a Recharts `ComposedChart`
-puts its line curve after its bars even when the `Line` is declared first.
+series: Mermaid places week two's bar of 4 exactly over its bar of 2.
+Another renders the real `BuildShippingPlot` as bars and as lines, finds only
+bars in the one and only line curves in the other, and keeps a chart of bars
+and a line in either order.
 Both removal paths wait until the reply
 finishes streaming, so a copy shows while it streams and is hidden once, when
 it ends. A reply left with nothing once the copy is removed
