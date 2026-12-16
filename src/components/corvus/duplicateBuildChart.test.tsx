@@ -1284,7 +1284,7 @@ describe('a lone carriage return (#614 re-review 11)', () => {
     // parses the block, so the plugin alone would hide this chart. The rule
     // is read from the reply text instead.
     expect(withCr).toContain('"\rx-axis')
-    expect(withCr.replace('\r', '\n')).toBe(withLf)
+    expect(withCr.replaceAll('\r', '\n')).toBe(withLf)
     await expectChartHidden(withProse(withCr))
   })
 
