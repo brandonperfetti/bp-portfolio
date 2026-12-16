@@ -39,6 +39,7 @@ vi.mock('@/lib/cms/siteSettingsRepo', () => ({
 }))
 vi.mock('@/lib/site', () => ({
   getSiteUrl: () => 'https://example.com',
+  DEFAULT_SOCIAL_IMAGE: '/default-social.png',
 }))
 
 // Probes for the explorer, page-builder blocks, layout, and share control. The
@@ -85,7 +86,7 @@ vi.mock('@/components/SimpleLayout', () => ({
   ),
 }))
 
-import ArticlesIndex from '@/app/(frontend)/articles/page'
+import ArticlesIndex, { generateMetadata } from '@/app/(frontend)/articles/page'
 
 const scriptText = (container: HTMLElement) =>
   Array.from(container.querySelectorAll('script[type="application/ld+json"]'))
@@ -188,5 +189,14 @@ describe('articles route — section paths for the explorer (#154)', () => {
     render(await ArticlesIndex())
 
     expect(getTopicSectionPaths).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('articles route — tab icon (#574)', () => {
+  it('sets no icons of its own, so the root layout’s site favicon applies', async () => {
+    // Only /corvus overrides `icons`; a route that set any would replace the
+    // site favicon set wholesale (Next merges metadata shallowly).
+    const meta = await generateMetadata()
+    expect(meta).not.toHaveProperty('icons')
   })
 })
