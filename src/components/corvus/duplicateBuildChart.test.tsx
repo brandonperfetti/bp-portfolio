@@ -92,18 +92,83 @@ const replyView = (
 
 const MERMAID = '[data-streamdown="code-block"][data-language="mermaid"]'
 
+/** Elements a browser lays out as blocks, so whitespace beside them collapses. */
+const BLOCK_TAGS = new Set([
+  'ADDRESS',
+  'ARTICLE',
+  'ASIDE',
+  'BLOCKQUOTE',
+  'DD',
+  'DETAILS',
+  'DIV',
+  'DL',
+  'DT',
+  'FIGCAPTION',
+  'FIGURE',
+  'FOOTER',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'HEADER',
+  'HR',
+  'LI',
+  'MAIN',
+  'NAV',
+  'OL',
+  'P',
+  'PRE',
+  'SECTION',
+  'SUMMARY',
+  'TABLE',
+  'TBODY',
+  'TD',
+  'TFOOT',
+  'TH',
+  'THEAD',
+  'TR',
+  'UL',
+])
+
+const isBlank = (node: Node | null) =>
+  node?.nodeType === Node.COMMENT_NODE ||
+  (node?.nodeType === Node.TEXT_NODE && !node.textContent?.trim())
+
+/** The nearest sibling that is not blank text or a comment, one way. */
+function neighbour(node: Node, way: 'previousSibling' | 'nextSibling') {
+  let next = node[way]
+  while (next && isBlank(next)) next = next[way]
+  return next
+}
+
+/** A parent's edge, or a block element: whitespace beside it renders nothing. */
+const isBlockEdge = (node: Node | null) =>
+  !node ||
+  (node.nodeType === Node.ELEMENT_NODE &&
+    BLOCK_TAGS.has((node as Element).tagName))
+
 // Whitespace text between block elements follows the parent's child count,
 // which loses one entry with the chart; it does not change what renders. Only
-// those whitespace-only nodes go: text inside a `pre` or `code` keeps every
-// space and line break, so a code block that loses one fails the comparison
-// (#618 review).
+// those whitespace-only nodes go: one with a block element on one side and a
+// block element or the parent's edge on the other (#618 review). Whitespace
+// beside an inline element is a space a reader sees, so `<strong>one</strong>
+// <strong>two</strong>` stays apart from `<strong>one</strong><strong>two
+// </strong>`, and text inside a `pre` or `code` keeps every space and line
+// break, so a code block that loses one fails the comparison.
 function normalize(container: HTMLElement) {
   const copy = container.cloneNode(true) as HTMLElement
   const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT)
   const blanks: Text[] = []
-  for (let node = walker.nextNode(); node; node = walker.nextNode())
-    if (!node.textContent?.trim() && !node.parentElement?.closest('pre, code'))
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.textContent?.trim() || node.parentElement?.closest('pre, code'))
+      continue
+    const before = neighbour(node, 'previousSibling')
+    const after = neighbour(node, 'nextSibling')
+    if ((before || after) && isBlockEdge(before) && isBlockEdge(after))
       blanks.push(node as Text)
+  }
   blanks.forEach((node) => node.remove())
   return copy.innerHTML
 }
@@ -1372,4 +1437,30 @@ describe('a lone carriage return (#614 re-review 11)', () => {
       expect(screen.getByTestId('bubble').querySelector(MERMAID)).toBeNull()
     },
   )
+})
+
+describe('the comparison these cases use (#618 review)', () => {
+  const html = (markup: string) => {
+    const container = document.createElement('div')
+    container.innerHTML = markup
+    return normalize(container)
+  }
+
+  it('keeps a space between two inline elements', () => {
+    expect(html('<p><strong>one</strong> <strong>two</strong></p>')).not.toBe(
+      html('<p><strong>one</strong><strong>two</strong></p>'),
+    )
+  })
+
+  it('drops only whitespace between block elements', () => {
+    expect(html('<ul>\n<li>one</li>\n<li>two</li>\n</ul>\n<p>three</p>')).toBe(
+      html('<ul><li>one</li><li>two</li></ul><p>three</p>'),
+    )
+  })
+
+  it('keeps every space inside code', () => {
+    expect(html('<pre><code>a\n\n</code></pre>')).not.toBe(
+      html('<pre><code>a\n</code></pre>'),
+    )
+  })
 })
