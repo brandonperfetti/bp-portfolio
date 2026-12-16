@@ -46,8 +46,8 @@ The root layout sets the site's tab and home-screen icons from `SITE_ICONS`
 the apple-touch-icon. Every route gets that set except `/corvus`, whose
 `generateMetadata` sets `icons: CORVUS_ICONS`: the Corvus mark (the
 `/projects` card's logo) at 32 and 16 px, plus its own apple-touch-icon. The
-manifest and PWA icons (`src/app/manifest.ts`) and the Open Graph image stay
-the site's on every route.
+manifest and PWA icons (`src/app/manifest.ts`) stay the site's on every route,
+and the icon change leaves each route's Open Graph image as it was.
 
 - **A route's `icons` replaces the whole set.** Next merges metadata from
   nested segments shallowly, so a page that sets `icons` drops every site icon,
