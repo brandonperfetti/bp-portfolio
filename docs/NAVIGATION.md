@@ -27,7 +27,7 @@ copyright line is hard-coded.
 | `/projects/[slug]`                         | Project with a case study     | 404 without one (#582)               |
 | `/tech`                                    | TechStack + GitHub signals    | `q`/`category`/`sort` + `page`       |
 | `/uses`                                    | Uses collection               | Shares tech viz cards; `page`        |
-| `/corvus`                                  | —                             | AI chat surface                      |
+| `/corvus`                                  | —                             | AI chat; own tab icon (#574)         |
 | `/thank-you`                               | —                             | Post-contact landing                 |
 | `/newsletter/confirm`                      | —                             | Double opt-in Confirm button (#411)  |
 | `/sign-in`, `/sign-up`, `/account`         | Clerk                         | Render only when Clerk enabled       |
