@@ -1199,6 +1199,10 @@ after folding case and each run of whitespace to one space.
   metric's counts. A title naming both metrics requires two series, one per
   metric, in either order. A `Build activity` or `Shipping activity` title
   allows one series of either metric, or two series with one metric each.
+  At most one series is `bar`. Mermaid 11.17.0 draws every bar series at the
+  same place and width in each week, one over the other, so a taller bar
+  covers a shorter one; the native figure sets each metric's bar beside the
+  other's. Two bar series keep the chart. Bars beside a line are both seen.
 - **Y-axis.** The `y-axis`, if any, is a title alone. Any explicit range
   (`a --> b`) keeps the chart, wherever the statement sits, even one that
   holds every count: Mermaid draws with it in place of the data's range, and
@@ -1240,10 +1244,13 @@ of the least count is at zero height when that count is above 0, bars of 0
 alone are at half height, and bars are proportional to their counts from 0.
 The last SVG test draws each case twice, in Mermaid and in the real
 `BuildShippingPlot` at a fixed size, and compares each mark's height as a
-share of the greatest count's. The fixture's weeks, as lines and as bars,
-and a line of two weeks of 0 and 3 match and are hidden. A line or bars of
+share of the greatest count's, after checking that Mermaid drew every
+expected series, and checks that no two bar series share horizontal space in
+a week. The fixture's weeks as lines, its merged weeks as bars and a line of
+two weeks of 0 and 3 match and are hidden. Two bar series, a line or bars of
 2, 3 and 4, a line of all 0 and a line of one week do not match and are
-kept. Both removal paths wait until the reply
+kept. A further SVG test draws merged 0, 2 and releases 1, 4 as two bar
+series: Mermaid places week two's bar of 4 exactly over its bar of 2. Both removal paths wait until the reply
 finishes streaming, so a copy shows while it streams and is hidden once, when
 it ends. A reply left with nothing once the copy is removed
 shows the figure with no message bubble; an unused link or footnote
