@@ -365,18 +365,9 @@ describe('CorvusChat', () => {
     if (activity?.state !== 'output-available')
       throw new Error('Expected a Build result')
     const { rows } = activity.output.chart
-    // The reply's own plugin list, recording into the reply's own record
-    // (#614 re-review 6).
     const plugins = streamdownPlugins.last as unknown[]
-    expect(plugins).toContainEqual([
-      remarkHideDuplicateBuildChart,
-      { rows, hidden: expect.objectContaining({ id: expect.any(String) }) },
-    ])
-    const [, { hidden }] = plugins.at(-1) as [
-      unknown,
-      { hidden: Parameters<typeof remarkPluginsForBuildReply>[1] },
-    ]
-    expect(plugins).toBe(remarkPluginsForBuildReply(rows, hidden))
+    expect(plugins).toContainEqual([remarkHideDuplicateBuildChart, { rows }])
+    expect(plugins).toBe(remarkPluginsForBuildReply(rows))
     // Streamdown's default rehype plugins, and its sanitize schema, stand.
     expect(streamdownPlugins.rehype).toBeUndefined()
     expect(screen.getByText(/A real answer/)).toHaveTextContent(

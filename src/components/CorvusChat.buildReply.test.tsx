@@ -60,10 +60,7 @@ function shippingChart() {
   return projectWeeklyShipping(input)
 }
 
-function buildAnswer(
-  text: string,
-  sourceUrl = 'https://build.brandonperfetti.com/dashboard/activity?range=365',
-) {
+function buildAnswer(text: string) {
   const chart = shippingChart()
   return {
     id: 'build-answer',
@@ -78,7 +75,8 @@ function buildAnswer(
           status: 'ok' as const,
           presentation: 'line' as const,
           chart,
-          sourceUrl,
+          sourceUrl:
+            'https://build.brandonperfetti.com/dashboard/activity?range=365',
         },
       },
     ],
@@ -202,8 +200,8 @@ describe.each(Object.keys(PLACEMENTS) as Placement[])(
 const COPY_CODE = '[data-streamdown="code-block-copy-button"]'
 
 /** Streams `text` beside the figure until its copy renders, then ends it. */
-async function streamThenFinish(text: string, sourceUrl?: string) {
-  chatState.messages = [buildAnswer(text, sourceUrl)]
+async function streamThenFinish(text: string) {
+  chatState.messages = [buildAnswer(text)]
   chatState.status = 'streaming'
   const view = render(<CorvusChat />)
   await waitFor(() => expect(chartCopy()).not.toBeNull())
@@ -246,46 +244,11 @@ describe('a code block that stays beside a hidden copy (#614 re-review 2)', () =
 })
 
 describe('a reply that only redraws the figure, when it settles (#614 CodeRabbit review)', () => {
-  const chartOnly = () => copyLines().join('\n')
   const messageCopy = () =>
     document.querySelector<HTMLElement>('[data-slot="message-copy-button"]')
 
-  it.each([
-    ['its Copy button', messageCopy],
-    [
-      'a control inside the bubble',
-      () => document.querySelector<HTMLElement>(`${MERMAID} ${COPY_CODE}`),
-    ],
-  ])(
-    'moves focus from %s to the figure’s source link',
-    async (_label, focused) => {
-      const finish = await streamThenFinish(chartOnly())
-      await waitFor(() => expect(focused()).not.toBeNull())
-      focused()!.focus()
-
-      finish()
-
-      await waitFor(() => expect(messageCopy()).toBeNull())
-      expect(chartCopy()).toBeNull()
-      expect(document.activeElement).toBe(
-        screen.getByRole('button', { name: 'View source on Build' }),
-      )
-    },
-  )
-
-  it('moves focus to the weekly data when the source link cannot take it', async () => {
-    const finish = await streamThenFinish(chartOnly(), '')
-    expect(screen.getByText('View source on Build').tagName).toBe('SPAN')
-    messageCopy()!.focus()
-
-    finish()
-
-    await waitFor(() => expect(messageCopy()).toBeNull())
-    expect(document.activeElement).toBe(screen.getByText('Weekly data'))
-  })
-
   it('leaves focus alone when it is outside the bubble', async () => {
-    const finish = await streamThenFinish(chartOnly())
+    const finish = await streamThenFinish(copyLines().join('\n'))
     const input = screen.getByRole('textbox', { name: 'Message Corvus' })
     input.focus()
 
@@ -298,30 +261,6 @@ describe('a reply that only redraws the figure, when it settles (#614 CodeRabbit
 
 describe('a reply with prose beside the copy, when it settles (#614 re-review 3)', () => {
   const withProse = () => ['A summary.', '', ...copyLines()].join('\n')
-  const chartCopyCode = () =>
-    document.querySelector<HTMLElement>(`${MERMAID} ${COPY_CODE}`)
-
-  it.each([
-    ['the figure’s source link', undefined, 'View source on Build'],
-    ['the weekly data when the source link cannot take it', '', 'Weekly data'],
-  ])(
-    'moves focus from the chart’s Copy Code button to %s',
-    async (_label, sourceUrl, target) => {
-      const finish = await streamThenFinish(withProse(), sourceUrl)
-      await waitFor(() => expect(chartCopyCode()).not.toBeNull())
-      chartCopyCode()!.focus()
-
-      finish()
-
-      await waitFor(() => expect(chartCopy()).toBeNull())
-      expect(screen.getByText('A summary.')).toBeInTheDocument()
-      expect(document.activeElement).toBe(
-        sourceUrl === ''
-          ? screen.getByText(target)
-          : screen.getByRole('button', { name: target }),
-      )
-    },
-  )
 
   it('leaves focus on the reply’s Copy button, which stays', async () => {
     const finish = await streamThenFinish(withProse())

@@ -282,9 +282,7 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
 // the renderer keys sibling elements by tag and count: deleting the copy's
 // `pre` would rekey a later code block in the same quote or item from `pre-1`
 // to `pre-0`, and React would remount it, dropping focus from its Copy Code
-// button (#614 re-review 2). It carries no mark: what the plugin hid is
-// recorded in the reply's {@link HiddenBuildCharts}, which model HTML cannot
-// reach (#614 re-review 6).
+// button (#614 re-review 2). It carries no mark that model HTML could copy.
 const HIDDEN_COPY = 'hiddenBuildChartCopy'
 
 function hiddenCopy(): RootContent {
@@ -292,76 +290,6 @@ function hiddenCopy(): RootContent {
     type: HIDDEN_COPY,
     data: { hName: 'pre', hChildren: [] },
   } as unknown as RootContent
-}
-
-/** A code block's text with every whitespace character removed. */
-function squash(text: string) {
-  return text.replace(/\s+/g, '')
-}
-
-/**
- * What the plugin hid in one reply: the text of each copy it removed, with
- * whitespace removed (#614 re-review 6).
- *
- * @remarks Owned by the reply and written only by
- * {@link remarkHideDuplicateBuildChart}, never read from the rendered
- * Markdown, so a reply cannot claim a copy was hidden. Whitespace is removed
- * because a rendered code block's text has no line breaks.
- *
- * `id` is unique per record. Streamdown 2.5.0 caches one unified processor
- * per plugin list, keyed by each plugin's name and its first option as JSON;
- * a `Set` serializes as `{}`, so without the id two replies on the same
- * snapshot would share one processor, and one record.
- */
-export type HiddenBuildCharts = {
-  readonly id: string
-  readonly texts: Set<string>
-}
-
-let hiddenBuildChartsCount = 0
-
-/** A new, empty record of what the plugin hid in one reply. */
-export function hiddenBuildCharts(): HiddenBuildCharts {
-  hiddenBuildChartsCount += 1
-  return { id: `build-reply-${hiddenBuildChartsCount}`, texts: new Set() }
-}
-
-/** A code block as the reader saw it: its language and its text. */
-export type RenderedCodeBlock = { language?: string; text: string }
-
-/**
- * Whether a code block that left the page with focus inside it was a copy
- * the plugin hid, so focus should go to the native figure (#614 re-review 6).
- *
- * @remarks Each check is conservative: a block that cannot be shown to be a
- * hidden copy keeps focus where it fell, as on `develop`.
- *
- * - The block was Mermaid.
- * - Its text, which may be a copy still streaming, begins a text the plugin
- *   hid in this reply.
- * - No Mermaid block still on the page has a text that begins with it. A
- *   block that stayed visible and only remounted, which Streamdown does to
- *   every code block when a footnote regroups the reply, renders again with
- *   the same or a longer text, so it always fails this check. That includes
- *   a block of identical text, in model HTML or under another info string,
- *   which the plugin kept.
- */
-export function wasHiddenBuildChartCopy(
-  lost: RenderedCodeBlock,
-  hidden: HiddenBuildCharts,
-  onPage: readonly RenderedCodeBlock[],
-): boolean {
-  const isMermaid = (block: RenderedCodeBlock) =>
-    block.language?.toLowerCase() === 'mermaid'
-  if (!isMermaid(lost)) return false
-  const text = squash(lost.text)
-  if (
-    onPage.some(
-      (block) => isMermaid(block) && squash(block.text).startsWith(text),
-    )
-  )
-    return false
-  return [...hidden.texts].some((hiddenText) => hiddenText.startsWith(text))
 }
 
 /**
@@ -380,7 +308,6 @@ export function wasHiddenBuildChartCopy(
 export function hideDuplicateBuildChart(
   tree: Root,
   rows: ShippingRows,
-  onHide?: (node: Code) => void,
 ): Set<Parent> {
   const touched = new Set<Parent>()
   const visit = (parent: Parent): boolean => {
@@ -389,7 +316,6 @@ export function hideDuplicateBuildChart(
       const child = parent.children[index]
       if (child.type === 'code' && isDuplicateBuildChart(child, rows)) {
         parent.children.splice(index, 1, hiddenCopy())
-        onHide?.(child)
         removed = true
       } else if ('children' in child && visit(child)) removed = true
     }
@@ -415,57 +341,37 @@ export function hideDuplicateBuildChart(
  * finished reply re-renders in place (#614 re-review). A position that goes
  * missing compares unequal once; later renders, also without one, compare
  * equal, so the container re-renders exactly once.
- *
- * Given a reply's {@link HiddenBuildCharts} as `hidden`, it records the text
- * of each copy it hides there, for the focus handoff.
  */
 export const remarkHideDuplicateBuildChart: Plugin<
-  [{ rows: ShippingRows; hidden?: HiddenBuildCharts }],
+  [{ rows: ShippingRows }],
   Root
 > =
-  ({ rows, hidden }) =>
+  ({ rows }) =>
   (tree) => {
-    const touched = hideDuplicateBuildChart(tree, rows, (node) =>
-      hidden?.texts.add(squash(node.value)),
-    )
+    const touched = hideDuplicateBuildChart(tree, rows)
     for (const container of touched) delete container.position
   }
 
-// One plugin list per Build snapshot, and per reply record when one is given:
-// `Streamdown` re-renders every block when the list's identity changes, so a
-// fresh array per render would rebuild the reply on every streamed token.
+// One plugin list per Build snapshot: `Streamdown` re-renders every block when
+// the list's identity changes, so a fresh array per render would rebuild the
+// reply on every streamed token.
 type RemarkPlugins = NonNullable<StreamdownProps['remarkPlugins']>
 const pluginsByRows = new WeakMap<ShippingRows, RemarkPlugins>()
-const pluginsByRecord = new WeakMap<
-  HiddenBuildCharts,
-  WeakMap<ShippingRows, RemarkPlugins>
->()
 
 /**
  * The `remarkPlugins` for a reply shown beside a native Build figure (#610).
  *
  * @remarks Passing `remarkPlugins` replaces Streamdown's defaults, so they
- * lead the list; the last plugin drops a Mermaid copy of the same chart and,
- * given the reply's `hidden` record, notes what it dropped there.
+ * lead the list; the last plugin drops a Mermaid copy of the same chart.
  */
-export function remarkPluginsForBuildReply(
-  rows: ShippingRows,
-  hidden?: HiddenBuildCharts,
-) {
-  let byRows = pluginsByRows
-  if (hidden) {
-    let forRecord = pluginsByRecord.get(hidden)
-    if (!forRecord) pluginsByRecord.set(hidden, (forRecord = new WeakMap()))
-    byRows = forRecord
-  }
-  let plugins = byRows.get(rows)
+export function remarkPluginsForBuildReply(rows: ShippingRows) {
+  let plugins = pluginsByRows.get(rows)
   if (!plugins) {
     plugins = [
       ...Object.values(defaultRemarkPlugins),
-      // One option object: Streamdown keys its processor cache on the first.
-      [remarkHideDuplicateBuildChart, { rows, hidden }],
+      [remarkHideDuplicateBuildChart, { rows }],
     ]
-    byRows.set(rows, plugins)
+    pluginsByRows.set(rows, plugins)
   }
   return plugins
 }
@@ -548,15 +454,17 @@ const SETTLED_BUILD_REPLY = 'corvus-build-reply-settled'
  * focused citation keeps focus and an open link confirmation stays open
  * (#614 review).
  *
- * Pass the reply's own {@link HiddenBuildCharts} as `hidden`, so the plugin
- * records what it hides there for the focus handoff. Streamdown's default
- * rehype plugins, and so its default sanitize schema, stand.
+ * Streamdown's default rehype plugins, and so its default sanitize schema,
+ * stand.
+ *
+ * Nothing here moves focus. When a copy is hidden while one of its controls,
+ * such as its Copy Code button, has focus, focus falls where the browser
+ * leaves it, as for any element `develop` removes; restoring it is #617.
  */
 export function buildReplyView(
   rawText: string,
   rows: ShippingRows | undefined,
   streaming: boolean,
-  hidden?: HiddenBuildCharts,
 ): {
   text: string
   className?: string
@@ -569,6 +477,6 @@ export function buildReplyView(
   return {
     text: settledReplyIsOnlyCopies(rawText, rows) ? '' : rawText,
     className: SETTLED_BUILD_REPLY,
-    remarkPlugins: remarkPluginsForBuildReply(rows, hidden),
+    remarkPlugins: remarkPluginsForBuildReply(rows),
   }
 }
