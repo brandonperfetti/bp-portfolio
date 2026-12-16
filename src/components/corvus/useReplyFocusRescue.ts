@@ -18,10 +18,10 @@ const CODE_BODY = '[data-streamdown="code-block-body"]'
 
 /**
  * What makes a control the same control after Streamdown remounts it: its
- * kind, its label and, inside a code block, that block's language and text.
+ * kind, its label and, inside a code block, that block's language. The block's
+ * text is compared apart, in {@link matches}.
  */
 function signature(element: HTMLElement): string {
-  const block = element.closest<HTMLElement>(CODE_BLOCK)
   return JSON.stringify([
     element.tagName,
     element.getAttribute('data-streamdown') ??
@@ -30,9 +30,16 @@ function signature(element: HTMLElement): string {
       element.getAttribute('title') ??
       element.textContent?.trim(),
     element.getAttribute('href'),
-    block?.getAttribute('data-language'),
-    block?.querySelector(CODE_BODY)?.textContent,
+    element.closest<HTMLElement>(CODE_BLOCK)?.getAttribute('data-language'),
   ])
+}
+
+/** The text of the code block `element` sits in, if it sits in one. */
+function codeText(element: HTMLElement): string | undefined {
+  return (
+    element.closest<HTMLElement>(CODE_BLOCK)?.querySelector(CODE_BODY)
+      ?.textContent ?? undefined
+  )
 }
 
 /** Elements in `reply` that could be `element`'s equivalent: same tag and mark. */
@@ -48,15 +55,45 @@ function peers(reply: HTMLElement, element: HTMLElement): HTMLElement[] {
   return Array.from(reply.querySelectorAll<HTMLElement>(selector))
 }
 
-/** A focused control, as it can be found again: its signature and ordinal. */
-type Description = { signature: string; ordinal: number }
+/**
+ * A focused control, as it can be found again: its signature, its code
+ * block's text, its ordinal among the controls that match both, and those
+ * controls themselves.
+ */
+type Description = {
+  signature: string
+  text: string | undefined
+  ordinal: number
+  matching: HTMLElement[]
+}
+
+/**
+ * Whether `peer` matches `was`: the same signature, and a code block whose
+ * text starts with the text `was` remembers. A block still streaming when it
+ * was focused may gain text before it remounts, so `pnpm` matches `pnpm test`.
+ */
+function matches(
+  peer: HTMLElement,
+  was: Omit<Description, 'ordinal' | 'matching'>,
+) {
+  if (signature(peer) !== was.signature) return false
+  if (was.text === undefined) return true
+  return codeText(peer)?.startsWith(was.text) ?? false
+}
+
+/** The controls in `reply` that match `was`, in document order. */
+function matching(
+  reply: HTMLElement,
+  element: HTMLElement,
+  was: Omit<Description, 'ordinal' | 'matching'>,
+): HTMLElement[] {
+  return peers(reply, element).filter((peer) => matches(peer, was))
+}
 
 function describe(reply: HTMLElement, element: HTMLElement): Description {
-  const own = signature(element)
-  const ordinal = peers(reply, element)
-    .filter((peer) => signature(peer) === own)
-    .indexOf(element)
-  return { signature: own, ordinal }
+  const own = { signature: signature(element), text: codeText(element) }
+  const found = matching(reply, element, own)
+  return { ...own, ordinal: found.indexOf(element), matching: found }
 }
 
 /**
@@ -69,13 +106,16 @@ function describe(reply: HTMLElement, element: HTMLElement): Description {
  *   (`[^1]`) makes it parse the reply as one block. When a footnote arrives,
  *   every block after the first unmounts and its content renders again inside
  *   the first: a focused Copy Code button is replaced by an identical one.
- *   Focus moves to that equivalent: the control with the same kind, label and
- *   code block text, at the same position among identical controls in the
- *   reply.
+ *   Focus moves to that equivalent: a new control with the same kind, label
+ *   and code block language, whose block's text starts with the text the
+ *   focused block had (a block still streaming may gain text in the same
+ *   chunk), at the same position among the controls that match.
  * - #610 hides a Mermaid copy of the native Build chart, or drops a bubble
  *   that held only the copy. The control has no equivalent, so focus moves to
  *   the Build figure's "View source on Build" link (its "Weekly data" summary
- *   if there is no link).
+ *   if there is no link). A control that was already on the page beside the
+ *   focused one is never its equivalent, so an identical chart that stays
+ *   does not take focus from a hidden one.
  *
  * A `focusin` listener remembers the focused element while it sits inside a
  * reply (an element with {@link REPLY_ATTRIBUTE}), and a `MutationObserver`
@@ -84,14 +124,19 @@ function describe(reply: HTMLElement, element: HTMLElement): Description {
  * element left, focus is now on nothing (`<body>` or `null`), and the reply is
  * still on the page.
  *
- * A reader who moves focus to nothing, by clicking an empty part of the page
- * or by script calling `blur()`, is never overridden. A blur while the control
- * is still on the page forgets it, however soon the control is removed after.
- * The check runs in a microtask queued from `focusout`: Chromium fires
- * `focusout` from inside the removal itself, while the element is still
- * connected, and that microtask runs after the removal finishes and before the
- * observer's callback (measured in Chromium, #617). Only a blur in the same
- * synchronous step as the removal cannot be told apart from the removal.
+ * A reader who moves focus to nothing, by clicking an empty part of the page,
+ * is never overridden: the click moves focus in its own task, while the
+ * control is still on the page, and that forgets it, however soon the control
+ * is removed after. The check runs in a microtask queued from `focusout`:
+ * Chromium fires `focusout` from inside the removal itself, while the element
+ * is still connected, and that microtask runs after the removal finishes and
+ * before the observer's callback (measured in Chromium, #617). A script's
+ * `blur()` is honoured when its `focusout` microtask runs before the removal,
+ * as when the removal comes in a later microtask. One that runs in the same
+ * synchronous step as the removal, or is queued after a pending removal (later
+ * in the same task, or in a microtask after it), cannot be told apart from the
+ * removal and may be overridden: focus moves to the equivalent or the figure.
+ * A real click or Tab does not reach this.
  *
  * Splitting the reply as one block from the first token would avoid the
  * remount, but Streamdown memoises each element on its source position, so an
@@ -140,16 +185,19 @@ export function useReplyFocusRescue(root: RefObject<HTMLElement | null>) {
       })
     }
 
-    // The control in `owner` that is `gone`'s equivalent: the same signature,
-    // at the same position among controls that share it.
+    // The control in `owner` that is `gone`'s equivalent: a match at the same
+    // position among the controls that match. A remount makes new elements,
+    // so a control that was already on the page beside `gone` is never its
+    // equivalent: when `gone`'s block is hidden as a copy, an identical block
+    // that stays takes its position, and is a different chart.
     const equivalent = (
       owner: HTMLElement,
       gone: HTMLElement,
       was: Description,
-    ) =>
-      peers(owner, gone).filter((peer) => signature(peer) === was.signature)[
-        was.ordinal
-      ] ?? null
+    ) => {
+      const found = matching(owner, gone, was)[was.ordinal]
+      return found && !was.matching.includes(found) ? found : null
+    }
 
     const observer = new MutationObserver(() => {
       if (!focused) return

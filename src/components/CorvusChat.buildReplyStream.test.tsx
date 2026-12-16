@@ -76,7 +76,11 @@ const COPY_END = counts.slice(half).join(', ') + ']\n```'
  * and `opening`, the start of the reply, at once; `closing` and the end of
  * the stream, in one chunk, on `finish`.
  */
-function controlledResponse(opening = UNFINISHED_COPY, closing = COPY_END) {
+function controlledResponse(
+  opening = UNFINISHED_COPY,
+  closing = COPY_END,
+  { figure = true } = {},
+) {
   let controller!: ReadableStreamDefaultController<Uint8Array>
   const body = new ReadableStream<Uint8Array>({
     start(streamController) {
@@ -87,23 +91,7 @@ function controlledResponse(opening = UNFINISHED_COPY, closing = COPY_END) {
   controller.enqueue(
     frames(
       { type: 'start' },
-      {
-        type: 'tool-input-available',
-        toolCallId,
-        toolName: 'build_shipping_activity',
-        input: { rangeDays: 365, presentation: 'line' },
-      },
-      {
-        type: 'tool-output-available',
-        toolCallId,
-        output: {
-          status: 'ok',
-          presentation: 'line',
-          chart,
-          sourceUrl:
-            'https://build.brandonperfetti.com/dashboard/activity?range=365',
-        },
-      },
+      ...(figure ? buildFigureFrames(toolCallId) : []),
       { type: 'text-start', id: 'answer' },
       { type: 'text-delta', id: 'answer', delta: opening },
     ),
@@ -130,6 +118,29 @@ function controlledResponse(opening = UNFINISHED_COPY, closing = COPY_END) {
       controller.close()
     },
   }
+}
+
+/** The Build tool call and its output: the frames behind the native figure. */
+function buildFigureFrames(toolCallId: string) {
+  return [
+    {
+      type: 'tool-input-available',
+      toolCallId,
+      toolName: 'build_shipping_activity',
+      input: { rangeDays: 365, presentation: 'line' },
+    },
+    {
+      type: 'tool-output-available',
+      toolCallId,
+      output: {
+        status: 'ok',
+        presentation: 'line',
+        chart,
+        sourceUrl:
+          'https://build.brandonperfetti.com/dashboard/activity?range=365',
+      },
+    },
+  ]
 }
 
 const MERMAID = '[data-streamdown="code-block"][data-language="mermaid"]'
@@ -420,6 +431,76 @@ describe('a code block that stays visible when a footnote ends the reply (#617)'
     )
     await settle()
     expect(document.activeElement).toBe(firstCopyCode())
+  })
+
+  it.each([
+    ['an ordinary reply', false],
+    ['a Build reply', true],
+  ])(
+    'moves focus to the remounted block when its code gains text, in %s',
+    async (_label, figure) => {
+      // Focus is on an open `sh` fence that holds `pnpm`; the last chunk adds
+      // ` test`, the closing fence and a footnote. The remounted block holds
+      // `pnpm test`, and is still the block the reader was on.
+      stream = controlledResponse(
+        'A summary.\n\n```sh\npnpm',
+        ' test\n```' + FOOTNOTE,
+        { figure },
+      )
+      const shCopyCode = () =>
+        document.querySelector<HTMLElement>(
+          `[data-streamdown="code-block"][data-language="sh"] ${COPY_CODE}`,
+        )
+      await ask()
+
+      await waitFor(() => expect(shCopyCode()).not.toBeNull())
+      const copyCode = shCopyCode()!
+      copyCode.focus()
+      expect(document.activeElement).toBe(copyCode)
+
+      stream.finish()
+
+      await waitFor(() =>
+        expect(screen.getByText('From Build.')).toBeInTheDocument(),
+      )
+      await settle()
+      expect(copyCode.isConnected).toBe(false)
+      expect(
+        document.querySelector('[data-streamdown="code-block-body"]'),
+      ).toHaveTextContent('pnpm test')
+      expect(document.activeElement).toBe(shCopyCode())
+    },
+  )
+})
+
+describe('the first of two identical charts, hidden as a copy (#617)', () => {
+  it('moves focus to the figure, not to the chart that stays', async () => {
+    // The first chart is a plain `mermaid` fence and an exact copy, so it is
+    // hidden. The second carries fence metadata, so it stays. Focus was on
+    // the first chart's Copy Code button: the chart that stays is not its
+    // equivalent, so focus goes to the figure's source link.
+    const body = COPY.split('\n').slice(1, -1).join('\n')
+    stream = controlledResponse(
+      ['A summary.', '', COPY, '', '```mermaid title', body, '```'].join('\n'),
+      '\n\nThat is the year.',
+    )
+    const charts = () => document.querySelectorAll(MERMAID)
+    await ask()
+
+    await waitFor(() => expect(charts()).toHaveLength(2))
+    const copyCode = chartCopyCode()!
+    copyCode.focus()
+    expect(document.activeElement).toBe(copyCode)
+
+    stream.finish()
+
+    await waitFor(() => expect(charts()).toHaveLength(1))
+    await waitFor(() =>
+      expect(screen.getByText('That is the year.')).toBeInTheDocument(),
+    )
+    await settle()
+    expect(copyCode.isConnected).toBe(false)
+    expect(sourceLink()).toHaveFocus()
   })
 })
 
