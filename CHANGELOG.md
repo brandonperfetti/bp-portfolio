@@ -16,8 +16,9 @@ when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases
 
 Corvus finds a passage by its exact words as well as by its meaning. A
 Mermaid copy of the Build chart is hidden when it only repeats the native
-figure. The contact route can take posts from bpOS, switched off until its
-allowlist is set.
+figure, and keyboard focus survives a reply that re-renders. `/corvus` gets its
+own tab icon. The contact route can take posts from bpOS, switched off until
+its allowlist is set.
 
 Release PR [#618](https://github.com/brandonperfetti/bp-portfolio/pull/618) ·
 [tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.16).
@@ -36,6 +37,15 @@ Release PR [#618](https://github.com/brandonperfetti/bp-portfolio/pull/618) ·
   as the same chart, with the figure's metric, weeks and counts. Any other
   chart stays visible. A reply that holds nothing but the copy shows no
   bubble, and Copy still copies the whole reply (#614).
+- **Keyboard focus stays put in Corvus.** When a reply re-renders as it
+  finishes (a late footnote regroups it, or a duplicate Build chart is
+  hidden), focus on a Copy Code or Copy button returns to the same button in
+  the new render instead of dropping to the top of the page. If the button is
+  gone with a hidden chart, focus moves to the figure's "View source on Build"
+  link (#619).
+- **`/corvus` has its own tab icon.** The Corvus mark is its tab icon and
+  home-screen icon; every other page keeps the site favicon, and the CMS
+  admin keeps it ahead of Payload's own (#621).
 
 **External clients**
 
@@ -71,6 +81,13 @@ Release PR [#618](https://github.com/brandonperfetti/bp-portfolio/pull/618) ·
   commits in the current history (#611).
 - New dependencies: `unified` and `remark-parse`, at the versions Streamdown
   already resolved, and dev `@types/mdast` (#614).
+- `favicon.ico` moved, unchanged, from `src/app/` to `public/`: same URL,
+  without Next's `?hash` cache-buster. The Corvus icons are generated from
+  the committed SVG master by `pnpm icons:corvus` (#621).
+- Sentry drops one more noise event: Clerk's script failing to load in the
+  reader's browser (a blocker or filtering network), which `@clerk/shared`
+  rethrows as an unhandled rejection. Clerk's own caught load report still
+  reaches Sentry Logs (#620).
 
 **Known limits**
 
@@ -82,6 +99,9 @@ Release PR [#618](https://github.com/brandonperfetti/bp-portfolio/pull/618) ·
   follow-up (#616).
 - A Mermaid chart that draws the Build data another way, such as bars beside
   the native line chart, stays beside the figure by design (#614).
+- A script-driven `blur()` issued after a removal is already pending can be
+  overridden by the focus restore; a real click or Tab can't reach this
+  (#619).
 
 ## v2026.12.14
 
