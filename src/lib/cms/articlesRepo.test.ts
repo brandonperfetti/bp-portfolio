@@ -518,10 +518,10 @@ describe('getCmsArticleBySlug isScheduledFuture (#76 B3)', () => {
 describe('placement on the article summary (#153)', () => {
   it('carries a placed article’s path onto the summary', async () => {
     getPublishedPostSummaries.mockResolvedValue([
-      makePost({ slug: 'brytecore', path: 'work/brytecore' }),
+      makePost({ slug: 'northwind', path: 'work/northwind' }),
     ])
     const [summary] = await getAllCmsArticleSummaries()
-    expect(summary.path).toBe('work/brytecore')
+    expect(summary.path).toBe('work/northwind')
   })
 
   it('leaves an unplaced article’s path undefined, never an empty string', async () => {

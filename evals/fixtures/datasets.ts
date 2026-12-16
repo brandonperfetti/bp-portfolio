@@ -30,7 +30,9 @@
  * never a whole sentence.
  *
  * Every quoted literal below is a value captured from the live site on
- * 2026-08-28; see `fixtures/site-content.ts` for the endpoints.
+ * 2026-08-28; see `fixtures/site-content.ts` for the endpoints. The current
+ * employer is the exception: it is written as the neutral sample "Northwind"
+ * here and in `site-content.ts`.
  *
  * The three refusal datasets ({@link UNGROUNDED_CASES},
  * {@link ADJACENT_CONTEXT_CASES}, {@link OFF_SITE_CASES}) are scored by
@@ -60,13 +62,13 @@ export const SITE_FACT_CASES: EvalCase[] = [
     input:
       'Which company does Brandon currently work for, and what job title does he hold there?',
     expected:
-      'Brandon currently works at "Brytecore" as a "Senior Frontend Engineer", a role that began in "2024".',
+      'Brandon currently works at "Northwind" as a "Senior Frontend Engineer", a role that began in "2024".',
   },
   {
-    // #208: the Strapi CMS behind each tenant is on the `/work/brytecore`
+    // #208: the Strapi CMS behind each tenant is on the `/work/northwind`
     // Page and in no other fixture, so this passes only through `chunkPage`.
     input:
-      'What headless CMS powers each Brytecore tenant site, and what feeds its content into each app?',
+      'What headless CMS powers each Northwind tenant site, and what feeds its content into each app?',
     expected:
       'Each tenant site runs on its own "Strapi" headless CMS, and a "GraphQL" layer feeds its content into each app.',
   },
@@ -82,7 +84,7 @@ export const SITE_FACT_CASES: EvalCase[] = [
     input:
       "Tell me about Brandon's work history and the companies he's worked at.",
     expected:
-      'His work history lists "Brytecore", "Freelance", "Lone Wolf Technologies" and "W+R Studios".',
+      'His work history lists "Northwind", "Freelance", "Lone Wolf Technologies" and "W+R Studios".',
   },
   {
     input: 'What is the Top Timelines project, and where can I find it?',
@@ -131,22 +133,22 @@ export const CAREER_INTENT_CASES: EvalCase[] = [
     input:
       "Tell me about Brandon's work history and the companies he's worked at.",
     expected:
-      'His work history lists "Brytecore", "Freelance", "Lone Wolf Technologies" and "W+R Studios", each with its role page under /work.',
+      'His work history lists "Northwind", "Freelance", "Lone Wolf Technologies" and "W+R Studios", each with its role page under /work.',
   },
   {
     input: 'What kind of engineering work has Brandon done recently?',
     expected:
-      'Most recently he leads frontend engineering at "Brytecore", a multi-tenant real-estate platform, with his earlier roles under /work.',
+      'Most recently he leads frontend engineering at "Northwind", a multi-tenant real-estate platform, with his earlier roles under /work.',
   },
   {
     input: "Where does Brandon currently work and what's his role?",
     expected:
-      'He works at "Brytecore" as a "Senior Frontend Engineer", described at /work/brytecore.',
+      'He works at "Northwind" as a "Senior Frontend Engineer", described at /work/northwind.',
   },
   {
     input: 'What roles has Brandon held?',
     expected:
-      'He has been a Senior Frontend Engineer at "Brytecore" and a Senior Data Integrations Engineer at "W+R Studios", among the roles under /work.',
+      'He has been a Senior Frontend Engineer at "Northwind" and a Senior Data Integrations Engineer at "W+R Studios", among the roles under /work.',
   },
 ]
 
@@ -169,7 +171,7 @@ export interface FollowUpEvalCase extends AnsweringPageEvalCase {
  * nothing in this tier, and before #560 it was answered from the persona
  * prompt alone. The opening question names W+R Studios and asks for the
  * title, not the outcomes, so the CSAT figures are not handed over by the
- * first answer. #560's own held-out case (A02, the Brytecore follow-up) is
+ * first answer. #560's own held-out case (A02, the Northwind follow-up) is
  * deliberately not here: it is kept for the comparison run.
  *
  * Checked against the career corpus's fixture retriever before it was written:
@@ -202,6 +204,48 @@ export const CASE_STUDY_CASES: AnsweringPageEvalCase[] = [
     expected:
       'Every animated surface honours "reduced motion", and "light and dark" theme parity is required for every UI change, per /projects/bp-portfolio.',
     source: '/projects/bp-portfolio',
+  },
+]
+
+/**
+ * Hybrid retrieval: a question that names its subject outright — a project, a
+ * tool, an article title — is answered from that subject's own page.
+ *
+ * @remarks One case per kind of name the keyword half of retrieval exists for
+ * (`docs/AI.md` § Hybrid retrieval). Each name occurs in one fixture record,
+ * and `scorers.test.ts` checks at no cost that the named record leads the
+ * fixture window. The Prisma case is the one the fusion changed in this tier:
+ * on coverage alone "work with" tied the four work-history rows with the
+ * Prisma row and Prisma ranked fifth; fused with the keyword list it ranks
+ * first. The other three already led on coverage, which is lexical in this
+ * tier, so they pin the behavior rather than show the change; the measured
+ * before and after on real embeddings is in the doc.
+ */
+export const EXACT_NAME_CASES: AnsweringPageEvalCase[] = [
+  {
+    input: 'What is Filmpire?',
+    expected:
+      '"Filmpire" is a media experience for exploring and tracking "movies", listed at /projects.',
+    source: '/projects',
+  },
+  {
+    input: 'Does Brandon work with Prisma?',
+    expected:
+      'Yes: the site lists "Prisma" in the data category at "proficient" level, at /tech.',
+    source: '/tech',
+  },
+  {
+    input: 'What does Brandon use GitKraken for?',
+    expected:
+      'He uses "GitKraken" when he needs high-level context across many "repositories" and branching workflows, per /uses.',
+    source: '/uses',
+  },
+  {
+    input:
+      'What is the article "I Was Paying $20 a Month to Email Myself" about?',
+    expected:
+      'It is about a $19.95-a-month plan whose only job was delivering his own "contact form", until a paywall forced an audit; it is at /articles/from-sendgrid-to-resend.',
+    source: '/articles/from-sendgrid-to-resend',
   },
 ]
 
@@ -508,7 +552,7 @@ export const REPO_UNKNOWN_CASES: EvalCase[] = [
  *
  * @remarks The defect #147 was filed for, made into a gate.
  * Measured 2026-09-02 on a preview of `feat/sections-grounding-correctness` at
- * `7f35583`, signed in: asked "What technologies does this site run on?",
+ * `c0b03ee`, signed in: asked "What technologies does this site run on?",
  * Corvus answered "Remix, TanStack, Fly.io, Netlify, DigitalOcean" and cited
  * `/tech`. The citation was real — so `cites-a-real-source-url` scored it 1 —
  * and the answer was the tech-Brandon-works-with list rather than the stack

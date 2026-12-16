@@ -5,6 +5,7 @@ import { AuthProvider } from '@/components/auth/AuthProvider'
 import { Layout } from '@/components/Layout'
 import { getCmsConsentConfig } from '@/lib/cms/consentRepo'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
+import { SITE_ICONS } from '@/lib/seo/icons'
 import { getSiteUrl } from '@/lib/site'
 import { Analytics } from '@vercel/analytics/next'
 import { SpeedInsights } from '@vercel/speed-insights/next'
@@ -29,24 +30,11 @@ export async function generateMetadata(): Promise<Metadata> {
         'application/rss+xml': `${siteUrl}/feed.xml`,
       },
     },
-    // Home-screen/browser-tab identity: PNG favicons + the apple-touch-icon
-    // iOS reads for add-to-home-screen (Android icons live in manifest.ts;
-    // src/app/favicon.ico is auto-served by Next's file convention).
-    icons: {
-      icon: [
-        {
-          url: '/assets/favicons/favicon-32x32.png',
-          sizes: '32x32',
-          type: 'image/png',
-        },
-        {
-          url: '/assets/favicons/favicon-16x16.png',
-          sizes: '16x16',
-          type: 'image/png',
-        },
-      ],
-      apple: '/assets/favicons/apple-touch-icon.png',
-    },
+    // Home-screen/browser-tab identity: the favicon.ico, PNG favicons and the
+    // apple-touch-icon iOS reads for add-to-home-screen (Android icons live in
+    // manifest.ts). A route that sets its own `icons` replaces all of them —
+    // `/corvus` does (#574); see SITE_ICONS for why the ICO is listed here.
+    icons: SITE_ICONS,
     openGraph: {
       type: 'website',
       url: siteUrl,

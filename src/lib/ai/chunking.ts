@@ -274,7 +274,7 @@ export function hashChunkContent(content: string): string {
  * ## What the second argument is (#153)
  *
  * A **document**, for `posts` — because a placed post's citation is its section
- * URL and a slug alone cannot name `/work/brytecore`. That is the same
+ * URL and a slug alone cannot name `/work/northwind`. That is the same
  * narrowing `canonicalizeArticleUrl` took in this change, and the two seams
  * agree on purpose: a bare slug for a post is now a lie the type system can see.
  * A bare string is still accepted and read as a slug, because `github-repos`
@@ -313,7 +313,7 @@ export function sourceUrlFor(
       return publicPathFor('posts', doc)
     case 'pages':
       // The served path (#208): a nested Page is cited at its full path —
-      // `/work/brytecore` — and the root Page at `/`. A path change moves no
+      // `/work/northwind` — and the root Page at `/`. A path change moves no
       // text, so it reaches stored chunks through the metadata-only repair
       // described above, not a re-embed.
       return publicPathFor('pages', doc)

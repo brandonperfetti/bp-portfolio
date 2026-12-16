@@ -54,12 +54,12 @@ describe('Pages defaultPopulate', () => {
   it('lets a populated reference to a PLACED page resolve at its nested URL', () => {
     const placed = {
       id: 7,
-      title: 'Brytecore',
-      slug: 'brytecore',
-      path: 'work/brytecore',
+      title: 'Northwind',
+      slug: 'northwind',
+      path: 'work/northwind',
       layout: [],
     }
-    expect(publicPathFor('pages', asPopulated(placed))).toBe('/work/brytecore')
+    expect(publicPathFor('pages', asPopulated(placed))).toBe('/work/northwind')
   })
 
   it('still resolves the ROOT page at / once `path` travels with it (#189 AC 4)', () => {

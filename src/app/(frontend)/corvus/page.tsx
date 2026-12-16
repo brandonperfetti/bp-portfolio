@@ -7,6 +7,7 @@ import CorvusChat from '@/components/CorvusChat'
 import { buildPageMetadata } from '@/lib/cms/pageMetadata'
 import { getCmsPageByPath } from '@/lib/cms/pagesRepo'
 import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
+import { CORVUS_ICONS } from '@/lib/seo/icons'
 
 const defaultCorvusMeta: Metadata = {
   title: 'Corvus',
@@ -14,17 +15,25 @@ const defaultCorvusMeta: Metadata = {
     'Ask Corvus about Brandon Perfetti’s engineering work, career and published writing, including how he directs and verifies AI-assisted development.',
 }
 
+/**
+ * `/corvus` metadata: the shared page composer, plus Corvus's own tab and
+ * apple-touch icons (#574). Setting `icons` here replaces the root layout's
+ * whole set, so this route carries no site favicon; every other route keeps it.
+ */
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getCmsSiteSettings()
   const page = await getCmsPageByPath('/corvus')
 
-  return buildPageMetadata({
-    page,
-    settings,
-    fallbackTitle: String(defaultCorvusMeta.title),
-    fallbackDescription: String(defaultCorvusMeta.description),
-    path: '/corvus',
-  })
+  return {
+    ...buildPageMetadata({
+      page,
+      settings,
+      fallbackTitle: String(defaultCorvusMeta.title),
+      fallbackDescription: String(defaultCorvusMeta.description),
+      path: '/corvus',
+    }),
+    icons: CORVUS_ICONS,
+  }
 }
 
 /**

@@ -779,7 +779,7 @@ describe('ArticlesExplorer URL writes per burst (#249, #267)', () => {
     // Back/Forward to `?q=react` syncs `query` while `debouncedQuery` is still ''
     // for 500 ms. A clear inside that window returned the filters to the state
     // the write gate last recorded (''), so the gate skipped the write: an
-    // unfiltered list under `?q=react` (#267's note on `94d1fcc`).
+    // unfiltered list under `?q=react` (#267's note on `b534f33`).
     // The clear lands at the same fake instant as the traversal, so it is
     // inside the window on any machine.
     const user = useFakeClock()

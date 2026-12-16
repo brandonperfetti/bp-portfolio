@@ -22,8 +22,7 @@ export type WorkHistoryEntryFacts = {
    * literal word "Present" rather than the current year.
    *
    * @remarks Reading the current year here would be a `Date.now()` call inside
-   * a prerendered server component, which `cacheComponents` rejects (#76 B2);
-   * the résumé card solves the same problem with a client `CurrentYearTime`.
+   * a prerendered server component, which `cacheComponents` rejects (#76 B2).
    * A role page needs no live year at all — "Present" says the same thing and
    * stays static.
    */

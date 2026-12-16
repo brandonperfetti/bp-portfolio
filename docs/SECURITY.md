@@ -2,8 +2,8 @@
 
 The security standard for this repo: the rules a change is held to, by its
 author and by review. Each rule is true of the tree as measured on
-2026-09-27 — re-measured that day on the whole wave-9 branch at `ee81049`,
-first written against `ef07dbd` — unless it is marked **Intended**,
+2026-09-27 — re-measured that day on the whole wave-9 branch at `60d0db3`,
+first written against `9007b5a` — unless it is marked **Intended**,
 and each names the file or check that holds it. **Operational** rules govern
 handling outside the repo — platform settings, credentials, data — so the
 tree cannot show them; they are `[stated]` and held by whoever operates the
@@ -414,7 +414,8 @@ stay where they are:
   new surface must too. Today [source]: the article page (`toDetail`); the
   search index (`getCmsSearchArticles` calls `canAccess(false, post)`, so a
   gated post contributes only its excerpt); Corvus retrieval (the SQL
-  predicate in `src/lib/ai/retrieval.ts`, `docs/AI.md` § What an anonymous
+  predicate in `src/lib/ai/retrieval.ts`, bound into both the vector and the
+  keyword query, `docs/AI.md` § What an anonymous
   visitor can retrieve); and `/llms-full.txt`, which emits each article's
   description, never its body (`src/app/(frontend)/llms-full.txt/route.ts`).
   For the LLM discovery endpoints the rule is: per-article metadata +
@@ -482,6 +483,22 @@ stay there.
   server-resolved path (a bare URL in a title still appears as quoted text)
   [source: `src/lib/ai/pageContext.ts`, `src/lib/ai/groundedSystem.ts`,
   `src/app/api/ai/chat/route.test.ts`].
+- **bpOS cross-origin contact form (#571).** `/api/contact` alone reads
+  `BPOS_CONTACT_ALLOWED_ORIGINS`, a comma-separated subset of the approved
+  bpOS `https:` origins, matched verbatim against the `Origin` header with
+  Corvus's matcher; an entry outside that set, a wildcard or a Referer grants
+  nothing. A match passes the source check in place of
+  `isAllowedRequestSource`, which stays unwidened, so Corvus and the
+  newsletter still refuse the origin. The per-IP limiter bucket
+  (`contact:<digest>`), Turnstile, Zod validation and the escaped mail all
+  still run, in order. CORS echoes only the matched origin, with
+  `Vary: Origin`, no credentials, and a preflight for a JSON `POST`; every
+  other caller gets today's responses, without CORS headers. bpOS renders its
+  own Turnstile widget with this site's key, so the bpOS hostname must be in
+  the widget's allowed hostnames [source: `src/app/api/contact/route.ts`,
+  `src/lib/security/publicFormGuard.ts`; pinned in
+  `src/app/api/contact/route.test.ts`, the chat route's `route.test.ts` and
+  `src/proxy.test.ts`].
 - **bpOS cross-origin chat (#573).** The proxy sends only exact,
   configured bpOS origins directly to the chat route's own auth path.
   CORS echoes that origin and permits a Clerk bearer without browser
@@ -546,7 +563,7 @@ stay there.
   `sendDefaultPii` appears nowhere in the tree. Changing that
   is a change to `isSessionIdAllowed()` and to `docs/ANALYTICS.md`
   § Sessions in Sentry. The client-side Sentry **Logs** calls carry no
-  identity either `[measured 2026-09-27, at b4b596b]`:
+  identity either `[measured 2026-09-27, at ac9a0d0]`:
   - `reportHistoryWriteRefusal` (`clientTelemetry.ts`), the logger for the
     history-write guard that `src/instrumentation-client.ts` installs on every
     route (#268; it was `/tech` only, as `tech.history.write_dropped`, before),

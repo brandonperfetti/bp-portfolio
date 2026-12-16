@@ -249,7 +249,7 @@ surface needs one, call this. `publicPathForSlug(collection, slug)` is a thin
 wrapper for callers holding only a slug — correct for a top-level page and for
 an unplaced post, and necessarily wrong for a placed document of either kind.
 The admin slug sidebar shows the resolved full public path ("Served at
-/work/brytecore") so an editor can see what their edit will move (#120's
+/work/northwind") so an editor can see what their edit will move (#120's
 lesson, #148's fix).
 
 **Pages carry a hierarchy** (#148): `parent` (self-referencing, optional,
@@ -272,7 +272,7 @@ The rules Pages and Posts share — the depth cap, the code-owned first segments
 the parent-path composition and the cross-collection collision guard — live once
 in `src/fields/slug/documentPath.ts`, because a page and a placed post compete
 for the same URL namespace and a second copy of any of them is a second chance
-for both to claim `/work/brytecore`.
+for both to claim `/work/northwind`.
 
 The contract lives in the code: field shapes and hook order in
 `src/collections/Pages/index.ts` and `src/collections/Posts/index.ts`, what a
@@ -401,7 +401,7 @@ the same thing declaratively — `parent` carries
 `filterOptions: () => ({ _status: { equals: 'published' }, … })`, which Payload
 enforces as a field validation on every write. Pages cannot copy it: a section
 is legitimately drafted whole and published top-down (#137), so a write-time
-rule would refuse `work/brytecore` before `work` had shipped. The illegitimate
+rule would refuse `work/northwind` before `work` had shipped. The illegitimate
 act is the publish, so that is where the block sits — two `beforeChange` guards
 in `src/collections/Pages/hooks/servedPrefix.ts`, both firing on `_status`
 alone, so the 100ms autosave gains no read.
@@ -489,7 +489,7 @@ the state is at rest, and only a write changes it.
 **Inbound coverage for a subtree is ONE row, not N** (D4). A moved page's row
 carries `matchDescendants`, which makes it match `from` and everything beneath
 it and carry the remainder across: `/work → /experience` also sends
-`/work/brytecore` to `/experience/brytecore`. `resolveRedirect` tries exact
+`/work/northwind` to `/experience/northwind`. `resolveRedirect` tries exact
 matches across the whole list first, so a specific override always beats the
 prefix it sits under regardless of row order; the boundary is a slash, so
 `/work` never swallows `/workshops`; and the self-redirect guard is applied to

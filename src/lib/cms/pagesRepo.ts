@@ -236,7 +236,7 @@ export const getPageBySlugDraftAware = async (
  * sitemap (fresh-eyes review 2026-08, M5: builder pages were missing from the
  * sitemap entirely).
  *
- * @remarks Returns stored paths (`about`, `work/brytecore`), not slugs. Two
+ * @remarks Returns stored paths (`about`, `work/northwind`), not slugs. Two
  * exclusions, both unchanged in intent from the slug version:
  *
  * - **The root** ({@link ROOT_PAGE_SLUG}) renders at `/`, not `/home` — which
@@ -295,7 +295,7 @@ export const getPublishedPagePaths = async (): Promise<string[]> => {
 /**
  * Titles and paths for every ancestor of a page path, root-first.
  *
- * @param path - A stored page path, e.g. `work/brytecore`.
+ * @param path - A stored page path, e.g. `work/northwind`.
  * @returns One entry per existing ancestor, ordered shallowest-first. A
  *   top-level path returns `[]`.
  *

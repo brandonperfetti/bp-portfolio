@@ -39,6 +39,48 @@ Practical consequence for editors: an SEO title that already contains
 characters — that is where search engines truncate, and the duplicate suffix
 used to consume the part you wrote to be the differentiator.
 
+### Tab icons — the site favicon, and Corvus's own (#574)
+
+The `(frontend)` root layout sets the site's tab and home-screen icons from
+`SITE_ICONS` (`src/lib/seo/icons.ts`): `/favicon.ico` (`sizes="48x48"`, its
+largest entry; it also holds 16 and 32 px), the 32 and 16 px PNG favicons and
+the apple-touch-icon. Every `(frontend)` route inherits that set unless it sets
+`icons` itself, and only `/corvus` does: its `generateMetadata` sets
+`icons: CORVUS_ICONS`, the Corvus mark (the `/projects` card's logo) at 32 and
+16 px, plus its own apple-touch-icon. The manifest and PWA icons
+(`src/app/manifest.ts`) stay the site's on every route, and the icon change
+leaves each route's Open Graph image as it was.
+
+The Payload admin (`/admin/**`) is outside that layout: `(payload)` has its own
+root layout, so it never gets `SITE_ICONS`. Its icons are Payload's two default
+PNG favicons, from `generatePageMetadata`, with the site ICO put first by
+`withSiteFavicon`, which wraps `generateMetadata` in
+`src/app/(payload)/admin/[[...segments]]/page.tsx` and `not-found.tsx`. That is
+the set the admin had while the ICO was a file convention; if Payload
+re-scaffolds either file, its `page.test.ts` fails until the wrapper is back.
+
+- **A route's `icons` replaces the whole set.** Next merges metadata from
+  nested segments shallowly, so a page that sets `icons` drops every site icon,
+  and one that sets none inherits them all. Set it only to give a route its own
+  identity, and list every size it needs.
+- **The site `favicon.ico` lives in `public/`, not in `src/app/`.** Next's
+  `app/favicon.ico` file convention prepends the ICO to every route's icons
+  after the merge, whatever the page sets (measured on Next 16.4.6). Left
+  there, `/corvus` would also carry the site ICO and the browser could show
+  either. Listed in `SITE_ICONS`, it is replaceable, and `/favicon.ico` is
+  still the same URL. `src/lib/seo/icons.test.ts` fails if `src/app/favicon.ico`
+  comes back.
+- **The Corvus PNGs are generated.** The master is the vector
+  `public/assets/favicons/corvus/corvus-mark.svg`; `pnpm icons:corvus`
+  (`scripts/generate-corvus-icons.mjs`, sharp) writes the 16, 32 and 180 px
+  PNGs beside it. Edit the SVG, re-run, commit both;
+  `scripts/generate-corvus-icons.test.ts` fails while the PNGs are stale, and
+  keeps the SVG free of rasters, fonts, scripts and external references.
+- **Proof:** unit tests pin the layout's, `/corvus`'s and the admin's `icons`
+  and that `/articles` sets none; `e2e/route-icons.spec.ts` reads the rendered
+  `<head>` links, same-origin only, on `/corvus`, `/`, `/projects`, a seeded
+  article and `/admin/login`.
+
 ## Structured data
 
 `src/lib/seo/jsonLd.ts` + `structuredData.ts` emit Person/Article/WebSite

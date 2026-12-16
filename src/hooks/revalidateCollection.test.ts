@@ -126,10 +126,10 @@ describe('revalidateCollectionTag (afterChange)', () => {
 
 describe('derived surfaces (#207)', () => {
   it('purges the static paths AND everything the resolver derived', async () => {
-    // The defect verbatim: `['/']` alone left `/work/brytecore` — a page whose
+    // The defect verbatim: `['/']` alone left `/work/northwind` — a page whose
     // `workHistoryCard` block renders the very row that was just saved —
     // serving its build-time prerender.
-    const resolve = vi.fn().mockResolvedValue(['/work/brytecore', '/work/wr'])
+    const resolve = vi.fn().mockResolvedValue(['/work/northwind', '/work/wr'])
     const hook = revalidateCollectionTag('work-history', ['/'], resolve)
 
     await hook(changeArgs())
@@ -137,7 +137,7 @@ describe('derived surfaces (#207)', () => {
     expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ id: '1' }))
     expect(mocks.revalidatePath.mock.calls.flat()).toEqual([
       '/',
-      '/work/brytecore',
+      '/work/northwind',
       '/work/wr',
     ])
     // The homepage is unchanged — it is still purged, and still first.
@@ -150,14 +150,14 @@ describe('derived surfaces (#207)', () => {
     const hook = revalidateCollectionTag(
       'work-history',
       ['/'],
-      vi.fn().mockResolvedValue(['/', '/work/brytecore']),
+      vi.fn().mockResolvedValue(['/', '/work/northwind']),
     )
 
     await hook(changeArgs())
 
     expect(mocks.revalidatePath.mock.calls.flat()).toEqual([
       '/',
-      '/work/brytecore',
+      '/work/northwind',
     ])
   })
 
@@ -173,10 +173,10 @@ describe('derived surfaces (#207)', () => {
     await revalidateCollectionTag(
       'work-history',
       ['/'],
-      vi.fn().mockResolvedValue(['/work/brytecore']),
+      vi.fn().mockResolvedValue(['/work/northwind']),
     )(args)
 
-    expect(log.error.mock.calls[0][1]).toContain('/work/brytecore')
+    expect(log.error.mock.calls[0][1]).toContain('/work/northwind')
   })
 
   it('stays synchronous for the seven collections that pass no resolver', () => {
@@ -191,14 +191,14 @@ describe('derived surfaces (#207)', () => {
   })
 
   it('reads the delete side from the resolver too, keeping the row deleted', async () => {
-    const resolve = vi.fn().mockResolvedValue(['/work/brytecore'])
+    const resolve = vi.fn().mockResolvedValue(['/work/northwind'])
     const hook = revalidateCollectionTagDelete('work-history', ['/'], resolve)
 
     expect(await hook(deleteArgs())).toEqual({ id: '1' })
     expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ id: '1' }))
     expect(mocks.revalidatePath.mock.calls.flat()).toEqual([
       '/',
-      '/work/brytecore',
+      '/work/northwind',
     ])
   })
 

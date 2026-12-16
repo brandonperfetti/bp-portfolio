@@ -2,7 +2,7 @@
 
 **Archived 2026-11-22 (#415). Not current direction.** Current covers follow
 [`docs/CONTENT_IMAGERY.md`](../../docs/CONTENT_IMAGERY.md). This file keeps
-`docs/CONTENT_STYLE.md` §9 as it stood on `develop` at `0b21c184`, word for
+`docs/CONTENT_STYLE.md` §9 as it stood on `develop` at `6a9d65cd`, word for
 word below the rule, so the shell spec and its gotchas stay findable. The
 tooling it describes sits beside this file (moved from `tools/covers/`).
 

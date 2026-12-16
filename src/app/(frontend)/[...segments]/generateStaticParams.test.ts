@@ -58,12 +58,12 @@ describe('/[...segments] generateStaticParams empty-CMS guard (#76 B2)', () => {
 
   it('splits a nested path into its segments (#148)', async () => {
     getPublishedPagePaths.mockResolvedValue([
-      'work/brytecore',
+      'work/northwind',
       'tech/ai',
       'a/b/c',
     ])
     expect(await generateStaticParams()).toEqual([
-      { segments: ['work', 'brytecore'] },
+      { segments: ['work', 'northwind'] },
       { segments: ['tech', 'ai'] },
       { segments: ['a', 'b', 'c'] },
     ])
@@ -73,7 +73,7 @@ describe('/[...segments] generateStaticParams empty-CMS guard (#76 B2)', () => {
     getPublishedPagePaths.mockResolvedValue([
       'now',
       'consulting',
-      'work/brytecore',
+      'work/northwind',
     ])
     expect(await generateStaticParams()).toHaveLength(3)
   })
@@ -82,11 +82,11 @@ describe('/[...segments] generateStaticParams empty-CMS guard (#76 B2)', () => {
 describe('/[...segments] generateStaticParams · placed articles (#153)', () => {
   it('emits a placed article’s path alongside the page paths', async () => {
     getPublishedPagePaths.mockResolvedValue(['work'])
-    getPublishedPostPaths.mockResolvedValue(['work/brytecore'])
+    getPublishedPostPaths.mockResolvedValue(['work/northwind'])
     const params = await generateStaticParams()
     expect(params).toEqual([
       { segments: ['work'] },
-      { segments: ['work', 'brytecore'] },
+      { segments: ['work', 'northwind'] },
     ])
   })
 

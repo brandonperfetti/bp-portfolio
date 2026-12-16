@@ -102,14 +102,14 @@ describe('resolveRedirect · descendant prefix rows (#150)', () => {
   })
 
   it('rewrites the prefix and keeps the remainder', () => {
-    expect(resolveRedirect(move, '/work/brytecore')).toEqual(
-      permanentlyTo('/experience/brytecore'),
+    expect(resolveRedirect(move, '/work/northwind')).toEqual(
+      permanentlyTo('/experience/northwind'),
     )
   })
 
   it('rewrites at any depth beneath the prefix', () => {
-    expect(resolveRedirect(move, '/work/brytecore/team')).toEqual(
-      permanentlyTo('/experience/brytecore/team'),
+    expect(resolveRedirect(move, '/work/northwind/team')).toEqual(
+      permanentlyTo('/experience/northwind/team'),
     )
   })
 
@@ -120,7 +120,7 @@ describe('resolveRedirect · descendant prefix rows (#150)', () => {
 
   it('does NOT rewrite for a row without the flag', () => {
     expect(
-      resolveRedirect([row('/work', '/experience')], '/work/brytecore'),
+      resolveRedirect([row('/work', '/experience')], '/work/northwind'),
     ).toBeNull()
   })
 
@@ -154,7 +154,7 @@ describe('resolveRedirect · descendant prefix rows (#150)', () => {
    */
   it('refuses a self-redirect measured on the rewritten destination', () => {
     expect(
-      resolveRedirect([prefixRow('/work', '/work')], '/work/brytecore'),
+      resolveRedirect([prefixRow('/work', '/work')], '/work/northwind'),
     ).toBeNull()
   })
 
@@ -1089,12 +1089,12 @@ describe('getCmsRedirects', () => {
 
   it('resolves a reference to a NESTED page through its path', async () => {
     stubFind({
-      redirects: [referenceRow('/work/brytecore', 'pages', 7)],
-      pages: [{ id: 7, path: 'experience/brytecore', slug: 'brytecore' }],
+      redirects: [referenceRow('/work/northwind', 'pages', 7)],
+      pages: [{ id: 7, path: 'experience/northwind', slug: 'northwind' }],
     })
 
     await expect(getCmsRedirects()).resolves.toEqual([
-      { from: '/work/brytecore', to: '/experience/brytecore', type: '301' },
+      { from: '/work/northwind', to: '/experience/northwind', type: '301' },
     ])
   })
 

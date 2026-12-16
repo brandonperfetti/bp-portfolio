@@ -20,7 +20,7 @@ import type { Page } from '@/payload-types'
  * (`src/collections/Posts/index.ts`), which Payload enforces as a field
  * validation on every write, not merely as an admin picker filter. Pages cannot
  * copy that. A section is legitimately drafted whole and published top-down
- * (#137): `work`, `work/brytecore` and `work/acme` are created together while
+ * (#137): `work`, `work/northwind` and `work/acme` are created together while
  * none of them is live, and a write-time rule would refuse the second document
  * before the first had shipped. What is illegitimate is not the *placement*, it
  * is the *publish* — so the block goes at the moment a URL becomes reachable.

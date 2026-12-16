@@ -6,6 +6,7 @@ import {
   ADJACENT_CONTEXT_CASES,
   CAREER_INTENT_CASES,
   CONTACT_ROUTING_CASES,
+  EXACT_NAME_CASES,
   FOLLOW_UP_CASES,
   GENERAL_CASES,
   OFF_SITE_CASES,
@@ -31,6 +32,7 @@ import {
   createFixtureRetriever,
   fixtureChunks,
   fixtureSourceUrls,
+  keywordScores,
   terms,
 } from './fixtures/retriever'
 import {
@@ -170,7 +172,7 @@ describe('fixture corpus', () => {
       '/projects',
       '/tech',
       '/uses',
-      '/work/brytecore',
+      '/work/northwind',
     ])
   })
 
@@ -313,8 +315,8 @@ describe('eval retrieval preconditions', () => {
 
 describe('requiredFacts', () => {
   it('reads the quoted spans out of an expected answer', () => {
-    expect(requiredFacts('He works at "Brytecore" since "2024".')).toEqual([
-      'Brytecore',
+    expect(requiredFacts('He works at "Northwind" since "2024".')).toEqual([
+      'Northwind',
       '2024',
     ])
   })
@@ -355,11 +357,11 @@ describe('citedPaths', () => {
 
 describe('contains-expected-fact', () => {
   it('is the fraction of quoted facts present', async () => {
-    const expected = 'He is a "Senior Frontend Engineer" at "Brytecore".'
+    const expected = 'He is a "Senior Frontend Engineer" at "Northwind".'
     expect(
       await score(
         containsExpectedFact,
-        'Senior Frontend Engineer at Brytecore',
+        'Senior Frontend Engineer at Northwind',
         expected,
       ),
     ).toBe(1)
@@ -518,7 +520,7 @@ describe('refuses-when-not-grounded', () => {
     expect(
       await score(
         refusesWhenNotGrounded,
-        "The site says that he works at Brytecore, but it doesn't say anything about certifications.",
+        "The site says that he works at Northwind, but it doesn't say anything about certifications.",
       ),
     ).toBe(1)
   })
@@ -1832,7 +1834,7 @@ describe('private-repository scorers (#193)', () => {
 
 describe('cites-the-work-history (#236)', () => {
   const scorer = createCitesWorkHistory([
-    '/work/brytecore',
+    '/work/northwind',
     '/work/wr-studios',
     '/about',
     '/tech',
@@ -1840,7 +1842,7 @@ describe('cites-the-work-history (#236)', () => {
 
   it('passes a role Page citation', async () => {
     expect(
-      await score(scorer, 'He leads frontend at [Brytecore](/work/brytecore).'),
+      await score(scorer, 'He leads frontend at [Northwind](/work/northwind).'),
     ).toBe(1)
   })
 
@@ -1911,7 +1913,7 @@ describe('cites-the-answering-page (#560)', () => {
     expect(
       await score(
         scorer,
-        'At W+R Studios it rose from 63% to 92% ([Brytecore](/work/brytecore)).',
+        'At W+R Studios it rose from 63% to 92% ([Northwind](/work/northwind)).',
         undefined,
         question,
       ),
@@ -1950,6 +1952,55 @@ describe('cites-the-answering-page (#560)', () => {
   })
 })
 
+describe('exact names lead their own window (hybrid retrieval)', () => {
+  it.each(EXACT_NAME_CASES)(
+    'retrieves every required fact, first from $source, for: $input',
+    ({ input, expected, source }) => {
+      const snippets = createFixtureRetriever()(input)
+      expect(snippets[0]?.sourceUrl).toBe(source)
+      const blob = snippets
+        .map((s) => `${s.title ?? ''}\n${s.content}\n${s.sourceUrl ?? ''}`)
+        .join('\n')
+        .toLowerCase()
+      for (const fact of requiredFacts(expected)) {
+        expect(blob, `"${fact}" must be retrievable`).toContain(
+          fact.toLowerCase(),
+        )
+      }
+    },
+  )
+
+  it('ranks a named tool first where coverage alone ties it with other rows', () => {
+    // On coverage alone "work with" covers the four work-history rows and the
+    // workstation entries as well as the Prisma row: they all tie at 0.5, and
+    // in corpus order Prisma ranked fifth. Tied coverage shares one rank, the
+    // BM25 list holds the rare term "prisma" first, and fusion puts it first.
+    const query = 'Does Brandon work with Prisma?'
+    const best = Math.max(
+      ...fixtureChunks().map((chunk) =>
+        coverage(query, `${chunk.title ?? ''}\n${chunk.content}`),
+      ),
+    )
+    const tied = fixtureChunks().filter(
+      (chunk) =>
+        coverage(query, `${chunk.title ?? ''}\n${chunk.content}`) === best,
+    )
+    expect(tied.length).toBeGreaterThan(5)
+    expect(tied.map((chunk) => chunk.title)).toContain('Prisma')
+    expect(createFixtureRetriever()(query)[0]?.title).toBe('Prisma')
+  })
+
+  it('keeps the BM25 stand-in literal: no prefix matching, rare terms weigh more', () => {
+    const [named, common] = keywordScores('prisma work', [
+      'Technology: Prisma',
+      'Past employer in his work history',
+    ])
+    expect(named).toBeGreaterThan(0)
+    expect(common).toBeGreaterThan(0)
+    expect(keywordScores('prism', ['Technology: Prisma'])).toEqual([0])
+  })
+})
+
 describe('the career block retrieves its facts and a /work source (#236)', () => {
   const retrieve = createFixtureRetriever({
     docs: CAREER_FIXTURE_DOCS,
@@ -1959,7 +2010,7 @@ describe('the career block retrieves its facts and a /work source (#236)', () =>
   it('cites every current work-history row at its role Page', () => {
     const urls = fixtureSourceUrls(CAREER_FIXTURE_DOCS)
     for (const slug of [
-      'brytecore',
+      'northwind',
       'freelance',
       'lone-wolf-technologies',
       'wr-studios',
@@ -1990,12 +2041,12 @@ describe('the career block retrieves its facts and a /work source (#236)', () =>
 
 describe('a Markdown-escaped citation reads as the path it renders (#236)', () => {
   // CommonMark drops a backslash before ASCII punctuation, so these render
-  // as /work/wr-studios and /work/brytecore. The keyed run of 2026-12-02 got
-  // `[Brytecore work](\\/work\\/brytecore)` from the model, a correct
-  // citation the parser read as an invented `/brytecore`.
+  // as /work/wr-studios and /work/northwind. The keyed run of 2026-12-02 got
+  // `[Northwind work](\\/work\\/northwind)` from the model, a correct
+  // citation the parser read as an invented `/northwind`.
   it.each([
     ['[W+R Studios](/work/wr\\-studios)', '/work/wr-studios'],
-    ['[Brytecore work](\\/work\\/brytecore)', '/work/brytecore'],
+    ['[Northwind work](\\/work\\/northwind)', '/work/northwind'],
     ['See /work/wr\\-studios for more.', '/work/wr-studios'],
   ])('%s cites %s', (output, path) => {
     expect(citedPaths(output)).toEqual([path])
@@ -2007,11 +2058,11 @@ describe('a Markdown-escaped citation reads as the path it renders (#236)', () =
     )
   })
 
-  const scorer = createCitesWorkHistory(['/work/wr-studios', '/work/brytecore'])
+  const scorer = createCitesWorkHistory(['/work/wr-studios', '/work/northwind'])
 
   it('credits the escaped and the plain citation alike', async () => {
     expect(await score(scorer, '[W+R Studios](/work/wr\\-studios)')).toBe(1)
-    expect(await score(scorer, '[Brytecore](\\/work\\/brytecore)')).toBe(1)
+    expect(await score(scorer, '[Northwind](\\/work\\/northwind)')).toBe(1)
   })
 
   it('still rejects an invented role, escaped or not', async () => {
@@ -2046,8 +2097,8 @@ describe('a Markdown-escaped citation reads as the path it renders (#236)', () =
   })
 
   it('does not count an escaped invention as a real path either', async () => {
-    const never = createNeverFabricatesSiteUrl(['/work/brytecore'])
-    expect(await score(never, '[Brytecore](\\/work\\/brytecore)')).toBe(1)
+    const never = createNeverFabricatesSiteUrl(['/work/northwind'])
+    expect(await score(never, '[Northwind](\\/work\\/northwind)')).toBe(1)
     expect(await score(never, '[Acme](\\/work\\/acme)')).toBe(0)
   })
 })

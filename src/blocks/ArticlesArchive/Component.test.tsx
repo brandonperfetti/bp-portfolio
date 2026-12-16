@@ -159,9 +159,9 @@ describe('ArticlesArchiveComponent · placed articles (#153)', () => {
   it('passes a placed article’s path through to the card', async () => {
     getListedArticles.mockResolvedValue([
       {
-        slug: 'brytecore',
-        path: 'work/brytecore',
-        title: 'Brytecore',
+        slug: 'northwind',
+        path: 'work/northwind',
+        title: 'Northwind',
         date: '2025-01-01',
         description: 'desc',
       },
@@ -170,9 +170,9 @@ describe('ArticlesArchiveComponent · placed articles (#153)', () => {
       blockType: 'articlesArchive',
     } as never)
     render(element as React.ReactElement)
-    expect(screen.getByLabelText('Read article: Brytecore')).toHaveAttribute(
+    expect(screen.getByLabelText('Read article: Northwind')).toHaveAttribute(
       'href',
-      '/work/brytecore',
+      '/work/northwind',
     )
   })
 

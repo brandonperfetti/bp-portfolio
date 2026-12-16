@@ -33,6 +33,7 @@
     "corvus:sync-github": "payload run scripts/sync-github-repos.ts",
     "generate:types": "payload generate:types",
     "generate:importmap": "payload generate:importmap",
+    "icons:corvus": "node scripts/generate-corvus-icons.mjs",
     "eval": "cd evals && evalite watch",
     "eval:ci": "cd evals && evalite run --threshold 80 --outputPath ./corvus-eval-run.json",
     "eval:facts": "cd evals && evalite run site-facts.eval.ts --threshold 75",
@@ -89,6 +90,7 @@
     "recharts": "3.10.1",
     "refractor": "^5.0.0",
     "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
     "resend": "^6.18.1",
     "shaders": "^3.0.442",
     "streamdown": "^2.5.0",
@@ -96,6 +98,7 @@
     "swiper": "^14.1.0",
     "tailwind-merge": "^3.6.0",
     "tailwindcss": "^4.1.15",
+    "unified": "^11.0.5",
     "zod": "^4.6.6"
   },
   "devDependencies": {
@@ -110,6 +113,7 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
+    "@types/mdast": "^4.0.4",
     "@types/node": "^24.1.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",

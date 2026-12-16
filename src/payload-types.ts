@@ -1669,7 +1669,7 @@ export interface Redirect {
    */
   type: '301' | '302';
   /**
-   * Also redirect everything under this path, keeping the rest of the URL: /work → /experience also sends /work/brytecore to /experience/brytecore. Set automatically when a section page is moved.
+   * Also redirect everything under this path, keeping the rest of the URL: /work → /experience also sends /work/northwind to /experience/northwind. Set automatically when a section page is moved.
    */
   matchDescendants?: boolean | null;
   /**

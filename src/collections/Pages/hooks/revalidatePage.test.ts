@@ -258,11 +258,11 @@ describe('revalidatePage old-path purge matrix (#132)', () => {
       changeArgs(
         { id: 9, slug: 'b', path: 'work/b', _status: 'draft' },
         { slug: 'b', path: 'work/b', _status: 'draft' },
-        { previousPublishedPaths: { 'pages:9': '/work/brytecore' } },
+        { previousPublishedPaths: { 'pages:9': '/work/northwind' } },
       ),
     )
 
-    expect(purgedPaths()).toEqual(['/work/brytecore'])
+    expect(purgedPaths()).toEqual(['/work/northwind'])
   })
 
   it('purges / when the ROOT page is unpublished after an autosaved rename', () => {
@@ -314,23 +314,23 @@ describe('revalidatePage old-path purge matrix (#132)', () => {
   it('purges a PLACED page at its full nested path (#148)', () => {
     revalidatePage(
       changeArgs(
-        { slug: 'brytecore', path: 'work/brytecore', _status: 'published' },
+        { slug: 'northwind', path: 'work/northwind', _status: 'published' },
         { _status: 'draft' },
       ),
     )
 
-    expect(purgedPaths()).toEqual(['/work/brytecore'])
+    expect(purgedPaths()).toEqual(['/work/northwind'])
   })
 
   it('purges the OLD nested path on unpublish', () => {
     revalidatePage(
       changeArgs(
-        { slug: 'brytecore', path: 'work/brytecore', _status: 'draft' },
-        { slug: 'brytecore', path: 'work/brytecore', _status: 'published' },
+        { slug: 'northwind', path: 'work/northwind', _status: 'draft' },
+        { slug: 'northwind', path: 'work/northwind', _status: 'published' },
       ),
     )
 
-    expect(purgedPaths()).toEqual(['/work/brytecore'])
+    expect(purgedPaths()).toEqual(['/work/northwind'])
   })
 
   it('purges nothing rather than "/undefined" when a doc carries no slug or path', () => {

@@ -12,6 +12,97 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.16
+
+Corvus finds a passage by its exact words as well as by its meaning. A
+Mermaid copy of the Build chart is hidden when it only repeats the native
+figure, and keyboard focus survives a reply that re-renders. `/corvus` gets its
+own tab icon. The contact route can take posts from bpOS, switched off until
+its allowlist is set.
+
+Release PR [#618](https://github.com/brandonperfetti/bp-portfolio/pull/618) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.16).
+
+**Visitors**
+
+- **Corvus finds exact names.** Retrieval runs a keyword search beside the
+  vector search and merges the two by rank. A tool, repository, file or
+  product name that appears in one passage can now reach the answer even when
+  its meaning ranks it lower. The similarity floor is unchanged, so a question
+  with no close passage still gets a decline (#616).
+- **A duplicate Build chart is hidden.** When Corvus shows the native Build
+  activity figure and its reply also draws the same chart in Mermaid, the copy
+  is hidden once the reply finishes. Everything around it renders as written.
+  The copy is hidden only when it is a true duplicate: Mermaid would draw it
+  as the same chart, with the figure's metric, weeks and counts. Any other
+  chart stays visible. A reply that holds nothing but the copy shows no
+  bubble, and Copy still copies the whole reply (#614).
+- **Keyboard focus stays put in Corvus.** When a reply re-renders as it
+  finishes (a late footnote regroups it, or a duplicate Build chart is
+  hidden), focus on a Copy Code or Copy button returns to the same button in
+  the new render instead of dropping to the top of the page. If the button is
+  gone with a hidden chart, focus moves to the figure's "View source on Build"
+  link (#619).
+- **`/corvus` has its own tab icon.** The Corvus mark is its tab icon and
+  home-screen icon; every other page keeps the site favicon, and the CMS
+  admin keeps it ahead of Payload's own (#621).
+
+**External clients**
+
+- bpOS's Contact app can post to `/api/contact` from its own origin, with the
+  same rate limit, Turnstile check and validation as the site's form. This is
+  inert while `BPOS_CONTACT_ALLOWED_ORIGINS` is unset: every request is
+  answered exactly as before, and the bpOS origin is refused. The variable can
+  enable only bpOS's approved `https:` origins; Corvus's chat route is
+  unchanged (#613).
+
+**Developers**
+
+- One migration runs in the production build:
+  `20261215_200000_corvus_keyword_search` adds a stored generated
+  `search_tsv` column and a GIN index to `corvus_embeddings`. It writes no
+  data. Adding the column rewrites the table once under a brief lock, and a
+  chat turn that arrives then waits, bounded by retrieval's 5 s timeout.
+  Rollback: `CORVUS_DISABLE_HYBRID=true` and a redeploy return retrieval to
+  vector-only with no code change. `down` drops the index and the column,
+  losing nothing, because the column is derived. Without the column, the
+  keyword query fails, logs, and Corvus answers from the vector search alone
+  (#616).
+- The keyword query's 5 s bound holds in Postgres too: it runs with a
+  transaction-local `statement_timeout`, so a slow one is cancelled and gives
+  its pooled connection back instead of holding it until it finishes. The
+  vector query keeps its client-side bound alone, as before (#616).
+- Code, tests, fixtures and docs use a neutral sample employer, and the eval
+  fixtures and their datasets changed together. The Resume fallback, shown
+  only when Work History is empty, lists past roles only, with no current
+  role, so no placeholder employer appears as a real one. The one-time CMS
+  seed no longer carries that role (#612).
+- Commit IDs quoted in the docs, this changelog and test comments point at
+  commits in the current history (#611).
+- New dependencies: `unified` and `remark-parse`, at the versions Streamdown
+  already resolved, and dev `@types/mdast` (#614).
+- `favicon.ico` moved, unchanged, from `src/app/` to `public/`: same URL,
+  without Next's `?hash` cache-buster. The Corvus icons are generated from
+  the committed SVG master by `pnpm icons:corvus` (#621).
+- Sentry drops one more noise event: Clerk's script failing to load in the
+  reader's browser (a blocker or filtering network), which `@clerk/shared`
+  rethrows as an unhandled rejection. Clerk's own caught load report still
+  reaches Sentry Logs (#620).
+
+**Known limits**
+
+- Contact CORS is off in every deployment. Turning it on: set
+  `BPOS_CONTACT_ALLOWED_ORIGINS` in production to the bpOS origin, and add
+  that host to the Turnstile widget's allowed hostnames (#571).
+- A keyword match whose passage the embedding scores under the floor is still
+  held out. Admitting one would change the decline rule, so it is a proposed
+  follow-up (#616).
+- A Mermaid chart that draws the Build data another way, such as bars beside
+  the native line chart, stays beside the figure by design (#614).
+- A script-driven `blur()` issued after a removal is already pending can be
+  overridden by the focus restore; a real click or Tab can't reach this
+  (#619).
+
 ## v2026.12.14
 
 Line breaks in articles and case studies stay where the editor put them.
@@ -327,8 +418,8 @@ open. Both had finished before that release merged.
 **Known limits.** Only the previous question is searched, and some
 follow-ups still miss: "At which job did that start for him?" after an AI
 question is missed by every strategy measured (#562). Asked for a career
-overview, Corvus sometimes puts Brytecore's Senior Frontend Engineer title in
-2025, the year Brandon stepped up to lead; the page dates the title from 2024.
+overview, Corvus sometimes puts his Senior Frontend Engineer title in 2025, the
+year Brandon stepped up to lead; the page dates the title from 2024.
 Two of three staging trials did. #562 does not change that one-turn answer;
 it is tracked on #560, and #552 covers the title disagreement behind it.
 
@@ -660,7 +751,7 @@ Production has an `AI_CHAT_MODEL` setting. The effective model still
 needs confirmation after deploy (#238).
 
 **Consent verification before release.** Checks 4 and 6 passed on staging
-at `e7dc8e3d`. Check 6 used a simulated old browser record. Checks 1, 2, 3
+at `6734d3a0`. Check 6 used a simulated old browser record. Checks 1, 2, 3
 and 5 passed on the same runtime in a local production build with simulated
 regions and the real Google tag. The browser intercepted measurement requests.
 Brandon accepted the combined evidence. Google Analytics is configured only
@@ -694,7 +785,7 @@ off. Partial Prefetching is a separate follow-up (#436).
 **Not proven before release:** Fresh GitHub sign-up, continuity of the original
 Clerk user ID, cancellation and recovery, sign-in that transfers to sign-up,
 and live mailing-list consent. Brandon completed GitHub sign-in and returned
-to the staging home page signed in on `0b10ac86`. Production smoke checks
+to the staging home page signed in on `642f416c`. Production smoke checks
 follow the merge.
 
 ## v2026.11.24
@@ -1410,7 +1501,7 @@ which was not done.
   fail React's resume check: the shell recorded Clerk's provider under one
   name and the fresh server rendered it under another, so React dropped the
   shell and rendered the whole page in the browser (Sentry BP-PORTFOLIO-S,
-  seen once on staging at `c5e86f2`; whether production does it today is
+  seen once on staging at `0a6ce9a`; whether production does it today is
   not known). The provider now has the same name in the build's shell and
   on a cold server, which is what the resume check compares; that is proven
   by a test over React's real prerender and resume, not on a deployment.

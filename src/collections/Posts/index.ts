@@ -86,7 +86,7 @@ export const Posts: CollectionConfig = {
     defaultColumns: ['title', 'slug', 'updatedAt'],
     livePreview: {
       // The whole document, not just its slug: a PLACED article previews at
-      // `/work/brytecore`, which a slug alone cannot name (#153). A slug-only
+      // `/work/northwind`, which a slug alone cannot name (#153). A slug-only
       // call resolves to `/articles/<slug>`, and the article route then 308s
       // the previewer to the placed path — so the preview worked, but only by
       // riding a redirect, and the draft it wanted was never what it fetched.

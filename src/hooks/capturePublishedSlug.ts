@@ -131,7 +131,7 @@ const isDraftSaveRequest = (
  * for why the `context` hook argument can be a detached object.
  * @param collectionSlug - Payload collection slug.
  * @param id - The document id.
- * @returns The served path (`/articles/hello`, `/work/brytecore`, `/`), or
+ * @returns The served path (`/articles/hello`, `/work/northwind`, `/`), or
  * `undefined` when the document had no published version or the capture hook
  * did not run.
  *
@@ -139,7 +139,7 @@ const isDraftSaveRequest = (
  * it because the two answer different questions for different callers.
  * `createPathRedirect` needs the **slug** to build a redirect row's `from`; the
  * revalidation hooks need the **path**, and under #148 a slug cannot produce one
- * for a placed document (`/work/brytecore` is not `/` + any slug). Both are
+ * for a placed document (`/work/northwind` is not `/` + any slug). Both are
  * stashed from the same single lookup, so the second reader costs no extra
  * query.
  */
@@ -164,7 +164,7 @@ export const readPreviousPublishedPath = (
  * for why the `context` hook argument can be a detached object.
  * @param collectionSlug - Payload collection slug.
  * @param id - The document id.
- * @returns The stored path (`work/brytecore`, `home`) with no leading slash, or
+ * @returns The stored path (`work/northwind`, `home`) with no leading slash, or
  * `undefined` when the document was unplaced, had no main row, or the capture
  * hook did not run.
  *
@@ -426,7 +426,7 @@ export const capturePublishedSlug: CollectionBeforeChangeHook = async ({
   slugStore[key] = publishedSlug
 
   // The served PATH, resolved through the single owner of public URLs so a
-  // placed post or a nested page stashes `/work/brytecore` rather than a string
+  // placed post or a nested page stashes `/work/northwind` rather than a string
   // no route answers (#148). `publicPathFor` is pure and synchronous, so this
   // costs nothing beyond the lookup already made above.
   const publishedPath = publicPathFor(collectionSlug, publishedRow)

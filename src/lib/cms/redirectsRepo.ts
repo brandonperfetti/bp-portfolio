@@ -263,7 +263,7 @@ type HopBudget = { exhausted: boolean; remaining: number }
  *
  * A row with `matchDescendants` covers `from` and everything beneath it,
  * carrying the remainder across: `/work` → `/experience` sends
- * `/work/brytecore` to `/experience/brytecore`. That is what makes a section
+ * `/work/northwind` to `/experience/northwind`. That is what makes a section
  * move cost one row instead of one per descendant — see the field's comment in
  * `src/plugins/index.ts` for the ceiling that motivates it.
  *
@@ -275,7 +275,7 @@ type HopBudget = { exhausted: boolean; remaining: number }
  *    let a prefix row that happens to sit earlier in the list beat a specific
  *    override that sits later, making the answer depend on row order — and row
  *    order here is "whatever Payload returned". An editor who writes
- *    `/work/brytecore → /clients/brytecore` beside a `/work → /experience`
+ *    `/work/northwind → /clients/northwind` beside a `/work → /experience`
  *    prefix row means the specific one.
  * 2. **The boundary is a slash.** `startsWith('/work')` would also match
  *    `/workshops`, a different page whose URL merely begins with the same

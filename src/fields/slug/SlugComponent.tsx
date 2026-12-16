@@ -33,7 +33,7 @@ type SlugComponentProps = {
  * @param slug - The slug currently in the form.
  * @returns The public path, or `null` when there is nothing useful to show.
  *
- * @remarks An editor who cannot see `/work/brytecore` cannot reason about
+ * @remarks An editor who cannot see `/work/northwind` cannot reason about
  * whether their edit moves a URL, which is the whole lesson of #120 — so this
  * shows the *resolved* path, not the bare slug.
  *

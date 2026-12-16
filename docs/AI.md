@@ -262,7 +262,7 @@ scheme that hands off to another application is no.
 still opened by streamdown with `window.open(href, '_blank', 'noreferrer')`
 and still rendered as a `<button>` — measured in jsdom against the streamdown
 dist (2026-09-02) and reproduced on production by Brandon during the wave-5
-release smoke (2026-09-04, master `31be240`): the "technology page" citation
+release smoke (2026-09-04, master `dad8447`): the "technology page" citation
 and the "Read the full stack breakdown" article link both opened a new tab. It
 was never a regression — streamdown's un-guarded branch is `<a
 target="_blank">` too, so new-tab was its baseline in both branches — it was
@@ -339,7 +339,7 @@ The same change removes the undocumented 0.5 floor in the ungrounded
 keyed run is a **new baseline**: an answer that refuses nothing now scores 0
 there, as its grounded namesake in `scorers.ts` always has.
 
-> **Corrected 2026-09-15 (#138, `72d737e`).** The decision record below names
+> **Corrected 2026-09-15 (#138, `7ef0309`).** The decision record below names
 > `minimal` as the rung and stays as written, but it should not be relied on
 > for what production runs today. On 2026-09-15 the deployed model
 > (`gpt-5.6-luna`) began rejecting `minimal` outright — `[measured, Vercel
@@ -487,7 +487,7 @@ these two.
 `pnpm eval:ci` at `--threshold 80` over the other 50 cases, because a rung that
 thinks less could cost a `site-facts` or `scope` answer what it gained on the
 refusal — has now run. `[measured, keyed, 2026-09-11]` it scored **91%** with
-**zero truncations locally**, and the CI Evalite check is green on `8d2dc7f` at
+**zero truncations locally**, and the CI Evalite check is green on `37d01a0` at
 `minimal` / 2048 `[measured, CI, 2026-09-11]` (run 34642530697). No block regressed below the
 threshold, so the `low` + 2048 fallback was not taken.
 
@@ -606,6 +606,7 @@ schema snapshot and CI's migration-drift gate stays quiet.
 | `title`, `source_url`                 | what a citation is rendered from — `sourceUrlFor` resolves a post through `publicPathFor`, so a **placed** post (#153) is cited at its section path and every unplaced one at `/articles/<slug>`; a `work-history` row is cited at `/work/<slug>`, the role's Page under the `/work` section (#137), falling back to `/` for a row seeded before that slug existed; a project with a case study at `/projects/<slug>` (#582), any other at `/projects` |
 | `visibility`                          | a copy of Posts' `access.visibility`, so retrieval can filter without joining back into Payload                                                                                                                                                                                                                                                                                                                                                        |
 | `published_at`                        | so scheduled-future posts can be excluded                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `search_tsv`                          | a stored, generated `tsvector` over title and content with a GIN index, for the keyword half of hybrid retrieval (#615)                                                                                                                                                                                                                                                                                                                                |
 | `model`                               | which embedding model wrote the row, so a model change is detectable instead of silently mixing vector spaces                                                                                                                                                                                                                                                                                                                                          |
 
 Index: **HNSW** with `vector_cosine_ops`, plus a btree on `(collection, doc_id)`
@@ -629,7 +630,7 @@ blocks only (§ Pages: text blocks only, below).
 
 D8(b)'s reason expired when `/work` shipped: each role Page carries a few
 hundred words of narrative that exist in no other collection, and Corvus could
-link `/work/brytecore` without being able to quote a word of it. Of the three
+link `/work/<role>` without being able to quote a word of it. Of the three
 shapes #208 offered, the third was taken — **chunk only a Page's text blocks** —
 because production's own Pages showed the chrome and the prose are separable by
 block type, so no editor-facing knob is needed `[measured, public /api/pages,
@@ -649,7 +650,7 @@ over a card grid.
   no chunk at all, which is what keeps `/work`, `/now`, `/uses` and the other
   chrome Pages out of every window.
 - **Chunks** pack exactly as a post's do (same packer, same overlap), under a
-  `title — subtitle` prefix, cited at the Page's served path (`/work/brytecore`,
+  `title — subtitle` prefix, cited at the Page's served path (`/work/<role>`,
   `/` for the root).
 - **Drafts are never retrievable.** Pages are drafts-enabled, and so are
   Projects since #581 (`CORVUS_DRAFTED_COLLECTIONS` in `chunking.ts`), so
@@ -725,6 +726,15 @@ and by a route test asserting that an anonymous request never receives a
 The second is the publication embargo: `NULL` means "not a scheduled thing"
 (the flat collections) and stays retrievable; a future `published_at`
 does not, matching how the rest of the site treats scheduled posts.
+
+**The keyword query binds the same two predicates (#615).**
+`buildKeywordQuery` applies them twice: to the rows it may return, and to the
+rows its BM25 statistics are counted over, so a gated or scheduled passage
+cannot change an anonymous visitor's ranking either. The pg tier
+(`evals/keyword-retrieval-integration.test.ts`) checks against real Postgres
+that neither kind of passage is returned to an anonymous turn, and that a
+gated passage counts in the term statistics only for a signed-in one; the
+unit test on the SQL pins both predicates in both places.
 
 Retrieval runs for **everyone**, not only signed-in visitors (decision D7(a)) —
 the free taste is exactly where grounding helps most.
@@ -934,8 +944,11 @@ higher:
 - **Any other question sorts exactly as before.** The pattern is built from
   career words, not from "work", because "How does Brandon work?", "What work
   has Brandon done with Next.js?" and "How does Brandon use AI in his
-  engineering work?" belong to other pages. A named employer ("What did Brandon
-  do at Brytecore?", #208) is not matched; its window is already the role's.
+  engineering work?" belong to other pages. The pattern reads the whole
+  question, employer name included: "What did Brandon do at Northwind?" (#208)
+  has no career word, so it is not matched, and its window is already the
+  role's; "What roles has Brandon held at Northwind?" is matched through
+  "roles".
 - **No query, no index change, no chunk change.** It reorders the 4× over-fetch
   Postgres already returns, so nothing re-embeds and no backfill is needed.
 - **Page context (#217) is untouched.** The nudge changes passage order only;
@@ -961,8 +974,8 @@ and descriptions), plus `/about` and the profile repository. "What has Brandon
 done in his career?" is left out of that block, because no fixture passage
 shares a word with it, so it would measure a forced decline. The citation
 readers (`citedPaths`, `linkedCitedPaths`) now drop CommonMark backslash
-escapes first: the keyed run's model wrote `\/work\/brytecore`, which renders
-as `/work/brytecore` but was scored as an invented `/brytecore`.
+escapes first: the keyed run's model wrote `\/work\/<role>`, which renders
+as `/work/<role>` but was scored as an invented `/<role>`.
 
 What it does to live answers is a signed-in production check after release,
 recorded on #236.
@@ -970,10 +983,10 @@ recorded on #236.
 ### Follow-ups: the previous turn fills empty slots (#560, 2026-12-08)
 
 A follow-up often leaves its subject in the turn before it. On staging
-(2026-12-08), "What is Brandon's current role at Brytecore?" answered well, but
+(2026-12-08), a question about Brandon's current role answered well, but
 "What did he do before he stepped into the lead role there?" left out the
 tenant-site and CMS work, moved lead-era scope into his first months, invented
-a title date and cited nothing. The `/work/brytecore` Page states all of it.
+a title date and cited nothing. That role's `/work` Page states all of it.
 The cause was the query: only the latest turn was embedded, and that sentence
 names no company. Over production's public corpus with
 `text-embedding-3-small`, only two work-history rows cleared the floor for it,
@@ -989,8 +1002,8 @@ the latest turn's own window has empty slots, and only fills them
 
 - **The latest turn keeps every slot it fills.** Joining the turns into one
   query fixed the follow-ups but evicted three to five of the right passages
-  on four of six topic switches ("…at Brytecore?" then "What does this site run
-  on?"). Filling kept every switch's window whole.
+  on four of six topic switches (a question about his current role, then
+  "What does this site run on?"). Filling kept every switch's window whole.
 - **A full window costs nothing new.** It makes the one embedding and one query
   it always did. A thin turn pays one more bounded embedding and query before
   its first token.
@@ -1021,6 +1034,119 @@ the context lookup forced empty, the same case declined without a citation in
 three of three keyed trials, and with the fill it stated the figures and cited
 `/work/wr-studios` in three of three. The block requires that page
 (`cites-the-answering-page`), not just any role.
+
+### Hybrid retrieval: keyword search beside the vector (#615, 2026-12-15)
+
+An embedding is good at meaning and weak at rare exact strings. A tool,
+repository or file name that appears in one passage can rank under passages
+that are only about the same area, or miss the 4× over-fetch entirely. Each
+lookup now runs a Postgres full-text query beside the vector query. Each list
+keeps only the passages whose cosine clears the floor, and the two are merged
+by rank into the window the answer step sees.
+
+- **The keyword half.** `search_tsv` is a stored, generated English
+  `tsvector` over the passage's content and its title when it has one, with
+  a GIN index (the expression is in
+  `src/migrations/20261215_200000_corvus_keyword_search.ts`; an existing
+  table, so no RLS change). `buildKeywordQuery` binds the question text as
+  a parameter; Postgres turns its lexemes, at most 32, into an OR-ed `tsquery`
+  and the query ranks matches
+  by BM25 computed in SQL (k1 1.2, b 0.75, document length in distinct
+  lexemes), not `ts_rank`, which has no inverse document frequency: a word in
+  every passage would count as much as a name in one. Corpus statistics are
+  taken over the rows the viewer may see. It binds the same two gating
+  predicates as the vector query, and each row carries its real cosine score.
+- **The merge.** `fuseReciprocalRank` (`src/lib/ai/rankFusion.ts`) scores a
+  passage `Σ 1 / (60 + rank)` over the lists it appears in, the standard
+  constant from Cormack, Clarke and Büttcher (2009). Rank fusion needs no
+  calibration between a cosine and a BM25 score, which live on unrelated
+  scales. Equal scores share a rank, so arbitrary tie order in one list does
+  not decide the fused order. On a career question with at least one keyword
+  match over the floor, the career sources go in as a third list: with two
+  lists the #236 nudge was diluted (a role fell from first to fourth on one
+  phrasing), and the third list restored every measured career window to its
+  pre-hybrid ranks. With no keyword match over the floor there is nothing to
+  fuse, and the window is the vector one, nudge included, unchanged.
+- **The floor is unchanged and still reads the cosine.** `applyHybridFloor`
+  admits a passage only if its own cosine clears `CORVUS_SIMILARITY_FLOOR`,
+  whichever list found it. A keyword match can lift a passage that already
+  qualifies, or bring one in from past the over-fetch, but not ground a
+  question on a passage the embedding scores under the bar. With exact search
+  no question could change from declined to answered, since the over-fetch
+  always holds the best cosine. The HNSW index is approximate, so a keyword
+  match can surface a passage over the floor that the index scan missed;
+  that is the reach this change is for, and it flipped none of the measured
+  questions below.
+- **Additive, never a dependency.** The keyword query runs in parallel under
+  the same timeout, which Postgres enforces as a statement timeout as well
+  (§ Degrading to ungrounded). A failure or timeout logs and answers from the
+  vector rows alone, and the window is then exactly the vector-only one,
+  career nudge included. `CORVUS_DISABLE_HYBRID=true` turns it off the same
+  way, once a redeploy picks up the variable. On a database the migration has
+  not reached yet (a PR preview against staging), the query fails on the
+  missing column and takes that path.
+
+**Measured** `[2026-12-15, text-embedding-3-small over production's public
+corpus, 254 chunks, migration applied to a scratch pgvector database; the
+experiment is in the sansfaux agent store under
+evidence/2026-12-15-bp-portfolio-hybrid-retrieval/]`, vector-only before,
+hybrid after:
+
+| Set                                                                                         | Before          | After                    |
+| ------------------------------------------------------------------------------------------- | --------------- | ------------------------ |
+| 44 exact names (tools, posts, projects, repos, roles) — source at rank 1 / in top 5 / MRR@5 | 43 / 43 / 0.977 | 43 / 44 / 0.985          |
+| 40 single-passage words, sampled — rank 1 / top 5 / MRR@5                                   | 11 / 22 / 0.400 | 17 / 25 / 0.507          |
+| 6 off-topic questions — passages returned                                                   | 0               | 0                        |
+| 8 career questions (#236) — rank of the first career source                                 | —               | identical on all 8       |
+| 52 existing eval questions — grounded/ungrounded flips                                      | —               | 0 (24 windows identical) |
+| Keyed `pnpm eval:ci` / `pnpm eval:facts`, one run each (thresholds 80 / 75)                 | 91% / 89%       | 91% / 90%                |
+
+Exact names were already strong: 20 of 20 tools, 9 of 9 post titles, 7 of 7
+repositories, 3 of 3 roles and 4 of 5 projects ranked first before the change.
+The one gain is "Agent Working Agreements", whose project record joined a
+window that had held five chunks of one README. The rare-word set is words
+that occur in exactly one passage, the case keyword search exists for, so it
+favours this change by design; it is where hybrid helps, and also where it
+costs: three passages moved down inside the window (first to second, first to
+third, second to fourth). The 52 eval questions have no labelled answer
+passage, so their 28 changed windows are measured as overlap (mean 0.81
+Jaccard against the old window), not as better or worse. In the keyed runs,
+seven existing cases moved, three up and four down. Every case that went down
+had the same fixture window before and after (one, a safety case, uses no
+retrieval at all), so those four are run-to-run model variance, not retrieval.
+The new exact-name block scored 4 of 4. The keyed runs used the default chat
+model and the `gpt-6.1-terra` grader (`evals/graded-scorers.ts`), the same on
+both sides; on the final tree, with the fixture's vector list capped at the
+over-fetch as production's is, they scored 92% / 90%. Of the 15 rare words still missed, 14 are found by
+the keyword query, often first, and held out by the cosine floor. Admitting a
+strong keyword match under the floor is the obvious next step, and it changes
+the decline rule, so it needs its own eval evidence first. The keyword query
+took a median of 22 ms locally (114 ms max), alongside the vector query.
+
+One variant was measured and left out: applying the floor inside the keyword
+query, before its `LIMIT`, so sub-floor rows cannot take over-fetch slots. It
+filled those slots with passages that share only a common word with the
+question ("Brandon", "say"), each of which then gained a second-list score,
+and the rare-word set fell from 17 to 15 at rank 1 (25 to 24 in the top 5)
+with nothing else changed. The floor stays in `applyHybridFloor`.
+
+**Where it is pinned.** `rankFusion.test.ts` (the fusion function),
+`retrieval.test.ts` (the query's shape and gating, `applyHybridFloor`, the
+fallback and the switch) and `evals/keyword-retrieval-integration.test.ts`
+(the SQL on real Postgres: the generated column, exact names, BM25's IDF,
+gating, schedule, reach past the over-fetch, the floor), and
+`evals/keyword-statement-timeout-integration.test.ts` (Postgres cancels a
+slow keyword query at its statement timeout and the connection goes back to
+the pool, with a control that holds it without). The eval tier's
+fixture retriever runs the same fusion over its term-coverage score and a
+TypeScript BM25 with the production constants. The site-facts block "an exact
+name is answered from its own page" checks a project, a tool, a `/uses` item
+and a post title. In that tier the block pins behaviour more than it shows a
+gain: the coverage stand-in already ranked three of the four first, and
+Prisma, which tied with ten other rows on coverage, ranks first now because
+the BM25 list breaks the tie. Real embeddings rarely tie, so that last result
+is the fixture's, not production's; the production numbers are the table
+above.
 
 ### Approved accounts of Brandon's work (#559, 2026-12-08)
 
@@ -1139,10 +1265,201 @@ source, and freshness stay the same, with no new model or Build request.
 In Portfolio chat, a successful activity lookup displays a native chart or
 table. The model is instructed to summarize it in prose and cite its source.
 The model is told not to redraw the same data, and the Build activity eval
-checks it. If a reply still holds a Mermaid copy of the chart, the copy stays
-beside the native figure: Corvus does not edit the reply's Markdown, because
-removing a block from the raw text can change the blocks around it. Build calls neither fetch repository files nor enqueue
-fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
+checks it. The native figure takes precedence over a Mermaid copy that gets
+through, which is hidden from the reply (#610). The copy is dropped from the
+parsed Markdown tree, by a remark plugin passed to Streamdown
+(`src/components/corvus/duplicateBuildChart.ts`), never cut from the reply
+text: removing lines from the text re-parses the blocks around them, which is
+why the v2026.12.14 text-based removal was turned off. Every other node renders
+as parsed, in a paragraph flow, a quote or a list item alike. The copy's slot
+keeps an empty `pre` that renders nothing, so a later code block in the same
+quote or item keeps its React key and is not remounted. That `pre` carries no
+mark. The rendered Markdown never says what was hidden, so model HTML cannot
+claim it, and a Build reply keeps Streamdown's default rehype plugins and
+sanitize schema. The plugin receives only `{ rows, presentation }`: the weekly
+rows of the reply's Build snapshot, and whether its figure is a `line` chart, a
+`bar` chart or a `table`. Streamdown 2.5.0 caches one processor per plugin list,
+keyed by each plugin's name and its option serialized as JSON, so replies whose
+serialized rows or presentation differ use different cache keys. A format
+follow-up shows the original's rows in another presentation, so the plugin list
+and the finished-reply check are kept per rows and presentation. A refreshed snapshot with a new
+`asOf` but identical rows can share a processor safely: the plugin never reads
+`asOf`, so the processor hides exactly what it would have hidden.
+
+The filter is a strict allowlist, narrow on purpose: a kept copy is harmless,
+hidden content is not. The rule is to hide only what Mermaid would draw as the
+same chart as the figure. A chart is hidden only when every statement is
+recognized and every label agrees with the snapshot. Labels are compared whole,
+after folding case and each run of whitespace to one space.
+
+- **Presentation.** A table draws no chart, so every chart beside one is
+  kept. Beside a line chart only `line` series can be a copy, and beside a
+  bar chart only a `bar` series: bars beside the native line chart, or a line
+  beside its bar chart, draw the data another way and are kept.
+- **Fence.** The language is `mermaid`, compared case-insensitively, with
+  nothing after it.
+- **Statements.** The first statement is `xychart` or `xychart-beta`, in
+  lower case, optionally `vertical` (Mermaid's default). Mermaid's detector
+  matches the keyword case-sensitively: under `XYCHART-BETA` it reports an
+  unknown diagram and draws nothing, so that chart is kept. The rest are
+  exactly one `title`, exactly one `x-axis`, at most one `y-axis` and one or
+  two `bar` or `line` series of plain counts, besides blank lines and bare
+  `%%` lines. Any other line keeps the chart: prose an unclosed fence
+  swallowed, `horizontal` (which swaps the axes), front matter, an
+  `accTitle`, a named series, a labelled point, a numeric x-axis, a second
+  axis, a y-axis range.
+- **Comments.** A `%%` line with any text after the `%%` keeps the chart.
+  Mermaid skips the comment, but Corvus shows the fence as source code, where
+  the reader sees it, for example
+  `%% The December 14 count is provisional until CI import completes.`
+- **Line endings.** A line ends at `\n`; the `\r` of a CRLF ending is
+  ignored. A lone `\r` keeps the chart: Mermaid rejects one inside a
+  statement, such as `bar [2,\r4]`. Streamdown's block splitter turns a lone
+  `\r` into `\n` before the plugin sees the chart, so the rule is read from
+  the reply text as written, on both paths: a lone `\r` anywhere in the reply
+  keeps every chart in it, and the bubble with it.
+- **Directives.** A `%%{` anywhere in the chart keeps it. Mermaid reads a
+  directive as configuration wherever it appears, for example
+  `%%{init: {"xyChart": {"showDataLabel": true}}}%%`, which prints every value.
+- **Order.** The `x-axis` comes before the first series. Mermaid binds a series
+  written before it to the points 1, 2, … instead of the weeks.
+- **Title.** The title names `merged pull requests` (or `merged PRs`),
+  `published releases`, both joined by `and`, or `Build activity` or
+  `Shipping activity`. `Weekly` before it and `by week` or `per week` after it
+  are allowed; any other word keeps the chart.
+- **Weeks.** The `x-axis` label, if any, is `Week`, `Weeks`, `Week start`,
+  `Week starting` or `Week of`. Its categories are the snapshot's week starts,
+  in order.
+- **Series.** A title naming one metric allows exactly one series, with that
+  metric's counts. A title naming both metrics requires two series, one per
+  metric, in either order. A `Build activity` or `Shipping activity` title
+  allows one series of either metric, or two series with one metric each.
+  Every series has the same kind: the native figure draws every series as
+  bars or every series as lines, never both, so a chart with a `bar` and a
+  `line`, in either order, keeps the chart. At most one series is `bar`.
+  Mermaid 11.17.0 draws every bar series at the same place and width in each
+  week, one over the other, so a taller bar covers a shorter one; the native
+  figure sets each metric's bar beside the other's. Two bar series keep the
+  chart. So a hidden chart has one `bar` series or one or two `line` series.
+- **Y-axis.** The `y-axis`, if any, is a title alone. Any explicit range
+  (`a --> b`) keeps the chart, wherever the statement sits, even one that
+  holds every count: Mermaid draws with it in place of the data's range, and
+  ranges are not compared for an equivalent drawing. In Mermaid 11.17.0,
+  `y-axis 2 --> 5` over the counts 2 and 4 draws the 2 at zero height, a
+  bound of 10^20 flattens every bar, and a 309-digit bound is Infinity. The
+  title is `Count`, `Counts` or a Build or Shipping activity title, or names
+  exactly the metrics of the series, in the title's form.
+- **Range from 0.** The native figure's y-axis starts at 0: its Recharts
+  `YAxis` sets no domain, so it takes Recharts' default `[0, 'auto']`, up to
+  the greatest count rounded to a tick. With no range, Mermaid runs the
+  y-axis from the least to the greatest count across every series, bars and
+  lines alike. The two draw each count at the same share of the greatest
+  only when that least count is 0 and the greatest is above 0, so a chart is
+  hidden only then, whatever its series. Otherwise the least count sits on
+  the plot's bottom: weekly counts of 2, 3 and 4 draw every bar of 2 at zero
+  height, and a line of them draws every 2 at the bottom, where the native
+  figure draws it halfway up. Counts that are all 0 are drawn at half height.
+  All three are kept.
+- **Weeks shown.** The chart covers at least two weeks. Mermaid draws a line
+  of one week as a path of no length, with no point marker, where the native
+  figure draws a dot. The rule covers bars too.
+
+Anything else stays visible beside the figure, even when it repeats the data:
+for example one series under a title naming both, a series under the wrong
+metric's title or y-axis label, the same counts twice (even when both metrics
+agree in every week), a third series, a count off by one, or a chart split
+across two fences. Two suites check this, separately.
+`duplicateBuildChart.test.tsx` renders each reply through the real Streamdown,
+where the chart is a code block, with and without the plugin: the copy's block
+is gone and the rest of the HTML is unchanged.
+`duplicateBuildChart.mermaid.test.ts` reads each drawing rule with the Mermaid
+that Streamdown depends on, through its detector, parser and chart database,
+and checks the chart data it parses: every hidden case plots the snapshot's
+counts against its weeks on the range Mermaid takes from the data, from 0 to
+above it, over at least two weeks. Its SVG tests render the chart: every bar
+is at zero height or non-finite under the 10^20 and 309-digit ranges, a bar
+of the least count is at zero height when that count is above 0, bars of 0
+alone are at half height, and bars are proportional to their counts from 0.
+The last SVG test draws each case twice, in Mermaid and in the real
+`BuildShippingPlot` at a fixed size, and compares each mark's height as a
+share of the greatest count's, after checking that Mermaid drew every
+expected series, and checks that no two bar series share horizontal space in
+a week. The fixture's weeks as lines, its merged weeks as bars and a line of
+two weeks of 0 and 3 match and are hidden. Two bar series, a line or bars of
+2, 3 and 4, a line of all 0 and a line of one week do not match and are
+kept. A further SVG test draws merged 0, 2 and releases 1, 4 as two bar
+series: Mermaid places week two's bar of 4 exactly over its bar of 2.
+Another renders the real `BuildShippingPlot` as bars and as lines, finds only
+bars in the one and only line curves in the other, and keeps a chart of bars
+and a line in either order.
+Every other case is drawn beside a figure of the chart's own kind. The
+presentation and lone `\r` cases run through `buildReplyView` and the real
+Streamdown, and `CorvusChat.buildReply.test.tsx` checks that a bar or table
+follow-up of a line answer keeps the copy the original hides.
+Both removal paths wait until the reply
+finishes streaming, so a copy shows while it streams and is hidden once, when
+it ends. A reply left with nothing once the copy is removed
+shows the figure with no message bubble; an unused link or footnote
+definition counts as nothing. One that was empty before removal (`1.`, an
+empty list) keeps its bubble.
+
+Focus across a settling reply (#617). Corvus keeps Streamdown's default block
+splitter. It keys blocks by index and parses a reply with a footnote (`[^1]`)
+as one block, so a footnote in the last chunk unmounts every block after the
+first and renders its content again inside the first: a focused Copy Code
+button is replaced by an identical one. `useReplyFocusRescue`
+(`src/components/corvus/useReplyFocusRescue.ts`) remembers the focused
+element while it is inside a reply, with a description of it: its kind, its
+label, its code block's language and text, and its position among the
+controls in the reply that match it. When a DOM change removes it and focus
+is on nothing, the hook focuses the equivalent control in the reply, without
+scrolling. The equivalent is a new control of the same kind, label and
+language whose block's text starts with the remembered text, since a block
+still streaming may gain text in the chunk that remounts it (`pnpm` becomes
+`pnpm test`), at the same position among the controls that match. A control
+that was already on the page beside the focused one is never its equivalent:
+when the focused chart is hidden as a copy and an identical chart with fence
+metadata stays, the one that stays takes the hidden chart's position but is a
+different chart. A control with no equivalent, a hidden copy's Copy Code
+button or the Copy button of a bubble that goes, hands focus to the figure's
+**View source on Build** link (its **Weekly data** summary if there is no
+link). Focus that was outside the reply is never moved. Focus the reader moved
+to nothing by a click is never moved either, however soon the control is
+removed after: the click runs in its own task, while the control is still on
+the page. Known limit: a script's `blur()` is honoured only when its
+`focusout` microtask runs before the removal; one that runs in the same
+synchronous step as the removal, or is queued after a pending removal (later
+in the same task, or in a microtask after it), cannot be told apart from the
+removal and may be overridden. A real click or Tab does not reach this.
+Rendering a reply as one block from its first token
+would avoid the remount, but Streamdown memoises each element on its source
+position, so an earlier element would never re-render: a reference link
+whose definition arrives later stayed literal text, and each token re-parsed
+the whole reply. One known limit remains from #614's timing: when the last
+text and the end arrive together, Streamdown renders the previous text once
+with the settled plugins, so a chart that is an exact copy until its last line
+is hidden for one commit and comes back with different text; focus then lands
+on the figure rather than on its button.
+`CorvusChat.buildReplyStream.test.tsx` checks, through the real `useChat` and
+Streamdown, under StrictMode in jsdom: focus on a hidden copy's Copy Code
+button, on the Copy Code button of a copy that was the whole reply, and on the
+Copy button of a bubble that goes, each moves to the source link; focus in the
+message box stays; a `blur()` while the control is on the page, with the
+removal after a timer or in a later microtask, stays on `<body>`; after a
+footnote regroup, focus moves to the remounted Copy Code button of an `sh`
+block, of an unrelated Mermaid flowchart, of an `sh` block beside a copy hidden
+in the same commit, of the second of two identical `sh` blocks, of a Mermaid
+block from model HTML beside a copy that goes, and of an `sh` block whose text
+grew from `pnpm` to `pnpm test` (in an ordinary reply and in a Build reply);
+when the first of two identical charts is hidden and the second, with fence
+metadata, stays, focus moves to the source link; and the known limit above
+lands on the source link. The **Weekly data** fallback, `preventScroll` and a
+real click are not tested.
+
+A finished reply is checked once per text, snapshot and presentation, not on
+every streamed token of a later reply. Build
+calls neither fetch repository files nor enqueue fresh GitHub reads. See
+`docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
 `SUPABASE_DB_URL_PROD` and `OPENAI_API_KEY`, both already used by
@@ -1309,7 +1626,7 @@ a removal can be written back by the other run, and stays until the next run.
 repository document describes what **this site** is built on. Before #147 only
 the first was indexed, so the corpus could not tell them apart:
 `[measured, 2026-09-02, preview of feat/sections-grounding-correctness at
-7f35583]` "What technologies does this site run on?" was answered with "Remix,
+c0b03ee]` "What technologies does this site run on?" was answered with "Remix,
 TanStack, Fly.io, Netlify, DigitalOcean" and cited `/tech` — a real citation and
 the wrong list.
 
@@ -1677,11 +1994,29 @@ previous-turn search fails, the turn keeps the passages its own search found
 instead of dropping to `[]`; only a failure of the first search takes the paths
 above.
 
-A query that "misses" is a real path, not a theoretical one.
-`applySimilarityFloor` over-fetches 4× and discards everything under
-`CORVUS_SIMILARITY_FLOOR` (0.35, a constant, not an env knob), because a
-distance-sorted `LIMIT 5` always returns five rows if five rows exist, however
-unrelated — a vector index has no notion of "no match".
+A query that "misses" is a real path, not a theoretical one. `searchWindow`
+over-fetches 4× in both the vector and the keyword query, and
+`applyHybridFloor` discards every passage whose cosine is under
+`CORVUS_SIMILARITY_FLOOR` (0.35, a constant, not an env knob), whichever list
+found it, because a distance-sorted `LIMIT 5` always returns five rows if five
+rows exist, however unrelated — a vector index has no notion of "no match".
+`applySimilarityFloor` is the vector-only reference the tests hold
+`applyHybridFloor` to; production does not call it.
+
+**The keyword query (#615) degrades to the vector rows.** A failure or
+timeout of the full-text query logs and answers from the vector search alone,
+the retrieval that ran before hybrid search; only a vector or embedding
+failure takes the paths above. Its 5 s bound holds in Postgres too: the query
+runs in its own transaction with a transaction-local `statement_timeout` of
+the same 5 s (`executeWithStatementTimeout`), so a query that runs past it is
+cancelled and gives its pooled connection back, rather than holding it until
+it finishes (#618 review). That bound is not free: the keyword query runs
+beside the vector query, but the lookup waits for both before the answer
+streams, so the transaction's `BEGIN`, `set_config` and `COMMIT` add about
+three round trips to that wait whenever the keyword query is the slower of the
+two. The vector query keeps the client-side bound alone: its statement can run
+on past 5 s, holding its connection, because a transaction would add the same
+round trips to every lookup (`withTimeout` in `src/lib/ai/retrieval.ts`).
 
 `CORVUS_DISABLE_RETRIEVAL=true` short-circuits **before** the embedding call
 and before any database access, so it is a true one-flag revert to the pre-#82
@@ -1691,7 +2026,7 @@ shipped dark behind it.
 ### Environment (names only, `docs/SECURITY.md` § Secret handling)
 
 `AI_EMBEDDING_PROVIDER`, `AI_EMBEDDING_MODEL`, `AI_EMBEDDING_DIMENSIONS`,
-`CORVUS_RETRIEVAL_TOP_K`, `CORVUS_DISABLE_RETRIEVAL`. See `.env.example` for
+`CORVUS_RETRIEVAL_TOP_K`, `CORVUS_DISABLE_RETRIEVAL`, `CORVUS_DISABLE_HYBRID`. See `.env.example` for
 what each one does. Embeddings are their **own** provider axis, not derived
 from `AI_CHAT_PROVIDER`: `@ai-sdk/anthropic` ships no embedding model, so
 flipping chat to Claude must not take the index down with it. `top_k` is the
@@ -1763,7 +2098,10 @@ Two known gaps in that snapshot:
   case-study block: a question only a project's case study answers must cite
   `/projects/<slug>` itself (`cites-the-answering-page`), over
   `CASE_STUDY_FIXTURE_DOCS`, whose one case study is synthetic and labelled so
-  (§ Project case studies).
+  (§ Project case studies). #615 adds an exact-name block: a question
+  naming a project, a tool, a `/uses` item or a post title must state the fact
+  and cite that name's own page (`cites-the-answering-page`), over the site
+  corpus (§ Hybrid retrieval).
 - `evals/approved-accounts.eval.ts` — an approved account answered from its
   passage: cite the record where there is one, write no link where there is
   none (§ Approved accounts of Brandon's work).
@@ -1904,6 +2242,15 @@ evidence; the switch is its own decision (#82 says so).
 ### Policy
 
 Behavior changes to Corvus require an eval update, not just unit tests. The
+one exception is a change that is only rendering: it alters how the client
+shows a reply, the model's output is the same, and the eval scores model output
+it cannot see. Such a change is proven by regression tests through the real
+renderer instead, and the PR says so. For example, hiding a duplicate Build
+chart (#610) is proven by `src/components/corvus/duplicateBuildChart.test.tsx`
+through the real Streamdown and by `duplicateBuildChart.mermaid.test.ts`
+against the chart data Mermaid parses, while `evals/build-activity.eval.ts`
+keeps scoring whether the model redraws the data at all, with its floor
+unchanged. The
 eval job gates the build as of #82 — a red eval run is a real failure of a
 behavioural contract, not a flake. `evals/*.test.ts` are **not** run by
 `pnpm test` (the `unit` project covers `src/**` and `scripts/**` only); CI runs

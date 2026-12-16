@@ -58,7 +58,7 @@ export const Pages: CollectionConfig = {
     // `path` travels with every populated page read (#189) — without it a
     // `CMSLink` reference to a placed page resolves through `publicPathFor`
     // with no path in hand and falls back to `/`+slug, so a link to
-    // `work/brytecore` is spelled `/brytecore` and 404s (#148). Mirrors the
+    // `work/northwind` is spelled `/northwind` and 404s (#148). Mirrors the
     // same line on Posts (#153).
     path: true,
   },
@@ -66,7 +66,7 @@ export const Pages: CollectionConfig = {
     defaultColumns: ['title', 'slug', 'updatedAt'],
     livePreview: {
       // The whole document, not just its slug: a placed page previews at
-      // `/work/brytecore`, which a slug alone cannot name (#148).
+      // `/work/northwind`, which a slug alone cannot name (#148).
       url: ({ data, req }) =>
         generatePreviewPath({
           doc: data,

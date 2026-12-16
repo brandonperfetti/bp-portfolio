@@ -427,13 +427,32 @@ export const SENTRY_CONSOLE_LOG_LEVELS = ['warn', 'error'] as const
 export const SENTRY_DENY_URLS: RegExp[] = [/_next-live\//]
 
 /**
- * Browser error messages to drop (Sentry `ignoreErrors`), belt-and-
- * suspenders alongside {@link SENTRY_DENY_URLS} for the same Vercel
- * Toolbar feedback error (#95 / BP-PORTFOLIO-4), in case a future toolbar
- * build reports it without a `_next-live` frame.
+ * Browser error messages to drop (Sentry `ignoreErrors`).
+ *
+ * @remarks
+ * - `selectNode` on `Range`: belt-and-suspenders alongside
+ *   {@link SENTRY_DENY_URLS} for the same Vercel Toolbar feedback error
+ *   (#95 / BP-PORTFOLIO-4), in case a future toolbar build reports it
+ *   without a `_next-live` frame.
+ * - `Clerk: Failed to load Clerk JS|UI, failed to load script:` — the
+ *   reader's browser refused or lost Clerk's script request (a blocker
+ *   extension, a filtering network, a dropped connection; #496 /
+ *   BP-PORTFOLIO-N). `@clerk/shared` (4.46.0 as installed, unchanged in
+ *   4.54.0) rethrows the script's `error` event inside a `.catch` whose
+ *   promise nothing awaits, so every such failure is an unhandled
+ *   rejection the site cannot catch. The page is server-rendered and stays
+ *   readable: with every Clerk request blocked, an article rendered in
+ *   full `[measured: Playwright Chromium against production, 2026-12-16]`.
+ *   Only this script-element variant is dropped. Clerk's own caught report
+ *   of the same failure (`Clerk: Failed to load Clerk JS`, no
+ *   `failed to load script:`) still reaches Sentry Logs through
+ *   `console.error`, so a Clerk outage that fails every reader stays
+ *   visible, and a load that times out after the script arrived is not
+ *   matched at all.
  */
 export const SENTRY_IGNORE_ERRORS: Array<string | RegExp> = [
   /Failed to execute 'selectNode' on 'Range'/,
+  /Clerk: Failed to load Clerk (?:JS|UI), failed to load script:/,
 ]
 
 /**

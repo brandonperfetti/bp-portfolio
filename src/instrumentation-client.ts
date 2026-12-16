@@ -85,7 +85,8 @@ if (decision.init) {
     // Sentry Logs (structured logging view, separate from error/tracing).
     enableLogs: true,
     // Drop Vercel Toolbar live-feedback noise (BP-PORTFOLIO-4, #95) — owner-
-    // only, 0 real users — by both its injected source and its error message.
+    // only, 0 real users — by both its injected source and its error message,
+    // and a Clerk script the reader's browser could not load (#496).
     denyUrls: SENTRY_DENY_URLS,
     ignoreErrors: SENTRY_IGNORE_ERRORS,
     // Drop everything from known bot/crawler user-agents (#98) — Sentry noise

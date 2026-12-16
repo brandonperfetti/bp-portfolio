@@ -60,11 +60,11 @@ describe('Posts admin preview', () => {
 
   it('previews a PLACED article at its placed path, not the archive URL (#153)', () => {
     // The regression: with `slug` alone both call sites resolved to
-    // `/articles/brytecore-launch` and the preview rode the article route's
+    // `/articles/northwind-launch` and the preview rode the article route's
     // 308 to get to the real URL.
-    const placed = { slug: 'brytecore-launch', path: 'work/brytecore-launch' }
-    expect(previewedPath(livePreviewUrl(placed))).toBe('/work/brytecore-launch')
-    expect(previewedPath(previewUrl(placed))).toBe('/work/brytecore-launch')
+    const placed = { slug: 'northwind-launch', path: 'work/northwind-launch' }
+    expect(previewedPath(livePreviewUrl(placed))).toBe('/work/northwind-launch')
+    expect(previewedPath(previewUrl(placed))).toBe('/work/northwind-launch')
   })
 
   it('returns null for a create that has not derived a slug yet', () => {

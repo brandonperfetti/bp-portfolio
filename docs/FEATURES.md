@@ -46,7 +46,7 @@
 ## Pages and sections (`/[...segments]`)
 
 - A page gets a nested URL by pointing its **Parent** at another page —
-  `/work/brytecore`, `/tech/ai` — up to three levels deep, with no code and no
+  `/work/northwind`, `/tech/ai` — up to three levels deep, with no code and no
   deploy. The Slug sidebar shows the full path the page will be served at.
 - A whole section can be drafted top-down: create `work`, then everything under
   it, and publish when the section is ready. Nothing about placement is
@@ -109,6 +109,9 @@
   (`/api/clerk/webhook`, svix verified) captures a sign-up's email as a
   Resend contact only when the sign-up ticked the same opt-in (#362), which
   sits inside the site's own sign-up form (#377; `docs/AUTH.md`).
+  bpOS's Contact app may post to the same route from an origin listed in
+  `BPOS_CONTACT_ALLOWED_ORIGINS` (#571; `docs/SECURITY.md`), through the
+  same guards and into the same inbox.
 - `/api/newsletter` POST is the Newsletter Signup block's form (#367; it
   replaces v3's `/api/mailinglist`). It is double opt-in (#411): a submit
   emails the address a sealed, three-day link to `/newsletter/confirm`, and

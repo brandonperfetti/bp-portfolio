@@ -66,7 +66,7 @@ beforeEach(() => {
   pages = [
     { id: 1, slug: 'home', path: 'home' },
     { id: 2, slug: 'work', path: 'work' },
-    { id: 3, slug: 'brytecore', path: 'work/brytecore' },
+    { id: 3, slug: 'northwind', path: 'work/northwind' },
     { id: 4, slug: 'articles', path: 'articles' },
     { id: 5, slug: 'api', path: 'api' },
   ]
@@ -93,7 +93,7 @@ describe('computePostPath', () => {
 
   it('composes against a nested parent page', async () => {
     const out = await computePostPath(args({ slug: 'hello', parent: 3 }))
-    expect(out).toMatchObject({ path: 'work/brytecore/hello' })
+    expect(out).toMatchObject({ path: 'work/northwind/hello' })
   })
 
   it('gives the root page no segment, so a post under it serves /<slug>', async () => {
@@ -139,7 +139,7 @@ describe('validatePostPlacement', () => {
   })
 
   it('rejects a placement deeper than the shared cap', async () => {
-    pages.push({ id: 6, slug: 'deep', path: 'work/brytecore/deep' })
+    pages.push({ id: 6, slug: 'deep', path: 'work/northwind/deep' })
     await expect(
       validatePostPlacement(args({ slug: 'hello', parent: 6 })),
     ).rejects.toThrow(/at most 3 levels deep/)
@@ -178,8 +178,8 @@ describe('validatePostPlacement', () => {
 
   it('rejects a path a Page already serves — the cross-collection guard', async () => {
     await expect(
-      validatePostPlacement(args({ slug: 'brytecore', parent: 2 })),
-    ).rejects.toThrow(/already the page “brytecore”/)
+      validatePostPlacement(args({ slug: 'northwind', parent: 2 })),
+    ).rejects.toThrow(/already the page “northwind”/)
   })
 
   it('does not check anything when the create has no slug yet', async () => {

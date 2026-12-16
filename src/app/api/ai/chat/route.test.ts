@@ -172,6 +172,18 @@ const boundAuthFlag = (fragment: unknown): unknown => {
   return authIndex ? params[Number(authIndex[1]) - 1] : undefined
 }
 
+/**
+ * Every value bound to a `::boolean` placeholder. The keyword query binds the
+ * viewer's auth state twice (its corpus statistics and its matches), and each
+ * must be the server-resolved one.
+ */
+const boundAuthFlags = (fragment: unknown): unknown[] => {
+  const { text, params } = compileFragment(fragment)
+  return [...text.matchAll(/\$(\d+)::boolean/g)].map(
+    (match) => params[Number(match[1]) - 1],
+  )
+}
+
 const executeMock = vi.fn(async (fragment: unknown) => {
   const { text, params } = compileFragment(fragment)
   const isAuthenticated = boundAuthFlag(fragment)
@@ -208,7 +220,25 @@ const findMock = vi.fn(async (_args: unknown) => ({
 
 vi.mock('payload', () => ({
   getPayload: vi.fn(async () => ({
-    db: { drizzle: { execute: (query: unknown) => executeMock(query) } },
+    db: {
+      drizzle: {
+        execute: (query: unknown) => executeMock(query),
+        // The keyword query runs in a transaction whose first statement sets
+        // its statement timeout (#618 review); the fake answers that one
+        // itself and hands the query to `executeMock`, as `execute` does.
+        transaction: async <T>(
+          work: (tx: {
+            execute: (query: unknown) => Promise<unknown>
+          }) => Promise<T>,
+        ) =>
+          work({
+            execute: async (query: unknown) =>
+              compileFragment(query).text.includes('set_config')
+                ? { rows: [] }
+                : executeMock(query),
+          }),
+      },
+    },
     find: (args: unknown) => findMock(args),
   })),
 }))
@@ -239,13 +269,14 @@ beforeEach(() => {
   // The route reads these straight from `process.env`, and a filled
   // `.env.local` (or a shell export) reaches the unit tier. Start every test
   // from "unset" so none of them depends on the developer's environment
-  // (#298): the anon daily quota, the two request gates, the retrieval kill
-  // switch, and the chat model and provider that decide whether a reasoning
-  // effort is sent. A test that needs one stubs it; `afterEach` restores them
-  // with `vi.unstubAllEnvs()`.
+  // (#298): the anon daily quota, the two request gates, the retrieval and
+  // hybrid kill switches, and the chat model and provider that decide whether
+  // a reasoning effort is sent. A test that needs one stubs it; `afterEach`
+  // restores them with `vi.unstubAllEnvs()`.
   vi.stubEnv('CORVUS_CHAT_DAILY_QUOTA', undefined)
   vi.stubEnv('CORVUS_DISABLE_CHAT', undefined)
   vi.stubEnv('CORVUS_DISABLE_RETRIEVAL', undefined)
+  vi.stubEnv('CORVUS_DISABLE_HYBRID', undefined)
   vi.stubEnv('TURNSTILE_PROTECT_CHAT', undefined)
   vi.stubEnv('AI_CHAT_MODEL', undefined)
   vi.stubEnv('AI_CHAT_PROVIDER', undefined)
@@ -297,6 +328,44 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks()
   vi.unstubAllEnvs()
+})
+
+describe("the contact form's bpOS allowlist (#571)", () => {
+  const origin = 'https://bpos.brandonperfetti.com'
+
+  beforeEach(async () => {
+    // Corvus's own allowlist stays unset; only the contact form's is set.
+    vi.stubEnv('BPOS_CONTACT_ALLOWED_ORIGINS', origin)
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://brandonperfetti.com')
+    // The real source check: this test is about what it refuses.
+    const actual = await vi.importActual<
+      typeof import('@/lib/security/guardrails')
+    >('@/lib/security/guardrails')
+    isAllowedRequestSourceMock.mockImplementation(actual.isAllowedRequestSource)
+  })
+
+  it('opens nothing on the chat route: POST and preflight are refused without CORS', async () => {
+    const res = await POST(
+      new Request('https://brandonperfetti.com/api/ai/chat', {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify(validBody),
+      }),
+    )
+    expect(res.status).toBe(403)
+    expect(res.headers.has('Access-Control-Allow-Origin')).toBe(false)
+    expect(checkChatLimitsMock).not.toHaveBeenCalled()
+    expect(streamTextMock).not.toHaveBeenCalled()
+
+    const preflight = OPTIONS(
+      new Request('https://brandonperfetti.com/api/ai/chat', {
+        method: 'OPTIONS',
+        headers: { Origin: origin },
+      }),
+    )
+    expect(preflight.status).toBe(403)
+    expect(preflight.headers.has('Access-Control-Allow-Origin')).toBe(false)
+  })
 })
 
 describe('bpOS chat (#573)', () => {
@@ -822,8 +891,13 @@ describe('POST /api/ai/chat — a gated chunk NEVER reaches an anonymous visitor
     // which would collapse the visibility disjunction and hand anonymous
     // visitors every gated chunk. Read the value actually bound to the
     // `::boolean` placeholder — the same reader the fake Postgres filters on.
-    expect(executeMock).toHaveBeenCalledTimes(1)
-    expect(boundAuthFlag(executeMock.mock.calls[0][0])).toBe(false)
+    // One lookup: the vector query and the keyword query beside it.
+    expect(executeMock).toHaveBeenCalledTimes(2)
+    for (const [fragment] of executeMock.mock.calls) {
+      const flags = boundAuthFlags(fragment)
+      expect(flags.length).toBeGreaterThan(0)
+      for (const flag of flags) expect(flag).toBe(false)
+    }
   })
 
   it('binds isAuthenticated=true for a signed-in turn', async () => {
@@ -1079,9 +1153,13 @@ describe('POST /api/ai/chat — a follow-up is grounded on the turn it refers ba
 
     await POST(makeRequest(conversation))
 
-    expect(executeMock).toHaveBeenCalledTimes(2)
-    for (const [fragment] of executeMock.mock.calls)
-      expect(boundAuthFlag(fragment)).toBe(false)
+    // Two lookups, each a vector query and a keyword query.
+    expect(executeMock).toHaveBeenCalledTimes(4)
+    for (const [fragment] of executeMock.mock.calls) {
+      const flags = boundAuthFlags(fragment)
+      expect(flags.length).toBeGreaterThan(0)
+      for (const flag of flags) expect(flag).toBe(false)
+    }
     expect(systemPassedToStreamText()).toBe('You are Corvus.')
   })
 
@@ -1351,9 +1429,9 @@ describe('POST /api/ai/chat — limiter outage fails closed (#390)', () => {
 
 describe('POST /api/ai/chat — page context (#217 phase 2)', () => {
   const hostPage = {
-    title: 'Brytecore',
-    slug: 'brytecore',
-    path: 'work/brytecore',
+    title: 'Northwind',
+    slug: 'northwind',
+    path: 'work/northwind',
   }
   const withContext = (pageContext: unknown) => ({ ...validBody, pageContext })
 
@@ -1372,7 +1450,7 @@ describe('POST /api/ai/chat — page context (#217 phase 2)', () => {
     expect(res.status).toBe(200)
     const system = systemPassedToStreamText() as string
     expect(system.startsWith('You are Corvus.')).toBe(true)
-    expect(system).toContain('"Brytecore" at /work/brytecore')
+    expect(system).toContain('"Northwind" at /work/northwind')
   })
 
   it('reads the published view through the collection’s own access', async () => {

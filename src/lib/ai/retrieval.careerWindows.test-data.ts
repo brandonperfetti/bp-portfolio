@@ -9,6 +9,9 @@
  * experiment is in the sansfaux agent store under
  * evidence/2026-12-02-bp-236-career-intent/.
  *
+ * The current employer's citation and name are written as the neutral
+ * sample `northwind`; the scores and ranks are as recorded.
+ *
  * Test data, not a fixture of record: a re-embed or a content edit moves
  * these scores. They pin that the nudge fixes the windows production
  * actually had on the day #236 was measured.
@@ -19,7 +22,7 @@ export const RECORDED_CAREER_WINDOWS: Record<
 > = {
   "Tell me about Brandon's work history and the companies he's worked at.": [
     ['work-history', '/work/wr-studios', 0.482],
-    ['work-history', '/work/brytecore', 0.4659],
+    ['work-history', '/work/northwind', 0.4659],
     [
       'github-repos',
       'https://github.com/brandonperfetti/brandonperfetti',
@@ -54,10 +57,10 @@ export const RECORDED_CAREER_WINDOWS: Record<
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3687],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3531],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3524],
-    ['pages', '/work/brytecore', 0.3502],
+    ['pages', '/work/northwind', 0.3502],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3455],
     ['pages', '/how-i-work', 0.3443],
-    ['pages', '/work/brytecore', 0.3387],
+    ['pages', '/work/northwind', 0.3387],
   ],
   'What kind of engineering work has Brandon done recently?': [
     [
@@ -86,13 +89,13 @@ export const RECORDED_CAREER_WINDOWS: Record<
       'https://github.com/brandonperfetti/brandonperfetti',
       0.4878,
     ],
-    ['work-history', '/work/brytecore', 0.482],
-    ['pages', '/work/brytecore', 0.4534],
+    ['work-history', '/work/northwind', 0.482],
+    ['pages', '/work/northwind', 0.4534],
     ['work-history', '/work/wr-studios', 0.4525],
     ['work-history', '/work/freelance', 0.4495],
     ['projects', '/projects', 0.4444],
     ['work-history', '/work/lone-wolf-technologies', 0.4304],
-    ['pages', '/work/brytecore', 0.4223],
+    ['pages', '/work/northwind', 0.4223],
     ['projects', '/projects', 0.4216],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.4184],
     ['pages', '/work/freelance', 0.4148],
@@ -107,7 +110,7 @@ export const RECORDED_CAREER_WINDOWS: Record<
       'https://github.com/brandonperfetti/brandonperfetti',
       0.475,
     ],
-    ['work-history', '/work/brytecore', 0.4748],
+    ['work-history', '/work/northwind', 0.4748],
     ['pages', '/about', 0.4706],
     [
       'github-repos',
@@ -134,14 +137,14 @@ export const RECORDED_CAREER_WINDOWS: Record<
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.4045],
     ['projects', '/projects', 0.4001],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3952],
-    ['pages', '/work/brytecore', 0.3887],
+    ['pages', '/work/northwind', 0.3887],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3833],
     ['work-history', '/work/lone-wolf-technologies', 0.3802],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3702],
     ['tech-stack', '/tech', 0.3615],
     ['work-history', '/work/freelance', 0.3615],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3592],
-    ['pages', '/work/brytecore', 0.3456],
+    ['pages', '/work/northwind', 0.3456],
   ],
   'What has Brandon done in his career?': [
     [
@@ -173,14 +176,14 @@ export const RECORDED_CAREER_WINDOWS: Record<
     ],
     ['projects', '/projects', 0.3859],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3646],
-    ['work-history', '/work/brytecore', 0.3518],
+    ['work-history', '/work/northwind', 0.3518],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3468],
     ['pages', '/work/wr-studios', 0.3393],
     ['work-history', '/work/lone-wolf-technologies', 0.3359],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.335],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.335],
     ['work-history', '/work/freelance', 0.3127],
-    ['pages', '/work/brytecore', 0.3084],
+    ['pages', '/work/northwind', 0.3084],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3076],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3015],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.2992],
@@ -216,21 +219,21 @@ export const RECORDED_CAREER_WINDOWS: Record<
     ['pages', '/work/wr-studios', 0.3926],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3842],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3826],
-    ['work-history', '/work/brytecore', 0.3766],
+    ['work-history', '/work/northwind', 0.3766],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3728],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3577],
     ['projects', '/projects', 0.3562],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3544],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3514],
     ['work-history', '/work/lone-wolf-technologies', 0.3477],
-    ['pages', '/work/brytecore', 0.34],
+    ['pages', '/work/northwind', 0.34],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3393],
     ['github-repos', 'https://github.com/brandonperfetti/bp-portfolio', 0.3377],
   ],
-  'What did Brandon do at Brytecore?': [
-    ['work-history', '/work/brytecore', 0.5694],
-    ['pages', '/work/brytecore', 0.5452],
-    ['pages', '/work/brytecore', 0.533],
+  'What did Brandon do at Northwind?': [
+    ['work-history', '/work/northwind', 0.5694],
+    ['pages', '/work/northwind', 0.5452],
+    ['pages', '/work/northwind', 0.533],
     [
       'github-repos',
       'https://github.com/brandonperfetti/brandonperfetti',

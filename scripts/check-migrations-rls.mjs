@@ -36,7 +36,7 @@
  * tablename FROM pg_tables … EXECUTE format('ALTER TABLE public.%I ENABLE ROW
  * LEVEL SECURITY;', r.tablename)` loop. The table names never appear as
  * literal text, so **no** textual matcher can see that backfill. Measured on
- * the corpus at `de79b92`: 191 tables are created across the migrations; only
+ * the corpus at `4da58b3`: 191 tables are created across the migrations; only
  * 2 (`cookie_consent`, `corvus_embeddings`, both post-lockdown) carry a
  * literal `ENABLE ROW LEVEL SECURITY`. Both a same-file rule and a
  * corpus-wide "enabled anywhere" rule therefore flag the same 189
@@ -136,7 +136,7 @@ export const RLS_BACKFILL_MIGRATION = '20260820_221032_rls_lockdown'
 /**
  * How many migration files sit at or before {@link RLS_BACKFILL_MIGRATION}.
  *
- * @remarks Frozen at 36, measured at `de79b92`. This set can only shrink or
+ * @remarks Frozen at 36, measured at `4da58b3`. This set can only shrink or
  * stay the same in honest history; a new migration always gets a *later*
  * timestamp. Pinning the count turns "a file appeared before the cutoff" —
  * the one way to slip an unchecked table past the boundary — into a loud
@@ -195,7 +195,7 @@ function matchTableNames(pattern, source) {
  * @remarks Textual, which is sufficient here because the corpus is uniform:
  * every committed migration declares exactly one `export async function up`
  * and one `export async function down` (measured across all 39 at
- * `3d55362`). Text from a marker to the next marker — or to end-of-file for
+ * `77ca419`). Text from a marker to the next marker — or to end-of-file for
  * the last one — is that direction's body; anything before the first marker
  * is imports and belongs to neither.
  *

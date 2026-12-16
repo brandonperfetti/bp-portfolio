@@ -34,9 +34,9 @@ yet. Every claim about it is **[inference]**, and the test for each history in
 
 ## 1. What is settled
 
-- **Production is the baseline.** #373 (`0fe9603`) first shipped in
+- **Production is the baseline.** #373 (`943fbe3`) first shipped in
   `v2026.11.19`, and every later tag contains it [source:
-  `git tag --contains 0fe9603`]. Production's consent-state logic is the code
+  `git tag --contains 943fbe3`]. Production's consent-state logic is the code
   #375 describes. The only consent files that differ between `master` and
   `develop` are the banner and dialog copy [source:
   `git diff origin/master origin/develop --stat -- src/components/consent`].

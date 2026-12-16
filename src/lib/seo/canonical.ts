@@ -17,7 +17,7 @@ import { publicPathFor, type PathableDoc } from '@/fields/slug/slugPaths'
  * preserved v3 shape.
  *
  * **This takes the document, not a slug (#153).** A placed article's canonical
- * is its placed path, and a slug alone cannot name `/work/brytecore` — so a
+ * is its placed path, and a slug alone cannot name `/work/northwind` — so a
  * `slug: string` parameter would have made the one URL a search engine is told
  * to index the one URL that 308s. The narrower signature is what makes that a
  * type error instead of a silent SEO regression.
