@@ -90,9 +90,11 @@ export const RETRIEVAL_QUERY_TIMEOUT_MS = 5_000
  * {@link retrieveCorvusContext}'s existing catch, which degrades to an
  * ungrounded answer exactly as a provider outage already does.
  *
- * The keyword query runs beside the vector query, off that critical path, so
- * it also takes the server-side bound: {@link executeWithStatementTimeout}
- * (#618 review).
+ * The keyword query takes the server-side bound anyway, and pays for it:
+ * {@link executeWithStatementTimeout} (#618 review). It runs beside the vector
+ * query, but the lookup waits for both before the answer streams, so its
+ * `BEGIN`, `set_config` and `COMMIT` add about three round trips to that wait
+ * whenever the keyword query is the slower of the two.
  *
  * @param work - The promise to bound.
  * @param ms - Milliseconds to wait.
@@ -971,9 +973,12 @@ async function searchWindow(
     RETRIEVAL_QUERY_TIMEOUT_MS,
     `[corvus] retrieval query exceeded ${RETRIEVAL_QUERY_TIMEOUT_MS}ms`,
   )
-  // Started together, so the keyword half adds no round trip to the wait.
-  // Its failure is never the answer's: the vector half alone is what
-  // retrieval was before hybrid search, so it degrades to exactly that.
+  // Started together, but the lookup waits for both before the answer
+  // streams: when the keyword half is the slower one, its transaction's
+  // `BEGIN`, `set_config` and `COMMIT` add about three round trips to that
+  // wait (#618 review). Its failure is never the answer's: the vector half
+  // alone is what retrieval was before hybrid search, so it degrades to
+  // exactly that.
   const keywordWork = isHybridDisabled()
     ? Promise.resolve([] as RetrievalRow[])
     : withTimeout(

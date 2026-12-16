@@ -2010,10 +2010,13 @@ failure takes the paths above. Its 5 s bound holds in Postgres too: the query
 runs in its own transaction with a transaction-local `statement_timeout` of
 the same 5 s (`executeWithStatementTimeout`), so a query that runs past it is
 cancelled and gives its pooled connection back, rather than holding it until
-it finishes (#618 review). The vector query keeps the client-side bound
-alone: its statement can run on past 5 s, holding its connection, because a
-transaction would add round trips to the answer's critical path (`withTimeout`
-in `src/lib/ai/retrieval.ts`).
+it finishes (#618 review). That bound is not free: the keyword query runs
+beside the vector query, but the lookup waits for both before the answer
+streams, so the transaction's `BEGIN`, `set_config` and `COMMIT` add about
+three round trips to that wait whenever the keyword query is the slower of the
+two. The vector query keeps the client-side bound alone: its statement can run
+on past 5 s, holding its connection, because a transaction would add the same
+round trips to every lookup (`withTimeout` in `src/lib/ai/retrieval.ts`).
 
 `CORVUS_DISABLE_RETRIEVAL=true` short-circuits **before** the embedding call
 and before any database access, so it is a true one-flag revert to the pre-#82
