@@ -51,6 +51,21 @@ These are release gates, not aspirations:
   only on the page it was armed for, never inferred from a `page` change: a
   filter reset drops `?page` while the reader is typing, and anchoring there
   would rip focus out of the search box.
+- **Corvus replies keep focus as they settle** (#617). When a settling reply
+  removes the focused control, `useReplyFocusRescue`
+  (`src/components/corvus/useReplyFocusRescue.ts`) moves focus, with
+  `preventScroll`, to the same control in the re-rendered reply: a late
+  footnote makes Streamdown remount the reply's code blocks, and focus goes to
+  the new block's matching button, even when the block gained text in the
+  same chunk. A control with no equivalent (a hidden Mermaid copy of a Build
+  chart, even beside an identical chart that stays, or a bubble that held only
+  that copy) hands focus to the Build figure's source link. It acts only when
+  focus was inside that reply and the browser dropped it to `<body>`; it never
+  takes focus from anywhere else, and never overrides a click or Tab that
+  moved focus. Known limit: a script's `blur()` that runs in the same
+  synchronous step as the removal, or is queued after a pending removal (later
+  in the same task, or in a microtask after it), may be overridden. Details:
+  `docs/AI.md`, the Build section.
 - **Reduced motion**: every animated surface — headline, scroll reveals,
   hover lifts, parallax, shader hero, tech viz, expand/collapse — renders
   static, fully functional DOM under `prefers-reduced-motion`. Motion

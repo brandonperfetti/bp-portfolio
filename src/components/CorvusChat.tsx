@@ -38,6 +38,10 @@ import {
 } from '@/components/corvus/buildPresentation'
 import { buildReplyView } from '@/components/corvus/duplicateBuildChart'
 import { RavenMark } from '@/components/corvus/RavenMark'
+import {
+  REPLY_ATTRIBUTE,
+  useReplyFocusRescue,
+} from '@/components/corvus/useReplyFocusRescue'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -520,6 +524,10 @@ export default function CorvusChat({
   pageContext,
 }: CorvusChatProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+  // A focused control that a settling reply removes hands focus to its
+  // remounted equivalent, or to the reply's Build figure (#617).
+  useReplyFocusRescue(cardRef)
   // The agent name's tag. Capitalised local because JSX reads a lowercase
   // identifier as a literal element name, not as a variable.
   const HeadingTag = headingLevel
@@ -772,6 +780,7 @@ export default function CorvusChat({
 
   return (
     <div
+      ref={cardRef}
       data-slot="chat-card"
       className="flex h-full min-h-0 flex-col rounded-2xl border border-zinc-100 p-3 sm:p-4 dark:border-zinc-700/40"
     >
@@ -876,6 +885,7 @@ export default function CorvusChat({
                   </div>
                 )}
                 <div
+                  {...(isAssistant && { [REPLY_ATTRIBUTE]: '' })}
                   className={cn(
                     'mx-1 flex max-w-[92%] min-w-0 flex-col items-start gap-1.5 lg:max-w-[80%]',
                     buildChart && 'flex-1',

@@ -518,8 +518,8 @@ const SETTLED_BUILD_REPLY = 'corvus-build-reply-settled'
  * stand.
  *
  * Nothing here moves focus. When a copy is hidden while one of its controls,
- * such as its Copy Code button, has focus, focus falls where the browser
- * leaves it, as for any element `develop` removes; restoring it is #617.
+ * such as its Copy Code button, has focus, `useReplyFocusRescue` in
+ * `CorvusChat` moves focus to the figure (#617).
  */
 export function buildReplyView(
   rawText: string,

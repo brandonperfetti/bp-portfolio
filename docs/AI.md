@@ -1403,19 +1403,58 @@ shows the figure with no message bubble; an unused link or footnote
 definition counts as nothing. One that was empty before removal (`1.`, an
 empty list) keeps its bubble.
 
-This change does no focus handling. When a copy is hidden while focus is on
-one of its controls, such as its Copy Code button, or on the Copy button of a
-bubble that goes, the element leaves the page and focus falls where the
-browser leaves it, usually the page body. That is how `develop` treats any
-focused element it removes, and the same drop already happens when a footnote
-makes Streamdown remount a code block that stays visible. Restoring focus in
-both cases is #617; an earlier handoff to the figure was dropped from #614
-because its timing could not be made reliable. Retained code blocks render
-with Streamdown's own `pre`, exactly as on `develop`, and a control that stays
-on the page keeps focus. `CorvusChat.buildReplyStream.test.tsx` checks both
-through the real `useChat` and Streamdown: focus on a hidden copy's Copy Code
-button moves nowhere, and the remount cases give the same result as
-`develop`'s `CorvusChat`.
+Focus across a settling reply (#617). Corvus keeps Streamdown's default block
+splitter. It keys blocks by index and parses a reply with a footnote (`[^1]`)
+as one block, so a footnote in the last chunk unmounts every block after the
+first and renders its content again inside the first: a focused Copy Code
+button is replaced by an identical one. `useReplyFocusRescue`
+(`src/components/corvus/useReplyFocusRescue.ts`) remembers the focused
+element while it is inside a reply, with a description of it: its kind, its
+label, its code block's language and text, and its position among the
+controls in the reply that match it. When a DOM change removes it and focus
+is on nothing, the hook focuses the equivalent control in the reply, without
+scrolling. The equivalent is a new control of the same kind, label and
+language whose block's text starts with the remembered text, since a block
+still streaming may gain text in the chunk that remounts it (`pnpm` becomes
+`pnpm test`), at the same position among the controls that match. A control
+that was already on the page beside the focused one is never its equivalent:
+when the focused chart is hidden as a copy and an identical chart with fence
+metadata stays, the one that stays takes the hidden chart's position but is a
+different chart. A control with no equivalent, a hidden copy's Copy Code
+button or the Copy button of a bubble that goes, hands focus to the figure's
+**View source on Build** link (its **Weekly data** summary if there is no
+link). Focus that was outside the reply is never moved. Focus the reader moved
+to nothing by a click is never moved either, however soon the control is
+removed after: the click runs in its own task, while the control is still on
+the page. Known limit: a script's `blur()` is honoured only when its
+`focusout` microtask runs before the removal; one that runs in the same
+synchronous step as the removal, or is queued after a pending removal (later
+in the same task, or in a microtask after it), cannot be told apart from the
+removal and may be overridden. A real click or Tab does not reach this.
+Rendering a reply as one block from its first token
+would avoid the remount, but Streamdown memoises each element on its source
+position, so an earlier element would never re-render: a reference link
+whose definition arrives later stayed literal text, and each token re-parsed
+the whole reply. One known limit remains from #614's timing: when the last
+text and the end arrive together, Streamdown renders the previous text once
+with the settled plugins, so a chart that is an exact copy until its last line
+is hidden for one commit and comes back with different text; focus then lands
+on the figure rather than on its button.
+`CorvusChat.buildReplyStream.test.tsx` checks, through the real `useChat` and
+Streamdown, under StrictMode in jsdom: focus on a hidden copy's Copy Code
+button, on the Copy Code button of a copy that was the whole reply, and on the
+Copy button of a bubble that goes, each moves to the source link; focus in the
+message box stays; a `blur()` while the control is on the page, with the
+removal after a timer or in a later microtask, stays on `<body>`; after a
+footnote regroup, focus moves to the remounted Copy Code button of an `sh`
+block, of an unrelated Mermaid flowchart, of an `sh` block beside a copy hidden
+in the same commit, of the second of two identical `sh` blocks, of a Mermaid
+block from model HTML beside a copy that goes, and of an `sh` block whose text
+grew from `pnpm` to `pnpm test` (in an ordinary reply and in a Build reply);
+when the first of two identical charts is hidden and the second, with fence
+metadata, stays, focus moves to the source link; and the known limit above
+lands on the source link. The **Weekly data** fallback, `preventScroll` and a
+real click are not tested.
 
 A finished reply is checked once per text, snapshot and presentation, not on
 every streamed token of a later reply. Build
