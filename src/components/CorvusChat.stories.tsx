@@ -385,6 +385,23 @@ export const BuildActivityFormats: Story = {
                   Array.from({ length: 53 }, () => 260).join(', ') +
                   ']',
                 '```',
+                '',
+                // A copy of the native figure, hidden from the reply (#610).
+                // Its title is one the allowlist knows; any other word in it
+                // would keep the copy (#614 re-review). It is a line, like
+                // the native line chart: bars would be a different drawing,
+                // and kept (#614 re-review 11).
+                '- ```mermaid',
+                '  xychart-beta',
+                '  title "Weekly merged pull requests"',
+                '  x-axis [' +
+                  chart.rows.map((row) => '"' + row.start + '"').join(', ') +
+                  ']',
+                '  line [' +
+                  chart.rows.map((row) => row.mergedPullRequests).join(', ') +
+                  ']',
+                '  ```',
+                '  The source is Build.',
               ].join('\n'),
             })
             controller.enqueue({ type: 'text-end', id: 'answer' })
@@ -431,6 +448,13 @@ export const BuildActivityFormats: Story = {
       await expect(
         canvas.getByText(/Merged pull requests in 2020/),
       ).toBeVisible()
+      await expect(canvas.getByText('The source is Build.')).toBeVisible()
+      // Hidden once the reply has finished streaming (#614 review).
+      await waitFor(() =>
+        expect(
+          canvas.queryByText(/Weekly merged pull requests/),
+        ).not.toBeInTheDocument(),
+      )
       const conversation = canvas.getByRole('log')
       await expect(conversation.scrollWidth).toBeLessThanOrEqual(
         conversation.clientWidth,

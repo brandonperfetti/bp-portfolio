@@ -1,9 +1,14 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { unified } from 'unified'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CorvusChat from '@/components/CorvusChat'
 import { requestedBuildPresentation } from '@/components/corvus/buildPresentation'
+import {
+  remarkHideDuplicateBuildChart,
+  remarkPluginsForBuildReply,
+} from '@/components/corvus/duplicateBuildChart'
 import { activityResponse } from '@/lib/ai/build/contract'
 import { BuildShippingResult } from '@/components/corvus/BuildShippingResult'
 import okActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
@@ -64,10 +69,27 @@ vi.mock('@ai-sdk/react', () => ({
 vi.mock('ai', () => ({
   DefaultChatTransport: vi.fn(),
 }))
+// The stub records the remark plugins it was given; what they do to a real
+// render is `corvus/duplicateBuildChart.test.tsx`'s to prove.
+const streamdownPlugins = vi.hoisted(() => ({
+  last: undefined as unknown,
+  rehype: undefined as unknown,
+}))
 vi.mock('streamdown', () => ({
-  Streamdown: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+  defaultRemarkPlugins: {},
+  Streamdown: ({
+    children,
+    remarkPlugins,
+    rehypePlugins,
+  }: {
+    children: React.ReactNode
+    remarkPlugins?: unknown
+    rehypePlugins?: unknown
+  }) => {
+    streamdownPlugins.last = remarkPlugins
+    streamdownPlugins.rehype = rehypePlugins
+    return <div>{children}</div>
+  },
 }))
 // #158: CorvusChat's reply-link component calls `useRouter` so an internal
 // citation can navigate in-app. Mocked here for the same reason every other
@@ -320,33 +342,131 @@ describe('CorvusChat', () => {
     expect(swatch?.className).not.toContain('border-t-2')
   })
 
-  it('keeps a model-drawn chart beside the native figure', () => {
-    // Removing a duplicate chart from the reply's raw text changed the
-    // Markdown around it in review, so the reply stays as the model wrote it.
-    chatState.messages = [
-      activityAnswer({
-        type: 'text',
-        text: [
-          'A real answer.',
-          '',
-          '```mermaid',
-          ...buildMermaidBody(),
-          '```',
-          '',
-          'The source is Build.',
-        ].join('\n'),
-      }),
-    ]
+  it('renders a reply beside the native figure with the duplicate-chart plugin', () => {
+    const answer = activityAnswer({
+      type: 'text',
+      text: [
+        'A real answer.',
+        '',
+        '```mermaid',
+        ...buildMermaidBody(),
+        '```',
+        '',
+        'The source is Build.',
+      ].join('\n'),
+    })
+    chatState.messages = [answer]
 
     render(<CorvusChat />)
 
-    expect(screen.getByText(/A real answer/)).toHaveTextContent('xychart-beta')
+    const activity = answer.parts.find(
+      (part) => part.type === 'tool-build_shipping_activity',
+    )
+    if (activity?.state !== 'output-available')
+      throw new Error('Expected a Build result')
+    const { rows } = activity.output.chart
+    const figure = { rows, presentation: activity.output.presentation }
+    expect(figure.presentation).toBe('line')
+    const plugins = streamdownPlugins.last as unknown[]
+    expect(plugins).toContainEqual([remarkHideDuplicateBuildChart, figure])
+    expect(plugins).toBe(remarkPluginsForBuildReply(figure))
+    // Streamdown's default rehype plugins, and its sanitize schema, stand.
+    expect(streamdownPlugins.rehype).toBeUndefined()
     expect(screen.getByText(/A real answer/)).toHaveTextContent(
       'The source is Build.',
     )
     expect(screen.getByRole('figure')).toHaveTextContent(
       'Build activity by week',
     )
+  })
+
+  it('shows no bubble or copy button for a reply that only redraws the figure', () => {
+    chatState.messages = [
+      activityAnswer({
+        type: 'text',
+        text: ['```mermaid', ...buildMermaidBody(), '```'].join('\n'),
+      }),
+    ]
+
+    render(<CorvusChat />)
+
+    expect(screen.queryByText(/xychart-beta/)).not.toBeInTheDocument()
+    expect(
+      document.querySelector('[data-slot="message-copy-button"]'),
+    ).toBeNull()
+    expect(screen.getByRole('figure')).toHaveTextContent(
+      'Build activity by week',
+    )
+  })
+
+  it('hides a copy only once the reply has finished streaming', () => {
+    // #614 review: while a fence may still be open, a growing copy matched,
+    // failed and matched again, so neither path hides anything mid-stream.
+    chatState.messages = [
+      activityAnswer({
+        type: 'text',
+        text: ['```mermaid', ...buildMermaidBody(), '```'].join('\n'),
+      }),
+    ]
+    chatState.status = 'streaming'
+    const { rerender } = render(<CorvusChat />)
+
+    expect(screen.getByText(/xychart-beta/)).toBeInTheDocument()
+    expect(streamdownPlugins.last).toBeUndefined()
+    expect(streamdownPlugins.rehype).toBeUndefined()
+
+    chatState.status = 'ready'
+    rerender(<CorvusChat />)
+
+    expect(screen.queryByText(/xychart-beta/)).not.toBeInTheDocument()
+    expect(
+      document.querySelector('[data-slot="message-copy-button"]'),
+    ).toBeNull()
+  })
+
+  it('parses a finished Build reply once while a later reply streams', () => {
+    // #614 re-review 2: every streamed token re-renders the whole history.
+    // `streamdown` is mocked here, so each `unified` parse is the empty-reply
+    // check's; `unified` exposes no class, but every processor shares one
+    // prototype.
+    const parse = vi.spyOn(Object.getPrototypeOf(unified()), 'parse')
+    try {
+      const answer = activityAnswer({
+        type: 'text',
+        text: [
+          '```mermaid',
+          ...buildMermaidBody(),
+          '```',
+          '',
+          'Source: Build.',
+        ].join('\n'),
+      })
+      const later = (text: string) => ({
+        id: 'later-answer',
+        role: 'assistant' as const,
+        parts: [{ type: 'text' as const, text }],
+      })
+      chatState.messages = [answer, later('One')]
+      chatState.status = 'streaming'
+      const { rerender } = render(<CorvusChat />)
+      const first = parse.mock.calls.length
+      expect(first).toBe(1)
+
+      for (const text of [
+        'One two',
+        'One two three',
+        'One two three four',
+        'Done.',
+      ]) {
+        chatState.messages = [answer, later(text)]
+        rerender(<CorvusChat />)
+      }
+
+      expect(screen.getByText(/Done\./)).toBeInTheDocument()
+      expect(parse).toHaveBeenCalledTimes(first)
+    } finally {
+      parse.mockRestore()
+    }
   })
 
   it('reformats the latest chart locally and sends changed-window questions normally', async () => {

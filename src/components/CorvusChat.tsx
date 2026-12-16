@@ -36,6 +36,7 @@ import {
   requestedBuildPresentation,
   type BuildPresentation,
 } from '@/components/corvus/buildPresentation'
+import { buildReplyView } from '@/components/corvus/duplicateBuildChart'
 import { RavenMark } from '@/components/corvus/RavenMark'
 import { Button } from '@/components/ui/button'
 import {
@@ -847,8 +848,19 @@ export default function CorvusChat({
             const buildChart = isAssistant
               ? buildChartForMessage(message, messages)
               : undefined
-            const rawText = messageText(message)
-            const text = buildChart && !rawText.trim() ? '' : rawText
+            // A reply that is only a copy of the native chart needs no
+            // bubble of its own; the figure below carries it. Both are
+            // decided once the reply has finished streaming, for the
+            // presentation the figure is drawn in.
+            const reply = buildReplyView(
+              messageText(message),
+              buildChart && {
+                rows: buildChart.chart.rows,
+                presentation: buildChart.presentation,
+              },
+              isActiveReply,
+            )
+            const { text } = reply
             return (
               <Message key={message.id} from={from}>
                 {isAssistant && (
@@ -884,7 +896,11 @@ export default function CorvusChat({
                             is a `<button>` in every branch, so an internal
                             citation could not be a real anchor until its link
                             component was replaced outright. */}
-                          <Streamdown components={CORVUS_MARKDOWN_COMPONENTS}>
+                          <Streamdown
+                            className={reply.className}
+                            components={CORVUS_MARKDOWN_COMPONENTS}
+                            remarkPlugins={reply.remarkPlugins}
+                          >
                             {text}
                           </Streamdown>
                         </div>

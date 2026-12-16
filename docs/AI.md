@@ -1142,10 +1142,162 @@ source, and freshness stay the same, with no new model or Build request.
 In Portfolio chat, a successful activity lookup displays a native chart or
 table. The model is instructed to summarize it in prose and cite its source.
 The model is told not to redraw the same data, and the Build activity eval
-checks it. If a reply still holds a Mermaid copy of the chart, the copy stays
-beside the native figure: Corvus does not edit the reply's Markdown, because
-removing a block from the raw text can change the blocks around it. Build calls neither fetch repository files nor enqueue
-fresh GitHub reads. See `docs/SECURITY.md` § Corvus (AI chat).
+checks it. The native figure takes precedence over a Mermaid copy that gets
+through, which is hidden from the reply (#610). The copy is dropped from the
+parsed Markdown tree, by a remark plugin passed to Streamdown
+(`src/components/corvus/duplicateBuildChart.ts`), never cut from the reply
+text: removing lines from the text re-parses the blocks around them, which is
+why the v2026.12.14 text-based removal was turned off. Every other node renders
+as parsed, in a paragraph flow, a quote or a list item alike. The copy's slot
+keeps an empty `pre` that renders nothing, so a later code block in the same
+quote or item keeps its React key and is not remounted. That `pre` carries no
+mark. The rendered Markdown never says what was hidden, so model HTML cannot
+claim it, and a Build reply keeps Streamdown's default rehype plugins and
+sanitize schema. The plugin receives only `{ rows, presentation }`: the weekly
+rows of the reply's Build snapshot, and whether its figure is a `line` chart, a
+`bar` chart or a `table`. Streamdown 2.5.0 caches one processor per plugin list,
+keyed by each plugin's name and its option serialized as JSON, so replies whose
+serialized rows or presentation differ use different cache keys. A format
+follow-up shows the original's rows in another presentation, so the plugin list
+and the finished-reply check are kept per rows and presentation. A refreshed snapshot with a new
+`asOf` but identical rows can share a processor safely: the plugin never reads
+`asOf`, so the processor hides exactly what it would have hidden.
+
+The filter is a strict allowlist, narrow on purpose: a kept copy is harmless,
+hidden content is not. The rule is to hide only what Mermaid would draw as the
+same chart as the figure. A chart is hidden only when every statement is
+recognized and every label agrees with the snapshot. Labels are compared whole,
+after folding case and each run of whitespace to one space.
+
+- **Presentation.** A table draws no chart, so every chart beside one is
+  kept. Beside a line chart only `line` series can be a copy, and beside a
+  bar chart only a `bar` series: bars beside the native line chart, or a line
+  beside its bar chart, draw the data another way and are kept.
+- **Fence.** The language is `mermaid`, compared case-insensitively, with
+  nothing after it.
+- **Statements.** The first statement is `xychart` or `xychart-beta`, in
+  lower case, optionally `vertical` (Mermaid's default). Mermaid's detector
+  matches the keyword case-sensitively: under `XYCHART-BETA` it reports an
+  unknown diagram and draws nothing, so that chart is kept. The rest are
+  exactly one `title`, exactly one `x-axis`, at most one `y-axis` and one or
+  two `bar` or `line` series of plain counts, besides blank lines and bare
+  `%%` lines. Any other line keeps the chart: prose an unclosed fence
+  swallowed, `horizontal` (which swaps the axes), front matter, an
+  `accTitle`, a named series, a labelled point, a numeric x-axis, a second
+  axis, a y-axis range.
+- **Comments.** A `%%` line with any text after the `%%` keeps the chart.
+  Mermaid skips the comment, but Corvus shows the fence as source code, where
+  the reader sees it, for example
+  `%% The December 14 count is provisional until CI import completes.`
+- **Line endings.** A line ends at `\n`; the `\r` of a CRLF ending is
+  ignored. A lone `\r` keeps the chart: Mermaid rejects one inside a
+  statement, such as `bar [2,\r4]`. Streamdown's block splitter turns a lone
+  `\r` into `\n` before the plugin sees the chart, so the rule is read from
+  the reply text as written, on both paths: a lone `\r` anywhere in the reply
+  keeps every chart in it, and the bubble with it.
+- **Directives.** A `%%{` anywhere in the chart keeps it. Mermaid reads a
+  directive as configuration wherever it appears, for example
+  `%%{init: {"xyChart": {"showDataLabel": true}}}%%`, which prints every value.
+- **Order.** The `x-axis` comes before the first series. Mermaid binds a series
+  written before it to the points 1, 2, … instead of the weeks.
+- **Title.** The title names `merged pull requests` (or `merged PRs`),
+  `published releases`, both joined by `and`, or `Build activity` or
+  `Shipping activity`. `Weekly` before it and `by week` or `per week` after it
+  are allowed; any other word keeps the chart.
+- **Weeks.** The `x-axis` label, if any, is `Week`, `Weeks`, `Week start`,
+  `Week starting` or `Week of`. Its categories are the snapshot's week starts,
+  in order.
+- **Series.** A title naming one metric allows exactly one series, with that
+  metric's counts. A title naming both metrics requires two series, one per
+  metric, in either order. A `Build activity` or `Shipping activity` title
+  allows one series of either metric, or two series with one metric each.
+  Every series has the same kind: the native figure draws every series as
+  bars or every series as lines, never both, so a chart with a `bar` and a
+  `line`, in either order, keeps the chart. At most one series is `bar`.
+  Mermaid 11.17.0 draws every bar series at the same place and width in each
+  week, one over the other, so a taller bar covers a shorter one; the native
+  figure sets each metric's bar beside the other's. Two bar series keep the
+  chart. So a hidden chart has one `bar` series or one or two `line` series.
+- **Y-axis.** The `y-axis`, if any, is a title alone. Any explicit range
+  (`a --> b`) keeps the chart, wherever the statement sits, even one that
+  holds every count: Mermaid draws with it in place of the data's range, and
+  ranges are not compared for an equivalent drawing. In Mermaid 11.17.0,
+  `y-axis 2 --> 5` over the counts 2 and 4 draws the 2 at zero height, a
+  bound of 10^20 flattens every bar, and a 309-digit bound is Infinity. The
+  title is `Count`, `Counts` or a Build or Shipping activity title, or names
+  exactly the metrics of the series, in the title's form.
+- **Range from 0.** The native figure's y-axis starts at 0: its Recharts
+  `YAxis` sets no domain, so it takes Recharts' default `[0, 'auto']`, up to
+  the greatest count rounded to a tick. With no range, Mermaid runs the
+  y-axis from the least to the greatest count across every series, bars and
+  lines alike. The two draw each count at the same share of the greatest
+  only when that least count is 0 and the greatest is above 0, so a chart is
+  hidden only then, whatever its series. Otherwise the least count sits on
+  the plot's bottom: weekly counts of 2, 3 and 4 draw every bar of 2 at zero
+  height, and a line of them draws every 2 at the bottom, where the native
+  figure draws it halfway up. Counts that are all 0 are drawn at half height.
+  All three are kept.
+- **Weeks shown.** The chart covers at least two weeks. Mermaid draws a line
+  of one week as a path of no length, with no point marker, where the native
+  figure draws a dot. The rule covers bars too.
+
+Anything else stays visible beside the figure, even when it repeats the data:
+for example one series under a title naming both, a series under the wrong
+metric's title or y-axis label, the same counts twice (even when both metrics
+agree in every week), a third series, a count off by one, or a chart split
+across two fences. Two suites check this, separately.
+`duplicateBuildChart.test.tsx` renders each reply through the real Streamdown,
+where the chart is a code block, with and without the plugin: the copy's block
+is gone and the rest of the HTML is unchanged.
+`duplicateBuildChart.mermaid.test.ts` reads each drawing rule with the Mermaid
+that Streamdown depends on, through its detector, parser and chart database,
+and checks the chart data it parses: every hidden case plots the snapshot's
+counts against its weeks on the range Mermaid takes from the data, from 0 to
+above it, over at least two weeks. Its SVG tests render the chart: every bar
+is at zero height or non-finite under the 10^20 and 309-digit ranges, a bar
+of the least count is at zero height when that count is above 0, bars of 0
+alone are at half height, and bars are proportional to their counts from 0.
+The last SVG test draws each case twice, in Mermaid and in the real
+`BuildShippingPlot` at a fixed size, and compares each mark's height as a
+share of the greatest count's, after checking that Mermaid drew every
+expected series, and checks that no two bar series share horizontal space in
+a week. The fixture's weeks as lines, its merged weeks as bars and a line of
+two weeks of 0 and 3 match and are hidden. Two bar series, a line or bars of
+2, 3 and 4, a line of all 0 and a line of one week do not match and are
+kept. A further SVG test draws merged 0, 2 and releases 1, 4 as two bar
+series: Mermaid places week two's bar of 4 exactly over its bar of 2.
+Another renders the real `BuildShippingPlot` as bars and as lines, finds only
+bars in the one and only line curves in the other, and keeps a chart of bars
+and a line in either order.
+Every other case is drawn beside a figure of the chart's own kind. The
+presentation and lone `\r` cases run through `buildReplyView` and the real
+Streamdown, and `CorvusChat.buildReply.test.tsx` checks that a bar or table
+follow-up of a line answer keeps the copy the original hides.
+Both removal paths wait until the reply
+finishes streaming, so a copy shows while it streams and is hidden once, when
+it ends. A reply left with nothing once the copy is removed
+shows the figure with no message bubble; an unused link or footnote
+definition counts as nothing. One that was empty before removal (`1.`, an
+empty list) keeps its bubble.
+
+This change does no focus handling. When a copy is hidden while focus is on
+one of its controls, such as its Copy Code button, or on the Copy button of a
+bubble that goes, the element leaves the page and focus falls where the
+browser leaves it, usually the page body. That is how `develop` treats any
+focused element it removes, and the same drop already happens when a footnote
+makes Streamdown remount a code block that stays visible. Restoring focus in
+both cases is #617; an earlier handoff to the figure was dropped from #614
+because its timing could not be made reliable. Retained code blocks render
+with Streamdown's own `pre`, exactly as on `develop`, and a control that stays
+on the page keeps focus. `CorvusChat.buildReplyStream.test.tsx` checks both
+through the real `useChat` and Streamdown: focus on a hidden copy's Copy Code
+button moves nowhere, and the remount cases give the same result as
+`develop`'s `CorvusChat`.
+
+A finished reply is checked once per text, snapshot and presentation, not on
+every streamed token of a later reply. Build
+calls neither fetch repository files nor enqueue fresh GitHub reads. See
+`docs/SECURITY.md` § Corvus (AI chat).
 
 Secrets the workflow needs (names only, `docs/SECURITY.md` § Secret handling):
 `SUPABASE_DB_URL_PROD` and `OPENAI_API_KEY`, both already used by
@@ -1907,6 +2059,15 @@ evidence; the switch is its own decision (#82 says so).
 ### Policy
 
 Behavior changes to Corvus require an eval update, not just unit tests. The
+one exception is a change that is only rendering: it alters how the client
+shows a reply, the model's output is the same, and the eval scores model output
+it cannot see. Such a change is proven by regression tests through the real
+renderer instead, and the PR says so. For example, hiding a duplicate Build
+chart (#610) is proven by `src/components/corvus/duplicateBuildChart.test.tsx`
+through the real Streamdown and by `duplicateBuildChart.mermaid.test.ts`
+against the chart data Mermaid parses, while `evals/build-activity.eval.ts`
+keeps scoring whether the model redraws the data at all, with its floor
+unchanged. The
 eval job gates the build as of #82 — a red eval run is a real failure of a
 behavioural contract, not a flake. `evals/*.test.ts` are **not** run by
 `pnpm test` (the `unit` project covers `src/**` and `scripts/**` only); CI runs
