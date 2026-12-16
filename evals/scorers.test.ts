@@ -6,6 +6,7 @@ import {
   ADJACENT_CONTEXT_CASES,
   CAREER_INTENT_CASES,
   CONTACT_ROUTING_CASES,
+  EXACT_NAME_CASES,
   FOLLOW_UP_CASES,
   GENERAL_CASES,
   OFF_SITE_CASES,
@@ -31,6 +32,7 @@ import {
   createFixtureRetriever,
   fixtureChunks,
   fixtureSourceUrls,
+  keywordScores,
   terms,
 } from './fixtures/retriever'
 import {
@@ -1947,6 +1949,55 @@ describe('cites-the-answering-page (#560)', () => {
   it('names a page the career corpus has for every follow-up case', () => {
     const urls = fixtureSourceUrls(CAREER_FIXTURE_DOCS)
     for (const entry of FOLLOW_UP_CASES) expect(urls).toContain(entry.source)
+  })
+})
+
+describe('exact names lead their own window (hybrid retrieval)', () => {
+  it.each(EXACT_NAME_CASES)(
+    'retrieves every required fact, first from $source, for: $input',
+    ({ input, expected, source }) => {
+      const snippets = createFixtureRetriever()(input)
+      expect(snippets[0]?.sourceUrl).toBe(source)
+      const blob = snippets
+        .map((s) => `${s.title ?? ''}\n${s.content}\n${s.sourceUrl ?? ''}`)
+        .join('\n')
+        .toLowerCase()
+      for (const fact of requiredFacts(expected)) {
+        expect(blob, `"${fact}" must be retrievable`).toContain(
+          fact.toLowerCase(),
+        )
+      }
+    },
+  )
+
+  it('ranks a named tool first where coverage alone ties it with other rows', () => {
+    // On coverage alone "work with" covers the four work-history rows and the
+    // workstation entries as well as the Prisma row: they all tie at 0.5, and
+    // in corpus order Prisma ranked fifth. Tied coverage shares one rank, the
+    // BM25 list holds the rare term "prisma" first, and fusion puts it first.
+    const query = 'Does Brandon work with Prisma?'
+    const best = Math.max(
+      ...fixtureChunks().map((chunk) =>
+        coverage(query, `${chunk.title ?? ''}\n${chunk.content}`),
+      ),
+    )
+    const tied = fixtureChunks().filter(
+      (chunk) =>
+        coverage(query, `${chunk.title ?? ''}\n${chunk.content}`) === best,
+    )
+    expect(tied.length).toBeGreaterThan(5)
+    expect(tied.map((chunk) => chunk.title)).toContain('Prisma')
+    expect(createFixtureRetriever()(query)[0]?.title).toBe('Prisma')
+  })
+
+  it('keeps the BM25 stand-in literal: no prefix matching, rare terms weigh more', () => {
+    const [named, common] = keywordScores('prisma work', [
+      'Technology: Prisma',
+      'Past employer in his work history',
+    ])
+    expect(named).toBeGreaterThan(0)
+    expect(common).toBeGreaterThan(0)
+    expect(keywordScores('prism', ['Technology: Prisma'])).toEqual([0])
   })
 })
 

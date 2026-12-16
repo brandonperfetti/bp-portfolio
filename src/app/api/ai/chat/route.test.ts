@@ -172,6 +172,18 @@ const boundAuthFlag = (fragment: unknown): unknown => {
   return authIndex ? params[Number(authIndex[1]) - 1] : undefined
 }
 
+/**
+ * Every value bound to a `::boolean` placeholder. The keyword query binds the
+ * viewer's auth state twice (its corpus statistics and its matches), and each
+ * must be the server-resolved one.
+ */
+const boundAuthFlags = (fragment: unknown): unknown[] => {
+  const { text, params } = compileFragment(fragment)
+  return [...text.matchAll(/\$(\d+)::boolean/g)].map(
+    (match) => params[Number(match[1]) - 1],
+  )
+}
+
 const executeMock = vi.fn(async (fragment: unknown) => {
   const { text, params } = compileFragment(fragment)
   const isAuthenticated = boundAuthFlag(fragment)
@@ -239,13 +251,14 @@ beforeEach(() => {
   // The route reads these straight from `process.env`, and a filled
   // `.env.local` (or a shell export) reaches the unit tier. Start every test
   // from "unset" so none of them depends on the developer's environment
-  // (#298): the anon daily quota, the two request gates, the retrieval kill
-  // switch, and the chat model and provider that decide whether a reasoning
-  // effort is sent. A test that needs one stubs it; `afterEach` restores them
-  // with `vi.unstubAllEnvs()`.
+  // (#298): the anon daily quota, the two request gates, the retrieval and
+  // hybrid kill switches, and the chat model and provider that decide whether
+  // a reasoning effort is sent. A test that needs one stubs it; `afterEach`
+  // restores them with `vi.unstubAllEnvs()`.
   vi.stubEnv('CORVUS_CHAT_DAILY_QUOTA', undefined)
   vi.stubEnv('CORVUS_DISABLE_CHAT', undefined)
   vi.stubEnv('CORVUS_DISABLE_RETRIEVAL', undefined)
+  vi.stubEnv('CORVUS_DISABLE_HYBRID', undefined)
   vi.stubEnv('TURNSTILE_PROTECT_CHAT', undefined)
   vi.stubEnv('AI_CHAT_MODEL', undefined)
   vi.stubEnv('AI_CHAT_PROVIDER', undefined)
@@ -860,8 +873,13 @@ describe('POST /api/ai/chat — a gated chunk NEVER reaches an anonymous visitor
     // which would collapse the visibility disjunction and hand anonymous
     // visitors every gated chunk. Read the value actually bound to the
     // `::boolean` placeholder — the same reader the fake Postgres filters on.
-    expect(executeMock).toHaveBeenCalledTimes(1)
-    expect(boundAuthFlag(executeMock.mock.calls[0][0])).toBe(false)
+    // One lookup: the vector query and the keyword query beside it.
+    expect(executeMock).toHaveBeenCalledTimes(2)
+    for (const [fragment] of executeMock.mock.calls) {
+      const flags = boundAuthFlags(fragment)
+      expect(flags.length).toBeGreaterThan(0)
+      for (const flag of flags) expect(flag).toBe(false)
+    }
   })
 
   it('binds isAuthenticated=true for a signed-in turn', async () => {
@@ -1117,9 +1135,13 @@ describe('POST /api/ai/chat — a follow-up is grounded on the turn it refers ba
 
     await POST(makeRequest(conversation))
 
-    expect(executeMock).toHaveBeenCalledTimes(2)
-    for (const [fragment] of executeMock.mock.calls)
-      expect(boundAuthFlag(fragment)).toBe(false)
+    // Two lookups, each a vector query and a keyword query.
+    expect(executeMock).toHaveBeenCalledTimes(4)
+    for (const [fragment] of executeMock.mock.calls) {
+      const flags = boundAuthFlags(fragment)
+      expect(flags.length).toBeGreaterThan(0)
+      for (const flag of flags) expect(flag).toBe(false)
+    }
     expect(systemPassedToStreamText()).toBe('You are Corvus.')
   })
 

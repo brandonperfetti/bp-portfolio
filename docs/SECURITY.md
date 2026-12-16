@@ -414,7 +414,8 @@ stay where they are:
   new surface must too. Today [source]: the article page (`toDetail`); the
   search index (`getCmsSearchArticles` calls `canAccess(false, post)`, so a
   gated post contributes only its excerpt); Corvus retrieval (the SQL
-  predicate in `src/lib/ai/retrieval.ts`, `docs/AI.md` § What an anonymous
+  predicate in `src/lib/ai/retrieval.ts`, bound into both the vector and the
+  keyword query, `docs/AI.md` § What an anonymous
   visitor can retrieve); and `/llms-full.txt`, which emits each article's
   description, never its body (`src/app/(frontend)/llms-full.txt/route.ts`).
   For the LLM discovery endpoints the rule is: per-article metadata +

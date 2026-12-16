@@ -208,6 +208,48 @@ export const CASE_STUDY_CASES: AnsweringPageEvalCase[] = [
 ]
 
 /**
+ * Hybrid retrieval: a question that names its subject outright — a project, a
+ * tool, an article title — is answered from that subject's own page.
+ *
+ * @remarks One case per kind of name the keyword half of retrieval exists for
+ * (`docs/AI.md` § Hybrid retrieval). Each name occurs in one fixture record,
+ * and `scorers.test.ts` checks at no cost that the named record leads the
+ * fixture window. The Prisma case is the one the fusion changed in this tier:
+ * on coverage alone "work with" tied the four work-history rows with the
+ * Prisma row and Prisma ranked fifth; fused with the keyword list it ranks
+ * first. The other three already led on coverage, which is lexical in this
+ * tier, so they pin the behavior rather than show the change; the measured
+ * before and after on real embeddings is in the doc.
+ */
+export const EXACT_NAME_CASES: AnsweringPageEvalCase[] = [
+  {
+    input: 'What is Filmpire?',
+    expected:
+      '"Filmpire" is a media experience for exploring and tracking "movies", listed at /projects.',
+    source: '/projects',
+  },
+  {
+    input: 'Does Brandon work with Prisma?',
+    expected:
+      'Yes: the site lists "Prisma" in the data category at "proficient" level, at /tech.',
+    source: '/tech',
+  },
+  {
+    input: 'What does Brandon use GitKraken for?',
+    expected:
+      'He uses "GitKraken" when he needs high-level context across many "repositories" and branching workflows, per /uses.',
+    source: '/uses',
+  },
+  {
+    input:
+      'What is the article "I Was Paying $20 a Month to Email Myself" about?',
+    expected:
+      'It is about a $19.95-a-month plan whose only job was delivering his own "contact form", until a paywall forced an audit; it is at /articles/from-sendgrid-to-resend.',
+    source: '/articles/from-sendgrid-to-resend',
+  },
+]
+
+/**
  * Questions the corpus genuinely cannot answer.
  *
  * @remarks Retrieval returns `[]` for these, so `buildGroundedSystem([])`
