@@ -850,10 +850,14 @@ export default function CorvusChat({
               : undefined
             // A reply that is only a copy of the native chart needs no
             // bubble of its own; the figure below carries it. Both are
-            // decided once the reply has finished streaming.
+            // decided once the reply has finished streaming, for the
+            // presentation the figure is drawn in.
             const reply = buildReplyView(
               messageText(message),
-              buildChart?.chart.rows,
+              buildChart && {
+                rows: buildChart.chart.rows,
+                presentation: buildChart.presentation,
+              },
               isActiveReply,
             )
             const { text } = reply

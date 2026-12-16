@@ -1153,10 +1153,13 @@ keeps an empty `pre` that renders nothing, so a later code block in the same
 quote or item keeps its React key and is not remounted. That `pre` carries no
 mark. The rendered Markdown never says what was hidden, so model HTML cannot
 claim it, and a Build reply keeps Streamdown's default rehype plugins and
-sanitize schema. The plugin receives only `{ rows }`, the weekly rows of the
-reply's Build snapshot. Streamdown 2.5.0 caches one processor per plugin list,
+sanitize schema. The plugin receives only `{ rows, presentation }`: the weekly
+rows of the reply's Build snapshot, and whether its figure is a `line` chart, a
+`bar` chart or a `table`. Streamdown 2.5.0 caches one processor per plugin list,
 keyed by each plugin's name and its option serialized as JSON, so replies whose
-serialized rows differ use different cache keys. A refreshed snapshot with a new
+serialized rows or presentation differ use different cache keys. A format
+follow-up shows the original's rows in another presentation, so the plugin list
+and the finished-reply check are kept per rows and presentation. A refreshed snapshot with a new
 `asOf` but identical rows can share a processor safely: the plugin never reads
 `asOf`, so the processor hides exactly what it would have hidden.
 
@@ -1166,6 +1169,10 @@ same chart as the figure. A chart is hidden only when every statement is
 recognized and every label agrees with the snapshot. Labels are compared whole,
 after folding case and each run of whitespace to one space.
 
+- **Presentation.** A table draws no chart, so every chart beside one is
+  kept. Beside a line chart only `line` series can be a copy, and beside a
+  bar chart only a `bar` series: bars beside the native line chart, or a line
+  beside its bar chart, draw the data another way and are kept.
 - **Fence.** The language is `mermaid`, compared case-insensitively, with
   nothing after it.
 - **Statements.** The first statement is `xychart` or `xychart-beta`, in
@@ -1183,8 +1190,11 @@ after folding case and each run of whitespace to one space.
   the reader sees it, for example
   `%% The December 14 count is provisional until CI import completes.`
 - **Line endings.** A line ends at `\n`; the `\r` of a CRLF ending is
-  ignored. A lone `\r` anywhere keeps the chart: Mermaid rejects one inside a
-  statement, such as `bar [2,\r4]`.
+  ignored. A lone `\r` keeps the chart: Mermaid rejects one inside a
+  statement, such as `bar [2,\r4]`. Streamdown's block splitter turns a lone
+  `\r` into `\n` before the plugin sees the chart, so the rule is read from
+  the reply text as written, on both paths: a lone `\r` anywhere in the reply
+  keeps every chart in it, and the bubble with it.
 - **Directives.** A `%%{` anywhere in the chart keeps it. Mermaid reads a
   directive as configuration wherever it appears, for example
   `%%{init: {"xyChart": {"showDataLabel": true}}}%%`, which prints every value.
@@ -1259,6 +1269,10 @@ series: Mermaid places week two's bar of 4 exactly over its bar of 2.
 Another renders the real `BuildShippingPlot` as bars and as lines, finds only
 bars in the one and only line curves in the other, and keeps a chart of bars
 and a line in either order.
+Every other case is drawn beside a figure of the chart's own kind. The
+presentation and lone `\r` cases run through `buildReplyView` and the real
+Streamdown, and `CorvusChat.buildReply.test.tsx` checks that a bar or table
+follow-up of a line answer keeps the copy the original hides.
 Both removal paths wait until the reply
 finishes streaming, so a copy shows while it streams and is hidden once, when
 it ends. A reply left with nothing once the copy is removed
@@ -1280,8 +1294,8 @@ through the real `useChat` and Streamdown: focus on a hidden copy's Copy Code
 button moves nowhere, and the remount cases give the same result as
 `develop`'s `CorvusChat`.
 
-A finished reply is checked once per text and snapshot, not on every streamed
-token of a later reply. Build
+A finished reply is checked once per text, snapshot and presentation, not on
+every streamed token of a later reply. Build
 calls neither fetch repository files nor enqueue fresh GitHub reads. See
 `docs/SECURITY.md` § Corvus (AI chat).
 

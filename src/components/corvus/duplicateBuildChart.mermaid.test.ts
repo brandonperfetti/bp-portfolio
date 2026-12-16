@@ -405,7 +405,7 @@ describe('a copy only when Mermaid draws the figure (#614 re-review 2)', () => {
     expect(drawsTheFigure(await drawn(testCase.body), rows)).toBe(
       testCase.drawsTheFigure,
     )
-    expect(isDuplicateBuildChart(code, rows)).toBe(testCase.hidden)
+    expect(isCopy(code, rows)).toBe(testCase.hidden)
   })
 
   it('never hides a chart Mermaid draws differently', () => {
@@ -468,7 +468,7 @@ describe('an explicit y-axis range, as Mermaid draws it (#614 re-review 3)', () 
     expect(
       heights.filter((height) => Number.isFinite(height) && height > 0),
     ).not.toHaveLength(0)
-    expect(isDuplicateBuildChart(code(bars()), rows)).toBe(true)
+    expect(isCopy(code(bars()), rows)).toBe(true)
   })
 
   // Each range holds every count, and each erases the bars: 10^20 flattens
@@ -484,7 +484,7 @@ describe('an explicit y-axis range, as Mermaid draws it (#614 re-review 3)', () 
       expect(
         heights.every((height) => height === 0 || !Number.isFinite(height)),
       ).toBe(true)
-      expect(isDuplicateBuildChart(code(bars(range)), rows)).toBe(false)
+      expect(isCopy(code(bars(range)), rows)).toBe(false)
     },
   )
 })
@@ -521,7 +521,7 @@ describe('bars under Mermaid’s automatic y-axis range (#614 re-review 4)', () 
         : expect(heights[week]).toBeGreaterThan(0),
     )
     expect(drawsTheFigure(await drawn(body), positiveRows)).toBe(false)
-    expect(isDuplicateBuildChart(code(body), positiveRows)).toBe(false)
+    expect(isCopy(code(body), positiveRows)).toBe(false)
   })
 
   it('draws every count of 0 at half height', async () => {
@@ -534,7 +534,7 @@ describe('bars under Mermaid’s automatic y-axis range (#614 re-review 4)', () 
     expect(new Set(heights).size).toBe(1)
     expect(heights[0]).toBeGreaterThan(0)
     expect(drawsTheFigure(await drawn(body), zeroRows)).toBe(false)
-    expect(isDuplicateBuildChart(code(body), zeroRows)).toBe(false)
+    expect(isCopy(code(body), zeroRows)).toBe(false)
   })
 
   it('draws each bar to its count when the least count is 0', async () => {
@@ -549,7 +549,7 @@ describe('bars under Mermaid’s automatic y-axis range (#614 re-review 4)', () 
     counts.forEach((count, week) =>
       expect(heights[week]).toBeCloseTo(count * unit, 6),
     )
-    expect(isDuplicateBuildChart(code(body), rows)).toBe(true)
+    expect(isCopy(code(body), rows)).toBe(true)
   })
 })
 
@@ -800,7 +800,9 @@ describe('Mermaid’s drawing against the native figure (#614 re-review 5)', () 
 
       expect(same).toBe(expected)
       expect(drawsTheFigure(await drawn(body), chartRows)).toBe(expected)
-      expect(isDuplicateBuildChart(code(body), chartRows)).toBe(expected)
+      expect(
+        isDuplicateBuildChart(code(body), { rows: chartRows, presentation }),
+      ).toBe(expected)
     },
   )
 
@@ -832,7 +834,7 @@ describe('Mermaid’s drawing against the native figure (#614 re-review 5)', () 
       barsOverlap([native.mergedPullRequests, native.publishedReleases]),
     ).toBe(false)
     expect(drawsTheFigure(await drawn(body), twoWeeks)).toBe(false)
-    expect(isDuplicateBuildChart(code(body), twoWeeks)).toBe(false)
+    expect(isCopy(code(body), twoWeeks)).toBe(false)
   })
 
   it('keeps bars and a line in either order, which the native figure never draws (#614 re-review 9)', async () => {
@@ -858,7 +860,42 @@ describe('Mermaid’s drawing against the native figure (#614 re-review 5)', () 
         line(releases, second),
       ])
       expect(drawsTheFigure(await drawn(body), rows)).toBe(false)
-      expect(isDuplicateBuildChart(code(body), rows)).toBe(false)
+      expect(isCopy(code(body), rows)).toBe(false)
+    }
+  })
+
+  it.each([
+    ['bars beside the native line chart', 'bar', 'line'],
+    ['a line beside the native bar chart', 'line', 'bar'],
+  ] as const)(
+    'keeps %s, a different drawing (#614 re-review 11)',
+    async (_label, kind, presentation) => {
+      const body = chartOf(rows, kind, ['mergedPullRequests'])
+      const [mermaidMark] = await mermaidPlotted(body)
+      const nativeMark = nativePlotted(rows, presentation).mergedPullRequests
+      // Bars carry spans and a line does not: the two drawings have
+      // different marks, though they plot the same counts.
+      expect(mermaidMark.spans === undefined).toBe(kind === 'line')
+      expect(nativeMark.spans === undefined).toBe(presentation === 'line')
+      expect(isDuplicateBuildChart(code(body), { rows, presentation })).toBe(
+        false,
+      )
+      // The same chart beside a figure of its own kind is still a copy.
+      expect(
+        isDuplicateBuildChart(code(body), { rows, presentation: kind }),
+      ).toBe(true)
+    },
+  )
+
+  it('keeps every chart beside a table, which draws no chart (#614 re-review 11)', () => {
+    for (const kind of ['line', 'bar'] as const) {
+      const body = chartOf(rows, kind, ['mergedPullRequests'])
+      expect(
+        isDuplicateBuildChart(code(body), { rows, presentation: 'table' }),
+      ).toBe(false)
+      expect(
+        isDuplicateBuildChart(code(body), { rows, presentation: kind }),
+      ).toBe(true)
     }
   })
 
@@ -874,4 +911,14 @@ describe('Mermaid’s drawing against the native figure (#614 re-review 5)', () 
 
 function code(body: string): Code {
   return { type: 'code', lang: 'mermaid', value: body }
+}
+
+/**
+ * Whether a chart is a copy of the figure drawn in the chart's own kind: a
+ * bar chart beside Mermaid bars, else a line chart. Each case then tests its
+ * own rule, not the kind rule, which has its own tests (#614 re-review 11).
+ */
+function isCopy(node: Code, chartRows: ShippingRows) {
+  const presentation = /^\s*bar\s*\[/m.test(node.value) ? 'bar' : 'line'
+  return isDuplicateBuildChart(node, { rows: chartRows, presentation })
 }

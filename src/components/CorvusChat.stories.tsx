@@ -388,14 +388,16 @@ export const BuildActivityFormats: Story = {
                 '',
                 // A copy of the native figure, hidden from the reply (#610).
                 // Its title is one the allowlist knows; any other word in it
-                // would keep the copy (#614 re-review).
+                // would keep the copy (#614 re-review). It is a line, like
+                // the native line chart: bars would be a different drawing,
+                // and kept (#614 re-review 11).
                 '- ```mermaid',
                 '  xychart-beta',
                 '  title "Weekly merged pull requests"',
                 '  x-axis [' +
                   chart.rows.map((row) => '"' + row.start + '"').join(', ') +
                   ']',
-                '  bar [' +
+                '  line [' +
                   chart.rows.map((row) => row.mergedPullRequests).join(', ') +
                   ']',
                 '  ```',

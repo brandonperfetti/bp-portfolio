@@ -276,3 +276,48 @@ describe('a reply with prose beside the copy, when it settles (#614 re-review 3)
     expect(document.activeElement).toBe(messageCopy)
   })
 })
+
+describe('a format follow-up of the same snapshot (#614 re-review 11)', () => {
+  // A follow-up shows the original's rows, the same array, in another
+  // presentation. Its text here repeats the original's copy, so only the
+  // presentation can tell the two decisions apart.
+  it.each(['table', 'bar'] as const)(
+    'hides the copy beside the line chart and keeps it beside the %s',
+    async (presentation) => {
+      const original = buildAnswer(copyLines().join('\n'))
+      const followUp = {
+        id: 'follow-up',
+        role: 'assistant' as const,
+        metadata: { presentationOnly: true as const },
+        parts: [
+          { type: 'text' as const, text: copyLines().join('\n') },
+          {
+            type: 'data-build-presentation' as const,
+            data: { messageId: original.id, presentation },
+          },
+        ],
+      }
+      chatState.messages = [
+        original,
+        followUp,
+      ] as unknown as ChatState['messages']
+      render(<CorvusChat />)
+
+      const [lineFigure, followUpFigure] = await screen.findAllByRole('figure')
+      expect(followUpFigure).toBeDefined()
+      await waitFor(() =>
+        expect(document.querySelectorAll(MERMAID)).toHaveLength(1),
+      )
+      // The one copy left is the follow-up's, between the two figures.
+      const kept = chartCopy()!
+      expect(
+        lineFigure.compareDocumentPosition(kept) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(
+        kept.compareDocumentPosition(followUpFigure) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    },
+  )
+})

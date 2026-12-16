@@ -3,10 +3,12 @@ import { Streamdown } from 'streamdown'
 import { unified } from 'unified'
 import { describe, expect, it, vi } from 'vitest'
 
+import type { BuildPresentation } from '@/components/corvus/buildPresentation'
 import {
   buildReplyView,
   onlyDuplicateBuildChart,
   remarkPluginsForBuildReply,
+  type BuildFigure,
   type ShippingRows,
 } from '@/components/corvus/duplicateBuildChart'
 import { activityResponse } from '@/lib/ai/build/contract'
@@ -57,6 +59,37 @@ function chartBody(
   ]
 }
 
+/**
+ * The native figure a case is shown beside: the presentation given, else the
+ * chart's own kind, a bar chart beside Mermaid bars and a line chart beside
+ * anything else. Each case then tests its own rule; the kind rule has its own
+ * cases (#614 re-review 11).
+ */
+function figureFor(
+  markdown: string,
+  chartRows: ShippingRows,
+  presentation?: BuildPresentation,
+): BuildFigure {
+  return {
+    rows: chartRows,
+    presentation:
+      presentation ?? (/^[\s>-]*bar\s*\[/m.test(markdown) ? 'bar' : 'line'),
+  }
+}
+
+const onlyCopies = (
+  text: string,
+  chartRows: ShippingRows,
+  presentation?: BuildPresentation,
+) => onlyDuplicateBuildChart(text, figureFor(text, chartRows, presentation))
+
+const replyView = (
+  text: string,
+  chartRows: ShippingRows,
+  streaming: boolean,
+  presentation?: BuildPresentation,
+) => buildReplyView(text, figureFor(text, chartRows, presentation), streaming)
+
 const MERMAID = '[data-streamdown="code-block"][data-language="mermaid"]'
 
 // Whitespace text between block elements follows the parent's child count,
@@ -65,9 +98,17 @@ function normalize(html: string) {
   return html.replace(/\s*\n\s*/g, '')
 }
 
-function renderBoth(markdown: string, chartRows = rows) {
+function renderBoth(
+  markdown: string,
+  chartRows = rows,
+  presentation?: BuildPresentation,
+) {
   const hidden = render(
-    <Streamdown remarkPlugins={remarkPluginsForBuildReply(chartRows)}>
+    <Streamdown
+      remarkPlugins={remarkPluginsForBuildReply(
+        figureFor(markdown, chartRows, presentation),
+      )}
+    >
       {markdown}
     </Streamdown>,
   ).container
@@ -80,8 +121,9 @@ async function expectChartHidden(
   markdown: string,
   charts = 1,
   chartRows = rows,
+  presentation?: BuildPresentation,
 ) {
-  const { hidden, plain } = renderBoth(markdown, chartRows)
+  const { hidden, plain } = renderBoth(markdown, chartRows, presentation)
   await waitFor(() => {
     const expected = plain.cloneNode(true) as HTMLElement
     const copies = [...expected.querySelectorAll(MERMAID)].filter((block) =>
@@ -96,8 +138,12 @@ async function expectChartHidden(
 }
 
 /** The chart still renders, and the whole reply matches the unfiltered render. */
-async function expectChartKept(markdown: string, chartRows = rows) {
-  const { hidden, plain } = renderBoth(markdown, chartRows)
+async function expectChartKept(
+  markdown: string,
+  chartRows = rows,
+  presentation?: BuildPresentation,
+) {
+  const { hidden, plain } = renderBoth(markdown, chartRows, presentation)
   await waitFor(() => {
     expect(hidden.querySelector(MERMAID)).not.toBeNull()
     expect(normalize(hidden.innerHTML)).toBe(normalize(plain.innerHTML))
@@ -297,28 +343,25 @@ describe('hiding a duplicate Build chart (#610)', () => {
 
 describe('onlyDuplicateBuildChart', () => {
   it('is true only when nothing but a matching copy remains', () => {
-    expect(onlyDuplicateBuildChart(fenced().join('\n'), rows)).toBe(true)
+    expect(onlyCopies(fenced().join('\n'), rows)).toBe(true)
+    expect(onlyCopies(['', ...fenced('', '```'), ''].join('\n'), rows)).toBe(
+      true,
+    )
+    expect(onlyCopies([...fenced(), '', 'Source.'].join('\n'), rows)).toBe(
+      false,
+    )
+    expect(onlyCopies(fenced('> ').join('\n'), rows)).toBe(true)
     expect(
-      onlyDuplicateBuildChart(['', ...fenced('', '```'), ''].join('\n'), rows),
-    ).toBe(true)
-    expect(
-      onlyDuplicateBuildChart([...fenced(), '', 'Source.'].join('\n'), rows),
-    ).toBe(false)
-    expect(onlyDuplicateBuildChart(fenced('> ').join('\n'), rows)).toBe(true)
-    expect(
-      onlyDuplicateBuildChart(
+      onlyCopies(
         ['- ' + fenced()[0], ...fenced('  ').slice(1)].join('\n'),
         rows,
       ),
     ).toBe(true)
     expect(
-      onlyDuplicateBuildChart(
-        [...fenced('> '), '>', '> Quoted source.'].join('\n'),
-        rows,
-      ),
+      onlyCopies([...fenced('> '), '>', '> Quoted source.'].join('\n'), rows),
     ).toBe(false)
     expect(
-      onlyDuplicateBuildChart(
+      onlyCopies(
         ['```mermaid', 'flowchart LR', 'A-->B', '```'].join('\n'),
         rows,
       ),
@@ -335,15 +378,18 @@ function Reply({
   raw,
   chartRows = rows,
   streaming = false,
+  presentation,
 }: {
   raw: string
   chartRows?: ShippingRows
   streaming?: boolean
+  presentation?: BuildPresentation
 }) {
-  const { text, className, remarkPlugins } = buildReplyView(
+  const { text, className, remarkPlugins } = replyView(
     raw,
     chartRows,
     streaming,
+    presentation,
   )
   return text ? (
     <div data-testid="bubble">
@@ -406,7 +452,7 @@ describe('a title binds each series to its metric (#614 review)', () => {
       ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
       okRows,
     )
-    expect(onlyDuplicateBuildChart(chartOnly(body), okRows)).toBe(false)
+    expect(onlyCopies(chartOnly(body), okRows)).toBe(false)
     render(<Reply raw={chartOnly(body)} chartRows={okRows} />)
     await waitFor(() =>
       expect(
@@ -436,7 +482,7 @@ describe('a title binds each series to its metric (#614 review)', () => {
       1,
       okRows,
     )
-    expect(onlyDuplicateBuildChart(chartOnly(body), okRows)).toBe(true)
+    expect(onlyCopies(chartOnly(body), okRows)).toBe(true)
   })
 })
 
@@ -668,7 +714,7 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
       ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
       okRows,
     )
-    expect(onlyDuplicateBuildChart(chartOnly(body), okRows)).toBe(false)
+    expect(onlyCopies(chartOnly(body), okRows)).toBe(false)
   })
 
   it('keeps a chart split across two fences', async () => {
@@ -682,7 +728,7 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
       expect(hidden.querySelectorAll(MERMAID)).toHaveLength(2)
       expect(normalize(hidden.innerHTML)).toBe(normalize(plain.innerHTML))
     })
-    expect(onlyDuplicateBuildChart(raw, okRows)).toBe(false)
+    expect(onlyCopies(raw, okRows)).toBe(false)
   })
 
   it.each<[string, string[]]>([
@@ -780,7 +826,7 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
       1,
       okRows,
     )
-    expect(onlyDuplicateBuildChart(chartOnly(body), okRows)).toBe(true)
+    expect(onlyCopies(chartOnly(body), okRows)).toBe(true)
   })
 })
 
@@ -826,8 +872,8 @@ describe('a `%%` comment a reader would see (#614 re-review 4)', () => {
         prefix === '- ' ? (index === 0 ? '- ' : '  ') + line : prefix + line,
       )
       .join('\n')
-    expect(onlyDuplicateBuildChart(reply, rows)).toBe(false)
-    expect(buildReplyView(reply, rows, false).text).toBe(reply)
+    expect(onlyCopies(reply, rows)).toBe(false)
+    expect(replyView(reply, rows, false).text).toBe(reply)
   })
 })
 
@@ -863,9 +909,7 @@ describe('Mermaid’s automatic y-axis range (#614 re-review 4, 5)', () => {
       ['Intro.', '', chartOf(chartRows, 'bar'), '', 'Outro.'].join('\n'),
       chartRows,
     )
-    expect(onlyDuplicateBuildChart(chartOf(chartRows, 'bar'), chartRows)).toBe(
-      false,
-    )
+    expect(onlyCopies(chartOf(chartRows, 'bar'), chartRows)).toBe(false)
   })
 
   // The native figure's y-axis starts at 0, so a line is the same drawing
@@ -880,9 +924,7 @@ describe('Mermaid’s automatic y-axis range (#614 re-review 4, 5)', () => {
       ['Intro.', '', chartOf(chartRows, 'line'), '', 'Outro.'].join('\n'),
       chartRows,
     )
-    expect(onlyDuplicateBuildChart(chartOf(chartRows, 'line'), chartRows)).toBe(
-      false,
-    )
+    expect(onlyCopies(chartOf(chartRows, 'line'), chartRows)).toBe(false)
   })
 
   it('hides a line of two weeks, 0 then 3', async () => {
@@ -895,9 +937,7 @@ describe('Mermaid’s automatic y-axis range (#614 re-review 4, 5)', () => {
       1,
       twoWeeks,
     )
-    expect(onlyDuplicateBuildChart(chartOf(twoWeeks, 'line'), twoWeeks)).toBe(
-      true,
-    )
+    expect(onlyCopies(chartOf(twoWeeks, 'line'), twoWeeks)).toBe(true)
   })
 })
 
@@ -919,7 +959,7 @@ describe('a reply that is still streaming (#614 review)', () => {
     // Without the wait, a finished-reply check on each delta hides the bubble,
     // shows it again on `line [`, and hides it again: the flicker.
     const eager = deltas.map(
-      (delta) => buildReplyView(delta, okRows, false).text !== '',
+      (delta) => replyView(delta, okRows, false).text !== '',
     )
     expect(eager.join()).toMatch(/false.*true.*false/)
 
@@ -971,7 +1011,7 @@ describe('a reply empty before any removal (#614 review)', () => {
     ['an empty bullet list', '-', 'ul'],
     ['an empty quote', '>', 'blockquote'],
   ])('keeps the bubble for %s', async (_label, raw, tag) => {
-    expect(onlyDuplicateBuildChart(raw, rows)).toBe(false)
+    expect(onlyCopies(raw, rows)).toBe(false)
     render(<Reply raw={raw} />)
     await waitFor(() =>
       expect(screen.getByTestId('bubble').querySelector(tag)).not.toBeNull(),
@@ -985,7 +1025,7 @@ describe('a reply empty before any removal (#614 review)', () => {
       ['- ' + fenced()[0], ...fenced('  ').slice(1), '-'].join('\n'),
     ],
   ])('keeps the bubble for %s and hides the copy', async (_label, raw) => {
-    expect(onlyDuplicateBuildChart(raw, rows)).toBe(false)
+    expect(onlyCopies(raw, rows)).toBe(false)
     render(<Reply raw={raw} />)
     await waitFor(() =>
       expect(screen.getByTestId('bubble').querySelector('ul')).not.toBeNull(),
@@ -1001,7 +1041,7 @@ describe('a reply empty before any removal (#614 review)', () => {
   it('drops the bubble when only an unused link definition remains', async () => {
     // A definition renders nothing (#614 CodeRabbit review).
     const raw = [...fenced(), '', '[source]: /articles'].join('\n')
-    expect(onlyDuplicateBuildChart(raw, rows)).toBe(true)
+    expect(onlyCopies(raw, rows)).toBe(true)
     const { container } = render(<Streamdown>{raw}</Streamdown>)
     await waitFor(() => expect(container.querySelector(MERMAID)).not.toBeNull())
     expect(container.querySelector('p, a')).toBeNull()
@@ -1013,7 +1053,7 @@ describe('a reply empty before any removal (#614 review)', () => {
     // Nothing references the footnote, so it renders nothing (#614
     // CodeRabbit review of de179945).
     const raw = [...fenced(), '', '[^note]: Unused note.'].join('\n')
-    expect(onlyDuplicateBuildChart(raw, rows)).toBe(true)
+    expect(onlyCopies(raw, rows)).toBe(true)
     const { container } = render(<Streamdown>{raw}</Streamdown>)
     await waitFor(() => expect(container.querySelector(MERMAID)).not.toBeNull())
     expect(container).not.toHaveTextContent('Unused note')
@@ -1029,7 +1069,7 @@ describe('a reply empty before any removal (#614 review)', () => {
       '',
       '[^note]: Per UTC week.',
     ].join('\n')
-    expect(onlyDuplicateBuildChart(raw, rows)).toBe(false)
+    expect(onlyCopies(raw, rows)).toBe(false)
     render(<Reply raw={raw} />)
     await waitFor(() =>
       expect(screen.getByTestId('bubble')).toHaveTextContent('Counted weekly.'),
@@ -1046,7 +1086,7 @@ describe('a reply empty before any removal (#614 review)', () => {
       '',
       '[source]: /articles',
     ].join('\n')
-    expect(onlyDuplicateBuildChart(raw, rows)).toBe(false)
+    expect(onlyCopies(raw, rows)).toBe(false)
     render(<Reply raw={raw} />)
     await waitFor(() =>
       expect(screen.getByTestId('bubble').querySelector('p')).toHaveTextContent(
@@ -1079,7 +1119,7 @@ describe('two series with the same counts (#614 re-review 2)', () => {
       ['Intro.', '', chartOnly(body), '', 'Outro.'].join('\n'),
       sameRows,
     )
-    expect(onlyDuplicateBuildChart(chartOnly(body), sameRows)).toBe(false)
+    expect(onlyCopies(chartOnly(body), sameRows)).toBe(false)
   })
 
   it('still hides one series of them', async () => {
@@ -1099,9 +1139,9 @@ describe('a finished reply in the history (#614 re-review 2)', () => {
     try {
       const raw = [...fenced(), '', 'The source is Build.'].join('\n')
       for (let update = 0; update < 5; update++)
-        expect(buildReplyView(raw, rows, false).text).toBe(raw)
+        expect(replyView(raw, rows, false).text).toBe(raw)
       expect(parse).toHaveBeenCalledTimes(1)
-      expect(buildReplyView(fenced().join('\n'), rows, false).text).toBe('')
+      expect(replyView(fenced().join('\n'), rows, false).text).toBe('')
       expect(parse).toHaveBeenCalledTimes(2)
     } finally {
       parse.mockRestore()
@@ -1117,7 +1157,7 @@ describe('a settled Build reply’s HTML (#614 re-review 6)', () => {
     // other reply.
     const forged =
       'Intro.\n\n<pre data-hidden-build-chart-copy=""><code>x</code></pre>'
-    const view = buildReplyView(forged, rows, false)
+    const view = replyView(forged, rows, false)
     expect(view).not.toHaveProperty('rehypePlugins')
     const properties: Record<string, unknown>[] = []
     const Pre = ({
@@ -1141,4 +1181,154 @@ describe('a settled Build reply’s HTML (#614 re-review 6)', () => {
     for (const seen of properties)
       expect(Object.keys(seen).join()).not.toMatch(/hidden/i)
   })
+})
+
+describe('the figure’s presentation (#614 re-review 11)', () => {
+  // The same weeks and merged counts, drawn as a line or as bars.
+  const lineCopy = chartOnly(chartBody())
+  const barCopy = chartOnly(
+    chartBody().map((line) => line.replace(/^line \[/, 'bar [')),
+  )
+  const withProse = (copy: string) =>
+    ['Intro.', '', copy, '', 'Outro.'].join('\n')
+
+  it('differs between the two copies only in the series kind', () => {
+    expect(barCopy).toBe(lineCopy.replace('\nline [', '\nbar ['))
+    expect(barCopy).toContain('\nbar [')
+  })
+
+  it.each([
+    ['a line', lineCopy],
+    ['bars', barCopy],
+  ])('keeps %s beside a table, which draws no chart', async (_label, copy) => {
+    await expectChartKept(withProse(copy), rows, 'table')
+    expect(onlyCopies(copy, rows, 'table')).toBe(false)
+    expect(replyView(copy, rows, false, 'table')).toEqual({ text: copy })
+    render(<Reply raw={copy} presentation="table" />)
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('bubble').querySelector(MERMAID),
+      ).not.toBeNull(),
+    )
+  })
+
+  it.each<[string, string, BuildPresentation]>([
+    ['bars beside the native line chart', barCopy, 'line'],
+    ['a line beside the native bar chart', lineCopy, 'bar'],
+  ])('keeps %s, a different drawing', async (_label, copy, presentation) => {
+    await expectChartKept(withProse(copy), rows, presentation)
+    expect(onlyCopies(copy, rows, presentation)).toBe(false)
+    render(<Reply raw={copy} presentation={presentation} />)
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('bubble').querySelector(MERMAID),
+      ).not.toBeNull(),
+    )
+  })
+
+  it.each<[string, string, BuildPresentation]>([
+    ['a line beside the native line chart', lineCopy, 'line'],
+    ['bars beside the native bar chart', barCopy, 'bar'],
+  ])('still hides %s', async (_label, copy, presentation) => {
+    await expectChartHidden(withProse(copy), 1, rows, presentation)
+    expect(onlyCopies(copy, rows, presentation)).toBe(true)
+    render(<Reply raw={copy} presentation={presentation} />)
+    expect(screen.queryByTestId('bubble')).toBeNull()
+  })
+
+  it('decides a follow-up that changes the presentation again', async () => {
+    // A format follow-up shows the original's rows, the same array, in
+    // another presentation. Neither cache may answer for the old one.
+    const asLine = replyView(lineCopy, rows, false, 'line')
+    expect(asLine.text).toBe('')
+    expect(replyView(lineCopy, rows, false, 'table').text).toBe(lineCopy)
+    const asBar = replyView(lineCopy, rows, false, 'bar')
+    expect(asBar.text).toBe(lineCopy)
+    expect(asBar.remarkPlugins).not.toBe(asLine.remarkPlugins)
+    expect(asBar.className).not.toBe(asLine.className)
+    expect(replyView(lineCopy, rows, false, 'line')).toEqual(asLine)
+    expect(remarkPluginsForBuildReply({ rows, presentation: 'line' })).toBe(
+      asLine.remarkPlugins,
+    )
+
+    // The same reply, re-rendered in place as its figure changes from a line
+    // chart to a bar chart and to a table: the copy goes, then comes back.
+    const raw = withProse(lineCopy)
+    const { rerender } = render(<Reply raw={raw} presentation="line" />)
+    await waitFor(() =>
+      expect(screen.getByTestId('bubble').querySelector(MERMAID)).toBeNull(),
+    )
+    for (const presentation of ['bar', 'table'] as const) {
+      rerender(<Reply raw={raw} presentation={presentation} />)
+      await waitFor(() =>
+        expect(
+          screen.getByTestId('bubble').querySelector(MERMAID),
+        ).not.toBeNull(),
+      )
+    }
+  })
+})
+
+describe('a lone carriage return (#614 re-review 11)', () => {
+  // A lone `\r` between two complete statements, the title and the x-axis.
+  const [open, chart, title, ...rest] = chartOnly(chartBody()).split('\n')
+  const withCr = [open, chart, title + '\r' + rest[0], ...rest.slice(1)].join(
+    '\n',
+  )
+  const withLf = chartOnly(chartBody())
+  const withProse = (copy: string) =>
+    ['Intro.', '', copy, '', 'Outro.'].join('\n')
+
+  it('reaches the remark plugin as a line feed', async () => {
+    // Streamdown's block splitter turns the `\r` into `\n` before remark
+    // parses the block, so the plugin alone would hide this chart. The rule
+    // is read from the reply text instead.
+    expect(withCr).toContain('"\rx-axis')
+    expect(withCr.replace('\r', '\n')).toBe(withLf)
+    await expectChartHidden(withProse(withCr))
+  })
+
+  it.each([
+    ['beside prose', withProse(withCr)],
+    ['alone', withCr],
+  ])('keeps the chart %s, on both paths', async (_label, raw) => {
+    expect(onlyCopies(raw, rows)).toBe(false)
+    expect(replyView(raw, rows, false)).toEqual({ text: raw })
+    render(<Reply raw={raw} />)
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('bubble').querySelector(MERMAID),
+      ).not.toBeNull(),
+    )
+  })
+
+  it('keeps every chart when the `\r` is outside it', async () => {
+    const raw = withLf + '\r'
+    expect(onlyCopies(raw, rows)).toBe(false)
+    render(<Reply raw={raw} />)
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('bubble').querySelector(MERMAID),
+      ).not.toBeNull(),
+    )
+  })
+
+  it.each([
+    ['beside prose', withProse(withLf), true],
+    ['alone', withLf, false],
+  ])(
+    'still hides the same chart with a line feed, %s',
+    async (_label, raw, bubble) => {
+      expect(onlyCopies(raw, rows)).toBe(!bubble)
+      render(<Reply raw={raw} />)
+      if (!bubble) {
+        expect(screen.queryByTestId('bubble')).toBeNull()
+        return
+      }
+      await waitFor(() =>
+        expect(screen.getByTestId('bubble')).toHaveTextContent('Outro.'),
+      )
+      expect(screen.getByTestId('bubble').querySelector(MERMAID)).toBeNull()
+    },
+  )
 })

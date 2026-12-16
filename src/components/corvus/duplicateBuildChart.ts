@@ -4,10 +4,24 @@ import remarkParse from 'remark-parse'
 import { defaultRemarkPlugins, type StreamdownProps } from 'streamdown'
 import { unified, type Plugin } from 'unified'
 
+import type { BuildPresentation } from '@/components/corvus/buildPresentation'
 import type { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
 
 /** The weekly rows behind a native Build activity figure. */
 export type ShippingRows = ReturnType<typeof projectWeeklyShipping>['rows']
+
+/**
+ * The native Build figure a reply is shown beside: its weekly rows, and how
+ * it shows them, as a line chart, a bar chart or a table with no chart.
+ */
+export type BuildFigure = {
+  rows: ShippingRows
+  presentation: BuildPresentation
+}
+
+// A carriage return not followed by a line feed. Mermaid rejects one inside a
+// statement, such as `bar [2,\r4]`, so a chart with one is never a copy.
+const LONE_CR = /\r(?!\n)/
 
 type Metric = 'mergedPullRequests' | 'publishedReleases'
 
@@ -121,9 +135,12 @@ const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
  * A line ends at `\n`; the `\r` of a CRLF ending is trimmed with the line.
  * A lone `\r` is no line ending to Mermaid, which rejects one inside a
  * statement, such as `bar [2,\r4]`, so a body with one is never a copy.
+ * Streamdown's block splitter turns a lone `\r` into `\n` before the remark
+ * plugin sees the chart, so `buildReplyView` and `onlyDuplicateBuildChart`
+ * also read it from the reply text as written (#614 re-review 11).
  */
 function parseStatements(body: string): Statement[] | undefined {
-  if (body.includes('%%{') || /\r(?!\n)/.test(body)) return undefined
+  if (body.includes('%%{') || LONE_CR.test(body)) return undefined
   const statements: Statement[] = []
   for (const line of body.split('\n')) {
     const trimmed = line.trim()
@@ -201,13 +218,21 @@ function allowedSeriesMetrics(
  * - each series equals the counts of the metric the title binds it to, and
  *   two series are not the same counts;
  * - the least count, across every series, is 0 and the greatest is above it,
- *   for bars and lines alike, and there are at least two weeks.
+ *   for bars and lines alike, and there are at least two weeks;
+ * - the figure is a chart, not a table, and every series has its kind: `line`
+ *   beside a line chart, `bar` beside a bar chart.
  *
  * Labels are compared after folding case and runs of whitespace. Anything
  * unrecognized, extra or conflicting keeps the chart visible: the rule is to
  * hide only what Mermaid would draw as the same chart as the figure.
  */
-export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
+export function isDuplicateBuildChart(
+  node: Code,
+  { rows, presentation }: BuildFigure,
+): boolean {
+  // A table draws no chart, so a Mermaid chart beside it is the only drawing
+  // of the data (#614 re-review 11).
+  if (presentation === 'table') return false
   if (node.lang?.toLowerCase() !== 'mermaid' || node.meta) return false
   const statements = parseStatements(node.value)
   if (!statements || statements[0]?.kind !== 'chart') return false
@@ -240,6 +265,10 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
   // every series as lines (`BuildShippingPlot`), so a chart of bars and a
   // line, in either order, is never a copy of it (#614 re-review 9).
   if (new Set(series.map((plot) => plot.plot)).size > 1) return false
+  // Bars beside the native line chart, or a line beside its bar chart, draw
+  // the data another way: only the figure's own kind is a copy (#614
+  // re-review 11).
+  if (series[0].plot !== presentation) return false
 
   // With no range set, Mermaid's y-axis runs from the least to the greatest
   // count across every series, lines and bars alike (`setYAxisRangeFromPlotData`,
@@ -317,14 +346,14 @@ function hiddenCopy(): RootContent {
  */
 export function hideDuplicateBuildChart(
   tree: Root,
-  rows: ShippingRows,
+  figure: BuildFigure,
 ): Set<Parent> {
   const touched = new Set<Parent>()
   const visit = (parent: Parent): boolean => {
     let removed = false
     for (let index = parent.children.length - 1; index >= 0; index--) {
       const child = parent.children[index]
-      if (child.type === 'code' && isDuplicateBuildChart(child, rows)) {
+      if (child.type === 'code' && isDuplicateBuildChart(child, figure)) {
         parent.children.splice(index, 1, hiddenCopy())
         removed = true
       } else if ('children' in child && visit(child)) removed = true
@@ -352,21 +381,23 @@ export function hideDuplicateBuildChart(
  * missing compares unequal once; later renders, also without one, compare
  * equal, so the container re-renders exactly once.
  */
-export const remarkHideDuplicateBuildChart: Plugin<
-  [{ rows: ShippingRows }],
-  Root
-> =
-  ({ rows }) =>
+export const remarkHideDuplicateBuildChart: Plugin<[BuildFigure], Root> =
+  ({ rows, presentation }) =>
   (tree) => {
-    const touched = hideDuplicateBuildChart(tree, rows)
+    const touched = hideDuplicateBuildChart(tree, { rows, presentation })
     for (const container of touched) delete container.position
   }
 
-// One plugin list per Build snapshot: `Streamdown` re-renders every block when
-// the list's identity changes, so a fresh array per render would rebuild the
-// reply on every streamed token.
+// One plugin list per Build snapshot and presentation: `Streamdown`
+// re-renders every block when the list's identity changes, so a fresh array
+// per render would rebuild the reply on every streamed token. A format
+// follow-up shares its original's rows but not its presentation, so the
+// presentation is part of the key.
 type RemarkPlugins = NonNullable<StreamdownProps['remarkPlugins']>
-const pluginsByRows = new WeakMap<ShippingRows, RemarkPlugins>()
+const pluginsByFigure = new WeakMap<
+  ShippingRows,
+  Map<BuildPresentation, RemarkPlugins>
+>()
 
 /**
  * The `remarkPlugins` for a reply shown beside a native Build figure (#610).
@@ -374,14 +405,19 @@ const pluginsByRows = new WeakMap<ShippingRows, RemarkPlugins>()
  * @remarks Passing `remarkPlugins` replaces Streamdown's defaults, so they
  * lead the list; the last plugin drops a Mermaid copy of the same chart.
  */
-export function remarkPluginsForBuildReply(rows: ShippingRows) {
-  let plugins = pluginsByRows.get(rows)
+export function remarkPluginsForBuildReply({
+  rows,
+  presentation,
+}: BuildFigure) {
+  let byPresentation = pluginsByFigure.get(rows)
+  if (!byPresentation) pluginsByFigure.set(rows, (byPresentation = new Map()))
+  let plugins = byPresentation.get(presentation)
   if (!plugins) {
     plugins = [
       ...Object.values(defaultRemarkPlugins),
-      [remarkHideDuplicateBuildChart, { rows }],
+      [remarkHideDuplicateBuildChart, { rows, presentation }],
     ]
-    pluginsByRows.set(rows, plugins)
+    byPresentation.set(presentation, plugins)
   }
   return plugins
 }
@@ -407,13 +443,17 @@ const RENDERS_NOTHING = new Set([
  * been removed, and only a quote or list that the removal left empty counts
  * as nothing: a reply of `1.`, or an empty item beside the copy, was empty
  * before any removal and keeps its bubble (#614 review).
+ *
+ * A lone `\r` anywhere in the text keeps every chart, as `buildReplyView`
+ * does for the rendered reply.
  */
 export function onlyDuplicateBuildChart(
   text: string,
-  rows: ShippingRows,
+  figure: BuildFigure,
 ): boolean {
+  if (LONE_CR.test(text)) return false
   const tree = replyParser.parse(text)
-  const touched = hideDuplicateBuildChart(tree, rows)
+  const touched = hideDuplicateBuildChart(tree, figure)
   const hasContent = (node: Root | RootContent): boolean =>
     !RENDERS_NOTHING.has(node.type) &&
     (!CONTAINERS.has(node.type) ||
@@ -422,26 +462,30 @@ export function onlyDuplicateBuildChart(
   return touched.size > 0 && !hasContent(tree)
 }
 
-// Whether each finished reply holds only copies, per Build snapshot. A reply
-// in the history is re-rendered with every streamed token of a later one;
-// its text and snapshot have not changed, so neither has the answer, and it
-// is parsed once (#614 re-review 2).
-const onlyCopiesByRows = new WeakMap<ShippingRows, Map<string, boolean>>()
+// Whether each finished reply holds only copies, per Build snapshot and
+// presentation. A reply in the history is re-rendered with every streamed
+// token of a later one; its text, snapshot and presentation have not
+// changed, so neither has the answer, and it is parsed once (#614 re-review
+// 2). A format follow-up shares its original's rows, so the same text beside
+// a different presentation is decided again (#614 re-review 11).
+const onlyCopiesByFigure = new WeakMap<ShippingRows, Map<string, boolean>>()
 
-function settledReplyIsOnlyCopies(text: string, rows: ShippingRows) {
-  let byText = onlyCopiesByRows.get(rows)
-  if (!byText) onlyCopiesByRows.set(rows, (byText = new Map()))
-  let only = byText.get(text)
+function settledReplyIsOnlyCopies(text: string, figure: BuildFigure) {
+  let byText = onlyCopiesByFigure.get(figure.rows)
+  if (!byText) onlyCopiesByFigure.set(figure.rows, (byText = new Map()))
+  const key = figure.presentation + '\n' + text
+  let only = byText.get(key)
   if (only === undefined) {
-    only = onlyDuplicateBuildChart(text, rows)
-    byText.set(text, only)
+    only = onlyDuplicateBuildChart(text, figure)
+    byText.set(key, only)
   }
   return only
 }
 
-// Passed as the reply's `Streamdown` `className` once the plugins apply. It
-// styles nothing; it exists because Streamdown's top-level `memo` compares
-// `className` but not `remarkPlugins`.
+// Passed as the reply's `Streamdown` `className` once the plugins apply,
+// with the presentation after it. It styles nothing; it exists because
+// Streamdown's top-level `memo` compares `className` but not
+// `remarkPlugins`, and the plugins differ per presentation.
 const SETTLED_BUILD_REPLY = 'corvus-build-reply-settled'
 
 /**
@@ -453,8 +497,14 @@ const SETTLED_BUILD_REPLY = 'corvus-build-reply-settled'
  * fence before parsing, so a growing chart matched, failed on a half-written
  * `line [` and matched again: the chart, and a chart-only bubble, flickered in
  * and out (#614 review). A copy therefore shows while the reply streams and
- * is hidden once, when it ends. `rows` is undefined when the message has no
- * native figure, and the reply then renders as written.
+ * is hidden once, when it ends. `figure` is undefined when the message has
+ * no native figure, and the reply then renders as written.
+ *
+ * Two cases render as written beside a figure too. A table draws no chart,
+ * so nothing beside it is a copy. A reply with a lone `\r` anywhere keeps
+ * every chart: Mermaid rejects one inside a statement, and Streamdown's block
+ * splitter turns it into `\n` before the remark plugin sees the chart, so the
+ * rule is read here, from the text as written (#614 re-review 11).
  *
  * Pass `className` to the `Streamdown` as well as `remarkPlugins`.
  * Streamdown's `memo` (2.5.0) compares its text, `className` and other
@@ -473,20 +523,22 @@ const SETTLED_BUILD_REPLY = 'corvus-build-reply-settled'
  */
 export function buildReplyView(
   rawText: string,
-  rows: ShippingRows | undefined,
+  figure: BuildFigure | undefined,
   streaming: boolean,
 ): {
   text: string
   className?: string
   remarkPlugins?: StreamdownProps['remarkPlugins']
 } {
-  if (!rows) return { text: rawText }
+  if (!figure) return { text: rawText }
   // A Build answer with no text yet shows only its figure.
   if (!rawText.trim()) return { text: '' }
   if (streaming) return { text: rawText }
+  if (figure.presentation === 'table' || LONE_CR.test(rawText))
+    return { text: rawText }
   return {
-    text: settledReplyIsOnlyCopies(rawText, rows) ? '' : rawText,
-    className: SETTLED_BUILD_REPLY,
-    remarkPlugins: remarkPluginsForBuildReply(rows),
+    text: settledReplyIsOnlyCopies(rawText, figure) ? '' : rawText,
+    className: `${SETTLED_BUILD_REPLY} ${SETTLED_BUILD_REPLY}-${figure.presentation}`,
+    remarkPlugins: remarkPluginsForBuildReply(figure),
   }
 }
