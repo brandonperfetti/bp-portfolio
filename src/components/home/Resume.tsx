@@ -1,18 +1,9 @@
 import Image, { type ImageProps } from 'next/image'
 
 import { Button } from '@/components/Button'
-import { CurrentYearTime } from '@/components/home/CurrentYearTime'
 import { getCmsIdentity } from '@/lib/cms/identityRepo'
 import { getCmsWorkHistory } from '@/lib/cms/workHistoryRepo'
 import { getOptimizedImageUrl } from '@/lib/image-utils'
-
-/**
- * Marker `dateTime` for the empty-CMS fallback résumé's ongoing role: the real
- * current year is rendered client-side by {@link CurrentYearTime} (#76 B2), so
- * the server never reads `new Date()` during prerender. CMS-sourced "Present"
- * roles carry a concrete (cached) year instead and never use this marker.
- */
-const PRESENT_DATETIME_MARKER = '__present__'
 
 /**
  * Work-history card (home sidebar + WorkHistory CMS block). Reads the
@@ -71,9 +62,6 @@ function Role({ role }: { role: Role }) {
 
   const endLabel = typeof role.end === 'string' ? role.end : role.end.label
   const endDate = typeof role.end === 'string' ? role.end : role.end.dateTime
-  const endIsCurrent =
-    typeof role.end !== 'string' &&
-    role.end.dateTime === PRESENT_DATETIME_MARKER
 
   return (
     <li className="flex gap-4">
@@ -117,36 +105,19 @@ function Role({ role }: { role: Role }) {
         >
           <time dateTime={startDate}>{startLabel}</time>{' '}
           <span aria-hidden="true">-</span>{' '}
-          {endIsCurrent ? (
-            <CurrentYearTime />
-          ) : (
-            <time dateTime={endDate}>{endLabel}</time>
-          )}
+          <time dateTime={endDate}>{endLabel}</time>
         </dd>
       </dl>
     </li>
   )
 }
 
-// #76 B2: the "Present" role's machine-readable `dateTime` is the current year.
-// A `new Date()` read here (server render) is rejected by `cacheComponents`
-// during prerender — measured — so the ongoing role carries a
-// {@link PRESENT_DATETIME_MARKER} and the real year is rendered client-side by
-// {@link CurrentYearTime}, keeping `Resume` server-prerenderable. Only reached
-// on an empty work-history CMS; CMS roles carry a concrete (cached) year.
+// Only reached on an empty work-history collection. It lists past roles
+// alone: the current role lives in the CMS, and a placeholder employer here
+// would read as a real one (#618 review). With no ongoing role, nothing in
+// this list needs the current year, so it stays server-prerenderable (#76 B2).
 function buildDefaultResume(): Array<Role> {
-  // The ongoing role's employer is a neutral placeholder: the real one lives
-  // in the CMS, and this list never renders while the collection has rows.
   return [
-    {
-      company: 'Northwind',
-      title: 'Senior Frontend Engineer',
-      start: '2024',
-      end: {
-        label: 'Present',
-        dateTime: PRESENT_DATETIME_MARKER,
-      },
-    },
     {
       company: 'Lone Wolf Technologies',
       title: 'Technical PM + Software Engineer',

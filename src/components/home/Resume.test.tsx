@@ -3,10 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Resume } from '@/components/home/Resume'
 
-// #76 Piece 1: the "Present" role's `dateTime` moved from a module-level
-// `new Date().getFullYear()` (sync-IO, rejected by cacheComponents at prerender)
-// into the request-time render of this async Server Component. These tests cover
-// that render path — the fallback resume and the CMS-driven path.
+// The card renders CMS work history, or a fallback of past roles when the
+// collection is empty. The fallback has no current role: a placeholder
+// employer would read as a real one (#618 review).
 const getCmsWorkHistory = vi.fn()
 const getCmsIdentity = vi.fn()
 
@@ -52,17 +51,17 @@ afterEach(() => {
 })
 
 describe('Resume', () => {
-  it('renders the fallback "Present" role with the current year as its dateTime', async () => {
-    // Empty CMS → the hard-coded fallback resume, whose "Present" end date is
-    // the current year computed at render (the sync-IO fix).
+  it('renders a fallback of past roles with no current role on an empty CMS', async () => {
     getCmsWorkHistory.mockResolvedValue([])
 
     render(await Resume())
 
-    const currentYear = new Date().getFullYear().toString()
-    const present = screen.getByText('Present')
-    expect(present.tagName).toBe('TIME')
-    expect(present).toHaveAttribute('dateTime', currentYear)
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    expect(screen.getByText('Lone Wolf Technologies')).toBeInTheDocument()
+    expect(screen.queryByText('Present')).not.toBeInTheDocument()
+    expect(screen.queryByText('Northwind')).not.toBeInTheDocument()
+    for (const time of document.querySelectorAll('time'))
+      expect(time).toHaveAttribute('dateTime', time.textContent)
   })
 
   it('renders CMS work-history entries when present, preserving their end date', async () => {
@@ -80,8 +79,26 @@ describe('Resume', () => {
 
     expect(screen.getByText('Acme')).toBeInTheDocument()
     expect(screen.getByText('Engineer')).toBeInTheDocument()
-    // The fallback (with its current-year "Present") must not appear.
-    expect(screen.queryByText('Present')).not.toBeInTheDocument()
+    // The fallback's roles must not appear.
+    expect(screen.queryByText('Lone Wolf Technologies')).not.toBeInTheDocument()
+  })
+
+  it('renders a current CMS role with its year as the end dateTime', async () => {
+    getCmsWorkHistory.mockResolvedValue([
+      {
+        company: 'Acme',
+        title: 'Engineer',
+        logo: undefined,
+        start: '2024',
+        end: { label: 'Present', dateTime: '2026' },
+      },
+    ])
+
+    render(await Resume())
+
+    const present = screen.getByText('Present')
+    expect(present.tagName).toBe('TIME')
+    expect(present).toHaveAttribute('dateTime', '2026')
   })
 
   it('prefers the CMS resume URL for the download button, else the static asset', async () => {

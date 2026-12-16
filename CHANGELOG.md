@@ -60,8 +60,9 @@ Release PR [#618](https://github.com/brandonperfetti/bp-portfolio/pull/618) ·
   (#616).
 - Code, tests, fixtures and docs use a neutral sample employer, and the eval
   fixtures and their datasets changed together. The Resume fallback, shown
-  only when Work History is empty, uses a placeholder for its current role.
-  The one-time CMS seed no longer carries that role (#612).
+  only when Work History is empty, lists past roles only, with no current
+  role, so no placeholder employer appears as a real one. The one-time CMS
+  seed no longer carries that role (#612).
 - Commit IDs quoted in the docs, this changelog and test comments point at
   commits in the current history (#611).
 - New dependencies: `unified` and `remark-parse`, at the versions Streamdown
