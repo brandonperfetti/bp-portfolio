@@ -159,6 +159,29 @@ describe.skipIf(!connectionString)(
       expect(Date.now() - started).toBeLessThan(SLEEP_SECONDS * 1_000)
     })
 
+    it('leaves the session timeout as it was after a keyword query that commits', async () => {
+      // The case above ends in a rollback, which undoes even a session-level
+      // `set_config(…, false)`. A query that succeeds commits, so only a
+      // transaction-local setting ends with it. The connection's own value is
+      // set first, at session level, so a leak shows as a change to it.
+      const { pool, db } = onePool()
+      await db.execute(sql`SET statement_timeout = '3s'`)
+      const { rows: before } = await db.execute(sql`SHOW statement_timeout`)
+      expect(before[0]?.statement_timeout).toBe('3s')
+
+      const result = (await executeWithStatementTimeout(
+        db,
+        sql`SELECT 1 AS one`,
+        STATEMENT_MS,
+      )) as { rows: Record<string, unknown>[] }
+      expect(result.rows).toEqual([{ one: 1 }])
+
+      // The pool's only connection, so this is the one the query used.
+      const { rows: after } = await db.execute(sql`SHOW statement_timeout`)
+      expect(after[0]?.statement_timeout).toBe('3s')
+      expect(pool.totalCount).toBe(1)
+    })
+
     it('CONTROL: without it, the slow query keeps its connection past the client bound', async () => {
       const { db } = onePool()
       const statement = db.execute(slowQuery())
