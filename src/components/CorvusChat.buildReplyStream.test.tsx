@@ -9,20 +9,26 @@ import partialActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.partial.
 import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
 
 /**
- * #614 re-review 4 — a Build reply whose last text and the end of its stream
- * arrive together, with focus on its copy's Copy Code button.
+ * Focus across a Build reply that settles (#617), through the real `useChat`
+ * and `DefaultChatTransport` reading a fixture response, under StrictMode,
+ * with only `fetch` stubbed.
  *
- * @remarks `CorvusChat.buildReply.test.tsx` drives `useChat`'s state by hand,
- * one change per render. Here the real `useChat` and `DefaultChatTransport`
- * read a fixture response, under StrictMode, and only `fetch` is stubbed. When
- * the remaining counts, the closing fence and the end of the stream come in
- * one chunk, the reply settles in the same commit as its text changes.
- * Streamdown applies the new text's blocks in a transition, so the copy goes
- * one commit after the reply settles, not in it.
+ * @remarks Two things used to drop focus to `<body>` when a reply ended:
  *
- * This PR moves no focus. A focused control inside a hidden copy goes with
- * it, and focus falls where the browser leaves it, as for any element
- * `develop` removes; restoring it is #617.
+ * - a footnote in the last chunk made Streamdown regroup the reply into one
+ *   block and remount every code block in it. Corvus now renders a reply as
+ *   one block from its first token, so nothing regroups and the focused
+ *   button stays (`parseReplyAsOneBlock`);
+ * - #610 hides a Mermaid copy of the native Build chart, or drops a bubble
+ *   that held only the copy, and the focused control goes with it. Focus now
+ *   moves to the figure's "View source on Build" link
+ *   (`useReplyFocusRescue`).
+ *
+ * When the remaining counts, the closing fence and the end of the stream come
+ * in one chunk, the reply settles in the same commit as its text changes, and
+ * Streamdown applies the new text in a transition: the copy goes one commit
+ * after the reply settles. Each case waits for the DOM, then a further 50 ms
+ * for any deferred focus move, before reading focus.
  */
 
 vi.mock('next/navigation', () => ({
@@ -149,38 +155,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('a Build reply whose last text and end arrive together (#614 re-review 4)', () => {
-  it('hides the copy and moves focus nowhere, as develop does for a removed element', async () => {
-    render(
-      <StrictMode>
-        <CorvusChat />
-      </StrictMode>,
-    )
-    await userEvent.type(
-      screen.getByLabelText('Message Corvus'),
-      'Show my Build activity',
-    )
-    await userEvent.click(screen.getByRole('button', { name: /send/i }))
-
-    await waitFor(() => expect(chartCopyCode()).not.toBeNull())
-    expect(screen.getByText('A summary.')).toBeInTheDocument()
-    const copyCode = chartCopyCode()!
-    copyCode.focus()
-    expect(document.activeElement).toBe(copyCode)
-
-    stream.finish()
-
-    await waitFor(() => expect(chartCopy()).toBeNull())
-    expect(screen.getByText('A summary.')).toBeInTheDocument()
-    expect(copyCode.isConnected).toBe(false)
-    // Give any deferred focus move time to run before reading focus.
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(document.activeElement).toBe(document.body)
-    expect(sourceLink()).not.toHaveFocus()
-    expect(screen.getByText('Weekly data')).not.toHaveFocus()
-  })
-})
-
 const FOOTNOTE = '\n\nSee notes[^1].\n\n[^1]: From Build.'
 
 /** Renders the chat and sends one message, so the fixture response streams. */
@@ -197,21 +171,103 @@ async function ask() {
   await userEvent.click(screen.getByRole('button', { name: /send/i }))
 }
 
+/** Lets any deferred focus move run before focus is read. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+const messageCopy = () =>
+  document.querySelector<HTMLElement>('[data-slot="message-copy-button"]')
+
 /** The whole copy, fenced. */
 const COPY = UNFINISHED_COPY.split('\n').slice(2).join('\n') + COPY_END
 
-/**
- * #614 re-review 6 — a code block that stays visible but remounts.
- *
- * @remarks A footnote makes Streamdown parse the reply as one block instead
- * of one per paragraph, so the last chunk regroups the reply's blocks and
- * remounts every code block in it: the old Copy Code button leaves the page
- * and a new one renders. Focus falls to the page body. This is `develop`'s
- * behaviour, measured by running these cases against `origin/develop`'s
- * `CorvusChat`, and this PR keeps it: restoring that focus is #617. On
- * 10aec118, focus was restored to the new button instead.
- */
-describe('a code block that stays visible and remounts when the reply ends (#614 re-review 6)', () => {
+describe('a hidden copy of the Build chart, with focus on one of its controls (#617)', () => {
+  it('moves focus from the copy’s Copy Code button to the figure’s source link', async () => {
+    await ask()
+
+    await waitFor(() => expect(chartCopyCode()).not.toBeNull())
+    expect(screen.getByText('A summary.')).toBeInTheDocument()
+    const copyCode = chartCopyCode()!
+    copyCode.focus()
+    expect(document.activeElement).toBe(copyCode)
+
+    stream.finish()
+
+    await waitFor(() => expect(chartCopy()).toBeNull())
+    expect(screen.getByText('A summary.')).toBeInTheDocument()
+    expect(copyCode.isConnected).toBe(false)
+    await settle()
+    expect(sourceLink()).toHaveFocus()
+  })
+
+  it('moves focus from the copy’s Copy Code button when the copy was the whole reply', async () => {
+    // A chart-only reply: once the copy is hidden there is no bubble left.
+    stream = controlledResponse(UNFINISHED_COPY.split('\n').slice(2).join('\n'))
+    await ask()
+
+    await waitFor(() => expect(chartCopyCode()).not.toBeNull())
+    const copyCode = chartCopyCode()!
+    copyCode.focus()
+
+    stream.finish()
+
+    await waitFor(() => expect(messageCopy()).toBeNull())
+    expect(chartCopy()).toBeNull()
+    await settle()
+    expect(sourceLink()).toHaveFocus()
+  })
+
+  it('moves focus from the reply’s Copy button when the bubble goes', async () => {
+    stream = controlledResponse(UNFINISHED_COPY.split('\n').slice(2).join('\n'))
+    await ask()
+
+    await waitFor(() => expect(messageCopy()).not.toBeNull())
+    const copy = messageCopy()!
+    copy.focus()
+    expect(document.activeElement).toBe(copy)
+
+    stream.finish()
+
+    await waitFor(() => expect(messageCopy()).toBeNull())
+    expect(copy.isConnected).toBe(false)
+    await settle()
+    expect(sourceLink()).toHaveFocus()
+  })
+
+  it('leaves focus alone when it is outside the reply', async () => {
+    await ask()
+
+    await waitFor(() => expect(chartCopyCode()).not.toBeNull())
+    const input = screen.getByRole('textbox', { name: 'Message Corvus' })
+    input.focus()
+
+    stream.finish()
+
+    await waitFor(() => expect(chartCopy()).toBeNull())
+    await settle()
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('leaves focus alone when the reader moved it off the copy to nothing', async () => {
+    // Focus was in the reply, then the reader clicked an empty part of the
+    // page: focus is on `<body>` by choice, and stays there.
+    await ask()
+
+    await waitFor(() => expect(chartCopyCode()).not.toBeNull())
+    const copyCode = chartCopyCode()!
+    copyCode.focus()
+    copyCode.blur()
+    expect(document.activeElement).toBe(document.body)
+    await settle()
+
+    stream.finish()
+
+    await waitFor(() => expect(chartCopy()).toBeNull())
+    await settle()
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe('a code block that stays visible when a footnote ends the reply (#617)', () => {
   it.each([
     ['an `sh` block', 'sh', 'pnpm test', ''],
     [
@@ -227,7 +283,7 @@ describe('a code block that stays visible and remounts when the reply ends (#614
       COPY,
     ],
   ])(
-    'leaves focus where it fell, as on develop, for %s',
+    'keeps the same Copy Code button, and focus on it, for %s',
     async (_label, language, code, after) => {
       stream = controlledResponse(
         [
@@ -255,28 +311,24 @@ describe('a code block that stays visible and remounts when the reply ends (#614
       await waitFor(() =>
         expect(screen.getByText('From Build.')).toBeInTheDocument(),
       )
-      // The block was remounted, not kept: its Copy Code button is new.
-      await waitFor(() => expect(blockCopyCode()).not.toBe(copyCode))
-      expect(copyCode.isConnected).toBe(false)
-      expect(document.querySelector(block)).toHaveTextContent(
-        code.replace(/\s+/g, ' '),
-      )
       if (after)
         await waitFor(() =>
           expect(document.body).not.toHaveTextContent('xychart-beta'),
         )
-      // Give any deferred focus move time to run before reading focus.
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      expect(document.activeElement).toBe(document.body)
-      expect(sourceLink()).not.toHaveFocus()
+      await settle()
+      // The same element, still connected and still focused: the footnote
+      // did not regroup the reply, so the block was not remounted.
+      expect(blockCopyCode()).toBe(copyCode)
+      expect(copyCode.isConnected).toBe(true)
+      expect(document.activeElement).toBe(copyCode)
     },
   )
 
-  it('leaves focus where it fell for a copy forged in model HTML, beside a real one', async () => {
+  it('keeps focus on a Mermaid block from model HTML, beside a real copy that goes', async () => {
     // Model HTML may carry an old hidden-copy mark and a code element with the
     // copy's exact text. Streamdown renders it as a Mermaid code block, which
     // the plugin never touches. The real copy beside it is hidden in the same
-    // commit; the forged block remounts and focus stays where it fell.
+    // commit; the block from model HTML stays, and so does focus.
     const body = COPY.split('\n').slice(1, -1).join('\n')
     stream = controlledResponse(
       [
@@ -290,14 +342,14 @@ describe('a code block that stays visible and remounts when the reply ends (#614
       ].join('\n'),
       FOOTNOTE,
     )
-    const forgedCopyCode = () =>
+    const firstCopyCode = () =>
       document.querySelector<HTMLElement>(`${MERMAID} ${COPY_CODE}`)
     await ask()
 
     await waitFor(() =>
       expect(document.querySelectorAll(MERMAID)).toHaveLength(2),
     )
-    const copyCode = forgedCopyCode()!
+    const copyCode = firstCopyCode()!
     copyCode.focus()
 
     stream.finish()
@@ -308,9 +360,43 @@ describe('a code block that stays visible and remounts when the reply ends (#614
     await waitFor(() =>
       expect(document.querySelectorAll(MERMAID)).toHaveLength(1),
     )
+    await settle()
+    expect(copyCode.isConnected).toBe(true)
+    expect(document.activeElement).toBe(copyCode)
+  })
+})
+
+describe('a chart that is a copy until its last line arrives with the end (#617 known limit)', () => {
+  it('lands focus on the figure, not on `<body>`, when the chart is briefly hidden', async () => {
+    // The reply's text and its end arrive together, and Streamdown renders
+    // the previous text once more with the settled plugins before the final
+    // text installs. Here the previous text, its fence closed by Streamdown,
+    // is an exact copy; the last line, a comment, makes the final chart not
+    // one. So the chart is hidden for one commit and comes back with a new
+    // Copy Code button: #614's timing, not a regroup. Focus moves to the
+    // figure's source link rather than dropping to `<body>`.
+    stream = controlledResponse(
+      'A summary.\n\n' + COPY.split('\n').slice(0, -1).join('\n') + '\n',
+      '%% The last week is partial.\n```',
+    )
+    await ask()
+    await waitFor(() => expect(chartCopyCode()).not.toBeNull())
+    const copyCode = chartCopyCode()!
+    copyCode.focus()
+    const shown: boolean[] = []
+    const observer = new MutationObserver(() => shown.push(!!chartCopy()))
+    observer.observe(document.body, { childList: true, subtree: true })
+
+    stream.finish()
+
+    await waitFor(() =>
+      expect(document.body).toHaveTextContent('The last week is partial'),
+    )
+    await settle()
+    observer.disconnect()
+    expect(shown).toContain(false)
+    expect(chartCopy()).not.toBeNull()
     expect(copyCode.isConnected).toBe(false)
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(sourceLink()).not.toHaveFocus()
-    expect(document.activeElement).toBe(document.body)
+    expect(sourceLink()).toHaveFocus()
   })
 })
