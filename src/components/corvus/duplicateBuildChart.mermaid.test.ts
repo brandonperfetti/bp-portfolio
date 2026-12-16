@@ -12,6 +12,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
+import { Bar, ComposedChart, Line, XAxis, YAxis } from 'recharts'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import BuildShippingPlot from '@/components/corvus/BuildShippingPlot'
@@ -151,6 +152,14 @@ function drawsTheFigure(
     // the other, where the native figure sets them side by side (#614
     // re-review 7).
     plots.filter((plot) => plot.type === 'bar').length <= 1 &&
+    // Mermaid paints its plots in statement order, so a bar after a line
+    // covers it; the native figure's Recharts paints every line over every
+    // bar (#614 re-review 8).
+    plots.every(
+      (plot, index) =>
+        plot.type !== 'bar' ||
+        plots.slice(0, index).every((earlier) => earlier.type === 'bar'),
+    ) &&
     plots.every(
       (plot) =>
         plot.title === '' &&
@@ -248,6 +257,17 @@ const CASES: Record<string, Case> = {
     ]),
     hidden: true,
     drawsTheFigure: true,
+  },
+  // Codex's case (#614 re-review 8): Mermaid paints the bars after the line,
+  // over it.
+  'a line of one series before bars of the other': {
+    body: chart((lines) => [
+      ...lines.slice(0, 4),
+      line(releases),
+      line(merged, 'bar'),
+    ]),
+    hidden: false,
+    drawsTheFigure: false,
   },
   'two bar series, which Mermaid draws one over the other': {
     body: chart((lines) => [
@@ -818,6 +838,92 @@ describe('Mermaid’s drawing against the native figure (#614 re-review 5)', () 
     ).toBe(false)
     expect(drawsTheFigure(await drawn(body), twoWeeks)).toBe(false)
     expect(isDuplicateBuildChart(code(body), twoWeeks)).toBe(false)
+  })
+
+  /** Mermaid's SVG for a body, with its line path and its bars. */
+  async function mixedPlots(body: string) {
+    const svg = await svgOf(body)
+    const plots = [...svg.querySelectorAll('g.plot > g')]
+    const linePlot = plots.find((plot) => !plot.matches('[class^="bar-plot"]'))
+    const barPlot = plots.find((plot) => plot.matches('[class^="bar-plot"]'))
+    const path = linePlot?.querySelector('path')
+    const bars = [...(barPlot?.querySelectorAll('rect') ?? [])]
+    expect(plots).toHaveLength(2)
+    expect(path).toBeTruthy()
+    expect(bars).toHaveLength(rows.length)
+    return { path: path!, bars, points: pointsOf(path!.getAttribute('d')) }
+  }
+
+  // The later of two elements in document order is painted over the earlier.
+  const paintedOver = (over: Element, under: Element) =>
+    Boolean(
+      under.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+
+  it('paints bars written after a line over it (#614 re-review 8)', async () => {
+    // Codex's case: published releases as a line, then merged PRs as bars.
+    // In the week of 2026-02-09 the opaque bar of 4 covers the line's point
+    // of 1.
+    const body = chart((lines) => [
+      ...lines.slice(0, 4),
+      line(releases),
+      line(merged, 'bar'),
+    ])
+    const { path, bars, points } = await mixedPlots(body)
+    const week = rows.findIndex((row) => row.start === '2026-02-09')
+    expect([merged[week], releases[week]]).toEqual([4, 1])
+    expect(bars.every((bar) => paintedOver(bar, path))).toBe(true)
+    const bar = bars[week]
+    const [x, y] = points[week]
+    const [left, right] = spanOf(bar)
+    const barTop = Number(bar.getAttribute('y'))
+    const barBottom = barTop + Number(bar.getAttribute('height'))
+    expect(x).toBeGreaterThan(left)
+    expect(x).toBeLessThan(right)
+    expect(y).toBeGreaterThan(barTop)
+    expect(y).toBeLessThanOrEqual(barBottom)
+    expect(drawsTheFigure(await drawn(body), rows)).toBe(false)
+    expect(isDuplicateBuildChart(code(body), rows)).toBe(false)
+  })
+
+  it('paints a line written after bars over them, as Recharts does', async () => {
+    const body = chart((lines) => [
+      ...lines.slice(0, 4),
+      line(merged, 'bar'),
+      line(releases),
+    ])
+    const { path, bars } = await mixedPlots(body)
+    expect(bars.every((bar) => paintedOver(path, bar))).toBe(true)
+    expect(drawsTheFigure(await drawn(body), rows)).toBe(true)
+    expect(isDuplicateBuildChart(code(body), rows)).toBe(true)
+  })
+
+  it('paints every line over every bar in the native figure’s chart', () => {
+    // `BuildShippingPlot` draws one kind at a time in a Recharts
+    // `ComposedChart`, which layers its marks by kind, not by the order they
+    // are written: a line declared before a bar is still painted over it.
+    const { container, unmount } = render(
+      createElement(
+        ComposedChart,
+        { width: 700, height: 220, data: rows },
+        createElement(XAxis, { dataKey: 'start' }),
+        createElement(YAxis),
+        createElement(Line, {
+          dataKey: 'publishedReleases',
+          isAnimationActive: false,
+        }),
+        createElement(Bar, {
+          dataKey: 'mergedPullRequests',
+          isAnimationActive: false,
+        }),
+      ),
+    )
+    const curve = container.querySelector('path.recharts-line-curve')
+    const bars = [...container.querySelectorAll('path.recharts-rectangle')]
+    expect(curve).toBeTruthy()
+    expect(bars.length).toBeGreaterThan(0)
+    expect(bars.every((bar) => paintedOver(curve!, bar))).toBe(true)
+    unmount()
   })
 
   it('draws the native figure’s y-axis from 0', () => {

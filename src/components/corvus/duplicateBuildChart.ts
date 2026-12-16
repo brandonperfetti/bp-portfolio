@@ -187,7 +187,8 @@ function allowedSeriesMetrics(
  * - the first statement is `xychart` or `xychart-beta`, in lower case as
  *   Mermaid detects it, optionally `vertical`, and the rest are one `title`,
  *   one `x-axis`, at most one `y-axis` and one or two `bar` or `line` series
- *   of plain counts, at most one of them `bar`, besides blank lines and bare
+ *   of plain counts, at most one of them `bar` and that one before any
+ *   `line`, besides blank lines and bare
  *   `%%` lines; a `%%` comment with any text, a `%%{` directive or a lone
  *   carriage return anywhere keeps the chart;
  * - the x-axis comes before the first series: Mermaid binds a series written
@@ -234,9 +235,21 @@ export function isDuplicateBuildChart(node: Code, rows: ShippingRows): boolean {
   // Mermaid draws every bar series at the same place and width in each week,
   // one over the other (11.17.0), so a taller bar covers a shorter one: bars
   // of 2 under bars of 4 are not seen. The native figure sets each metric's
-  // bar beside the other's. Bars beside a line are both seen (#614 re-review
-  // 7).
+  // bar beside the other's (#614 re-review 7).
   if (series.filter((plot) => plot.plot === 'bar').length > 1) return false
+  // Mermaid paints its series in statement order (11.17.0), so bars written
+  // after a line cover it: a week's bar of 4 hides that week's point of 1.
+  // The native figure's Recharts `ComposedChart` paints every line over every
+  // bar, whatever their order (3.10.1). A bar and a line match it only when
+  // the bar comes first (#614 re-review 8).
+  if (
+    series.some(
+      (plot, index) =>
+        plot.plot === 'bar' &&
+        series.slice(0, index).some((earlier) => earlier.plot === 'line'),
+    )
+  )
+    return false
 
   // With no range set, Mermaid's y-axis runs from the least to the greatest
   // count across every series, lines and bars alike (`setYAxisRangeFromPlotData`,
