@@ -729,6 +729,29 @@ describe('SENTRY_IGNORE_ERRORS', () => {
     ).toBe(true)
   })
 
+  it('matches a Clerk script the reader could not load (BP-N, #496)', () => {
+    // The event's message as Sentry records it: type, then value.
+    expect(
+      matches(
+        'e: Clerk: Failed to load Clerk JS, failed to load script: https://clerk.brandonperfetti.com/npm/@clerk/clerk-js@6/dist/clerk.browser.js',
+      ),
+    ).toBe(true)
+    expect(
+      matches(
+        'Clerk: Failed to load Clerk UI, failed to load script: https://clerk.brandonperfetti.com/npm/@clerk/ui@1/dist/ui.browser.js',
+      ),
+    ).toBe(true)
+  })
+
+  it("keeps Clerk's other load failures (#496)", () => {
+    // Clerk's caught report after its load timeout, which also covers a
+    // script that arrived but failed to start: it stays in Sentry Logs.
+    expect(matches('Clerk: Failed to load Clerk JS')).toBe(false)
+    expect(
+      matches('Clerk: Failed to load Clerk JS, Clerk is not a constructor'),
+    ).toBe(false)
+  })
+
   it('does not match unrelated errors', () => {
     expect(matches('TypeError: Cannot read properties of undefined')).toBe(
       false,
