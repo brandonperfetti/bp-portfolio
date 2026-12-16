@@ -8,9 +8,10 @@ import { expect, test, type Page } from '@playwright/test'
  * The unit tests pin each route's `icons` metadata; this proves what Next
  * actually renders after it merges the layout's and the page's metadata,
  * which is where the root `app/favicon.ico` used to be forced onto every
- * route. Links are read from the whole document, not only `<head>`: Next 16
- * streams a dynamic route's metadata into `<body>`, and browsers honour icon
- * links there.
+ * route. Only `<head>` links count, and each must resolve to the page's own
+ * origin: a link in `<body>`, or one pointing at the same path on another
+ * host, is not the icon this route ships. `/admin/login`, under Payload's own
+ * root layout, links the site ICO ahead of Payload's two favicons.
  *
  * The article is the seeded `POSTS` fixture (`scripts/seed-e2e.ts`); as in
  * `article-discovery.spec.ts`, a missing fixture fails under `CI` and skips
@@ -20,38 +21,54 @@ import { expect, test, type Page } from '@playwright/test'
 const ARTICLE_PATH = '/articles/react-server-components-in-practice'
 
 const SITE_ICONS = [
-  'icon /favicon.ico',
-  'icon /assets/favicons/favicon-32x32.png',
-  'icon /assets/favicons/favicon-16x16.png',
+  'icon /favicon.ico 48x48',
+  'icon /assets/favicons/favicon-32x32.png 32x32',
+  'icon /assets/favicons/favicon-16x16.png 16x16',
   'apple-touch-icon /assets/favicons/apple-touch-icon.png',
 ]
 
 const CORVUS_ICONS = [
-  'icon /assets/favicons/corvus/favicon-32x32.png',
-  'icon /assets/favicons/corvus/favicon-16x16.png',
+  'icon /assets/favicons/corvus/favicon-32x32.png 32x32',
+  'icon /assets/favicons/corvus/favicon-16x16.png 16x16',
   'apple-touch-icon /assets/favicons/corvus/apple-touch-icon.png',
 ]
 
 const SKIP_REASON =
   'route-icons: seeded e2e article absent (run `pnpm seed:e2e`); the article case proves nothing.'
 
-/** Every icon link in the document as `"<rel> <path>"`, sorted. */
+/**
+ * Every icon link in `<head>`, in document order, as
+ * `"<rel> <path>[ <sizes>]"`. A link whose resolved URL is on another origin
+ * is reported with its full URL instead of its path, so it can never match an
+ * expected same-origin path.
+ */
 async function iconLinks(page: Page) {
   return page.evaluate(() =>
     Array.from(
       document.querySelectorAll<HTMLLinkElement>(
-        'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]',
+        'head link[rel~="icon"], head link[rel~="apple-touch-icon"]',
       ),
-    )
-      .map((link) => `${link.rel} ${new URL(link.href).pathname}`)
-      .sort(),
+    ).map((link) => {
+      const url = new URL(link.href)
+      const where =
+        url.origin === window.location.origin ? url.pathname : link.href
+      const sizes = link.getAttribute('sizes')
+      return [link.rel, where, sizes].filter(Boolean).join(' ')
+    }),
   )
+}
+
+/** {@link iconLinks}, sorted, for a set whose order is not the point. */
+async function sortedIconLinks(page: Page) {
+  return (await iconLinks(page)).sort()
 }
 
 test('/corvus links the Corvus mark and no site favicon', async ({ page }) => {
   const res = await page.goto('/corvus')
   expect(res?.status()).toBe(200)
-  await expect.poll(() => iconLinks(page)).toEqual([...CORVUS_ICONS].sort())
+  await expect
+    .poll(() => sortedIconLinks(page))
+    .toEqual([...CORVUS_ICONS].sort())
 
   for (const path of CORVUS_ICONS.map((entry) => entry.split(' ')[1])) {
     const icon = await page.request.get(path)
@@ -70,9 +87,31 @@ for (const route of ['/', '/projects', ARTICLE_PATH]) {
       test.skip(true, SKIP_REASON)
     }
     expect(res?.status()).toBe(200)
-    await expect.poll(() => iconLinks(page)).toEqual([...SITE_ICONS].sort())
+    await expect
+      .poll(() => sortedIconLinks(page))
+      .toEqual([...SITE_ICONS].sort())
   })
 }
+
+test('/admin/login links the site favicon.ico ahead of Payload’s favicons', async ({
+  page,
+}) => {
+  const res = await page.goto('/admin/login')
+  expect(res?.status()).toBe(200)
+  // Payload's two favicons are bundled assets with hashed names, so they are
+  // matched by shape; the site ICO is matched exactly.
+  await expect
+    .poll(() => iconLinks(page))
+    .toEqual([
+      'icon /favicon.ico 48x48',
+      expect.stringMatching(
+        /^icon \/_next\/\S+payload-favicon-\S+\.png 32x32$/,
+      ),
+      expect.stringMatching(
+        /^icon \/_next\/\S+payload-favicon-\S+\.png 32x32$/,
+      ),
+    ])
+})
 
 test('/favicon.ico is still served from its old URL', async ({ request }) => {
   const res = await request.get('/favicon.ico')

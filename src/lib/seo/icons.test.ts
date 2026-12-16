@@ -5,7 +5,12 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
 
-import { CORVUS_ICONS, SITE_ICONS } from '@/lib/seo/icons'
+import {
+  CORVUS_ICONS,
+  SITE_FAVICON_ICO,
+  SITE_ICONS,
+  withSiteFavicon,
+} from '@/lib/seo/icons'
 
 /**
  * The site's and Corvus's tab icons (#574): every URL resolves to a file in
@@ -78,5 +83,37 @@ describe('tab and apple-touch icons', () => {
       expect(site.has(url)).toBe(false)
       expect(url.startsWith('/assets/favicons/corvus/')).toBe(true)
     }
+  })
+})
+
+describe('withSiteFavicon (the Payload admin, #574)', () => {
+  const ico = { url: '/favicon.ico', sizes: '48x48', type: 'image/x-icon' }
+
+  it('declares the ICO as Next did for app/favicon.ico: its largest entry, 48 px', () => {
+    expect(SITE_FAVICON_ICO).toEqual(ico)
+    expect(SITE_ICONS.icon[0]).toBe(SITE_FAVICON_ICO)
+  })
+
+  it('puts the ICO ahead of a list of icons, keeping them all', () => {
+    const payload = { url: '/payload.png', rel: 'icon', sizes: '32x32' }
+    expect(
+      withSiteFavicon({ title: 'Admin', icons: [payload, '/b.png'] }),
+    ).toEqual({ title: 'Admin', icons: [ico, payload, '/b.png'] })
+  })
+
+  it('adds the ICO when there are no icons, or a single URL', () => {
+    expect(withSiteFavicon({}).icons).toEqual([ico])
+    expect(withSiteFavicon({ icons: null }).icons).toEqual([ico])
+    expect(withSiteFavicon({ icons: '/a.png' }).icons).toEqual([ico, '/a.png'])
+  })
+
+  it('puts the ICO first in an icons object, keeping its other keys', () => {
+    expect(
+      withSiteFavicon({ icons: { icon: '/a.png', apple: '/apple.png' } }).icons,
+    ).toEqual({ icon: [ico, '/a.png'], apple: '/apple.png' })
+    expect(withSiteFavicon({ icons: { apple: '/apple.png' } }).icons).toEqual({
+      icon: [ico],
+      apple: '/apple.png',
+    })
   })
 })

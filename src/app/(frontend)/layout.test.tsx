@@ -32,7 +32,7 @@ describe('root layout metadata — site favicon set (#574)', () => {
 
     expect(meta.icons).toEqual({
       icon: [
-        { url: '/favicon.ico', sizes: '16x16', type: 'image/x-icon' },
+        { url: '/favicon.ico', sizes: '48x48', type: 'image/x-icon' },
         {
           url: '/assets/favicons/favicon-32x32.png',
           sizes: '32x32',
