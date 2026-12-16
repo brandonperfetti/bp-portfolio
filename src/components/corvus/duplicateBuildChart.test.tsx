@@ -93,9 +93,19 @@ const replyView = (
 const MERMAID = '[data-streamdown="code-block"][data-language="mermaid"]'
 
 // Whitespace text between block elements follows the parent's child count,
-// which loses one entry with the chart; it does not change what renders.
-function normalize(html: string) {
-  return html.replace(/\s*\n\s*/g, '')
+// which loses one entry with the chart; it does not change what renders. Only
+// those whitespace-only nodes go: text inside a `pre` or `code` keeps every
+// space and line break, so a code block that loses one fails the comparison
+// (#618 review).
+function normalize(container: HTMLElement) {
+  const copy = container.cloneNode(true) as HTMLElement
+  const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT)
+  const blanks: Text[] = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode())
+    if (!node.textContent?.trim() && !node.parentElement?.closest('pre, code'))
+      blanks.push(node as Text)
+  blanks.forEach((node) => node.remove())
+  return copy.innerHTML
 }
 
 function renderBoth(
@@ -131,7 +141,7 @@ async function expectChartHidden(
     )
     expect(copies).toHaveLength(charts)
     copies.forEach((copy) => copy.remove())
-    expect(normalize(hidden.innerHTML)).toBe(normalize(expected.innerHTML))
+    expect(normalize(hidden)).toBe(normalize(expected))
   })
   expect(hidden.textContent).not.toContain('xychart')
   return hidden
@@ -146,7 +156,7 @@ async function expectChartKept(
   const { hidden, plain } = renderBoth(markdown, chartRows, presentation)
   await waitFor(() => {
     expect(hidden.querySelector(MERMAID)).not.toBeNull()
-    expect(normalize(hidden.innerHTML)).toBe(normalize(plain.innerHTML))
+    expect(normalize(hidden)).toBe(normalize(plain))
   })
   return hidden
 }
@@ -273,12 +283,22 @@ describe('hiding a duplicate Build chart (#610)', () => {
           ...fenced(),
           '',
           '    ## Keep this literal',
+          '      indented second line',
+          '',
+          '    last line',
         ].join('\n'),
       )
       expect(hidden.querySelector('h2')).toBeNull()
-      expect(hidden.querySelector('pre')).toHaveTextContent(
+      // The code keeps its lines and indentation exactly, its blank line a
+      // line of its own; the render comparison above keeps them too (#618
+      // review).
+      const lines = [...(hidden.querySelector('pre code')?.children ?? [])]
+      expect(lines.map((line) => line.textContent)).toEqual([
         '## Keep this literal',
-      )
+        '  indented second line',
+        '\n',
+        'last line',
+      ])
       expect(hidden.querySelector('li')).toHaveTextContent(/^Keep this item\.$/)
     })
 
@@ -726,7 +746,7 @@ describe('a copy only when every statement and label agrees (#614 re-review)', (
     const { hidden, plain } = renderBoth(raw, okRows)
     await waitFor(() => {
       expect(hidden.querySelectorAll(MERMAID)).toHaveLength(2)
-      expect(normalize(hidden.innerHTML)).toBe(normalize(plain.innerHTML))
+      expect(normalize(hidden)).toBe(normalize(plain))
     })
     expect(onlyCopies(raw, okRows)).toBe(false)
   })
@@ -918,13 +938,32 @@ describe('Mermaid’s automatic y-axis range (#614 re-review 4, 5)', () => {
   it.each([
     ['whose least count is above 0', positiveRows],
     ['whose every count is 0', zeroRows],
-    ['of one week', [{ ...rows[0], mergedPullRequests: 3 }] as ShippingRows],
   ])('keeps a line %s', async (_label, chartRows) => {
     await expectChartKept(
       ['Intro.', '', chartOf(chartRows, 'line'), '', 'Outro.'].join('\n'),
       chartRows,
     )
     expect(onlyCopies(chartOf(chartRows, 'line'), chartRows)).toBe(false)
+  })
+
+  // One week only: two lines of 0 and 3 pass the range rule and differ, so
+  // the week-count rule is the one that keeps them (#618 review).
+  it('keeps lines of one week', async () => {
+    const oneWeek: ShippingRows = [
+      { ...rows[0], mergedPullRequests: 0, publishedReleases: 3 },
+    ]
+    const chart = chartOnly([
+      'xychart-beta',
+      'title "Build activity"',
+      'x-axis "Week" ["' + oneWeek[0].start + '"]',
+      'line [0]',
+      'line [3]',
+    ])
+    await expectChartKept(
+      ['Intro.', '', chart, '', 'Outro.'].join('\n'),
+      oneWeek,
+    )
+    expect(onlyCopies(chart, oneWeek)).toBe(false)
   })
 
   it('hides a line of two weeks, 0 then 3', async () => {
@@ -1103,8 +1142,10 @@ describe('two series with the same counts (#614 re-review 2)', () => {
     ...row,
     publishedReleases: row.mergedPullRequests,
   }))
+  // Lines, not bars: the matcher rejects two bar series before it compares
+  // their counts, so only lines reach the equal-count rule (#618 review).
   const counts =
-    'bar [' + sameRows.map((row) => row.mergedPullRequests).join(', ') + ']'
+    'line [' + sameRows.map((row) => row.mergedPullRequests).join(', ') + ']'
   const weeks =
     'x-axis "Week" [' +
     sameRows.map((row) => '"' + row.start + '"').join(', ') +

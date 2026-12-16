@@ -771,8 +771,16 @@ describe('Mermaid’s drawing against the native figure (#614 re-review 5)', () 
         false,
       ],
       // The re-review's second case: a path of no length and no dot, where
-      // the native figure draws a dot.
-      ['a line of one week', withMerged([3]), 'line', MERGED, false],
+      // the native figure draws a dot. Two lines of 0 and 3 pass the range
+      // rule and differ, so only the week-count rule rejects them (#618
+      // review).
+      [
+        'lines of one week, 0 and 3',
+        [{ ...rows[0], mergedPullRequests: 0, publishedReleases: 3 }],
+        'line',
+        BOTH,
+        false,
+      ],
     ]
 
   it.each(DRAWINGS)(
