@@ -80,19 +80,19 @@ export const RETRIEVAL_QUERY_TIMEOUT_MS = 5_000
 /**
  * Reject after `ms` if `work` has not settled.
  *
- * @remarks A `Promise.race`, NOT a server-side `SET LOCAL statement_timeout`,
- * and the difference is worth recording. `SET LOCAL` only survives inside a
- * transaction, so applying it here would mean opening one on Payload's own
- * pooled connection purely to bound a single read — an extra round trip plus a
- * transaction on the hot path, on a Supavisor-pooled connection where the
- * session-level alternative would leak the setting to whatever runs next.
- *
- * The honest cost of the race is that it bounds the WAIT, not the query: the
- * statement keeps running in Postgres until it finishes on its own. That is
- * the right trade here because the harm being prevented is a stalled
- * time-to-first-token, not database load — and a timeout lands in
+ * @remarks A `Promise.race` bounds the WAIT, not the query: the statement
+ * keeps running in Postgres, holding its pooled connection, until it finishes
+ * on its own. For the vector query that is the accepted trade. A server-side
+ * `SET LOCAL statement_timeout` only survives inside a transaction, which
+ * would add round trips to the answer's critical path, and the session-level
+ * alternative would leak the setting to whatever runs next on a
+ * Supavisor-pooled connection. A timeout lands in
  * {@link retrieveCorvusContext}'s existing catch, which degrades to an
  * ungrounded answer exactly as a provider outage already does.
+ *
+ * The keyword query runs beside the vector query, off that critical path, so
+ * it also takes the server-side bound: {@link executeWithStatementTimeout}
+ * (#618 review).
  *
  * @param work - The promise to bound.
  * @param ms - Milliseconds to wait.
@@ -212,6 +212,49 @@ export function buildRetrievalQuery(
     ORDER BY "embedding" <=> ${vectorLiteral}::vector
     LIMIT ${limit}
   `
+}
+
+/** A drizzle SQL fragment, as `sql` builds it. */
+type SQL = ReturnType<typeof sql>
+
+/** The part of Payload's drizzle handle that {@link executeWithStatementTimeout} uses. */
+export interface TransactionalDb {
+  transaction<T>(
+    work: (tx: { execute: (query: SQL) => Promise<unknown> }) => Promise<T>,
+  ): Promise<T>
+}
+
+/**
+ * Run one read with a server-side statement timeout, in its own transaction.
+ *
+ * @remarks {@link withTimeout} stops the wait, not the statement, so a slow
+ * query kept its pooled connection until Postgres finished it. Here Postgres
+ * cancels the statement at `ms` (SQLSTATE 57014), drizzle rolls the
+ * transaction back, and the connection returns to the pool (#618 review).
+ * `set_config(…, true)` is `SET LOCAL` with the value bound as a parameter:
+ * it lasts until the transaction ends, so nothing leaks to the next user of
+ * a Supavisor transaction-mode connection. The timer starts when the query
+ * statement starts, after `begin` and `set_config`, so callers keep the
+ * client-side {@link withTimeout} too: it bounds the whole wait, connection
+ * checkout included. It is `async`, so even a synchronous throw reaches the
+ * caller as a rejection, and the keyword half degrades to the vector rows.
+ *
+ * @param db - Payload's drizzle handle (`payload.db.drizzle`).
+ * @param query - The read to run.
+ * @param ms - Statement timeout, in milliseconds.
+ * @returns The driver's result for `query`.
+ */
+export async function executeWithStatementTimeout(
+  db: TransactionalDb,
+  query: SQL,
+  ms: number,
+): Promise<unknown> {
+  return await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT set_config('statement_timeout', ${String(Math.ceil(ms))}, true)`,
+    )
+    return tx.execute(query)
+  })
 }
 
 /** BM25's term-frequency saturation; the conventional 1.2. */
@@ -934,8 +977,12 @@ async function searchWindow(
   const keywordWork = isHybridDisabled()
     ? Promise.resolve([] as RetrievalRow[])
     : withTimeout(
-        payload.db.drizzle.execute(
+        // Postgres stops the statement at the same bound, so a query that
+        // runs past it gives its pooled connection back (#618 review).
+        executeWithStatementTimeout(
+          payload.db.drizzle,
           buildKeywordQuery(text, vectorLiteral, isAuthenticated, limit),
+          RETRIEVAL_QUERY_TIMEOUT_MS,
         ),
         RETRIEVAL_QUERY_TIMEOUT_MS,
         `[corvus] keyword query exceeded ${RETRIEVAL_QUERY_TIMEOUT_MS}ms`,

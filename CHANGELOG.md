@@ -58,6 +58,10 @@ Release PR [#618](https://github.com/brandonperfetti/bp-portfolio/pull/618) ·
   losing nothing, because the column is derived. Without the column, the
   keyword query fails, logs, and Corvus answers from the vector search alone
   (#616).
+- The keyword query's 5 s bound holds in Postgres too: it runs with a
+  transaction-local `statement_timeout`, so a slow one is cancelled and gives
+  its pooled connection back instead of holding it until it finishes. The
+  vector query keeps its client-side bound alone, as before (#616).
 - Code, tests, fixtures and docs use a neutral sample employer, and the eval
   fixtures and their datasets changed together. The Resume fallback, shown
   only when Work History is empty, lists past roles only, with no current

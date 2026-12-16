@@ -1078,12 +1078,13 @@ by rank into the window the answer step sees.
   that is the reach this change is for, and it flipped none of the measured
   questions below.
 - **Additive, never a dependency.** The keyword query runs in parallel under
-  the same timeout. A failure or timeout logs and answers from the vector rows
-  alone, and the window is then exactly the vector-only one, career nudge
-  included. `CORVUS_DISABLE_HYBRID=true` turns it off the same way, once a
-  redeploy picks up the variable. On a
-  database the migration has not reached yet (a PR preview against staging),
-  the query fails on the missing column and takes that path.
+  the same timeout, which Postgres enforces as a statement timeout as well
+  (§ Degrading to ungrounded). A failure or timeout logs and answers from the
+  vector rows alone, and the window is then exactly the vector-only one,
+  career nudge included. `CORVUS_DISABLE_HYBRID=true` turns it off the same
+  way, once a redeploy picks up the variable. On a database the migration has
+  not reached yet (a PR preview against staging), the query fails on the
+  missing column and takes that path.
 
 **Measured** `[2026-12-15, text-embedding-3-small over production's public
 corpus, 254 chunks, migration applied to a scratch pgvector database; the
@@ -1133,7 +1134,10 @@ with nothing else changed. The floor stays in `applyHybridFloor`.
 `retrieval.test.ts` (the query's shape and gating, `applyHybridFloor`, the
 fallback and the switch) and `evals/keyword-retrieval-integration.test.ts`
 (the SQL on real Postgres: the generated column, exact names, BM25's IDF,
-gating, schedule, reach past the over-fetch, the floor). The eval tier's
+gating, schedule, reach past the over-fetch, the floor), and
+`evals/keyword-statement-timeout-integration.test.ts` (Postgres cancels a
+slow keyword query at its statement timeout and the connection goes back to
+the pool, with a control that holds it without). The eval tier's
 fixture retriever runs the same fusion over its term-coverage score and a
 TypeScript BM25 with the production constants. The site-facts block "an exact
 name is answered from its own page" checks a project, a tool, a `/uses` item
@@ -1963,7 +1967,14 @@ rows exist, however unrelated — a vector index has no notion of "no match".
 **The keyword query (#615) degrades to the vector rows.** A failure or
 timeout of the full-text query logs and answers from the vector search alone,
 the retrieval that ran before hybrid search; only a vector or embedding
-failure takes the paths above.
+failure takes the paths above. Its 5 s bound holds in Postgres too: the query
+runs in its own transaction with a transaction-local `statement_timeout` of
+the same 5 s (`executeWithStatementTimeout`), so a query that runs past it is
+cancelled and gives its pooled connection back, rather than holding it until
+it finishes (#618 review). The vector query keeps the client-side bound
+alone: its statement can run on past 5 s, holding its connection, because a
+transaction would add round trips to the answer's critical path (`withTimeout`
+in `src/lib/ai/retrieval.ts`).
 
 `CORVUS_DISABLE_RETRIEVAL=true` short-circuits **before** the embedding call
 and before any database access, so it is a true one-flag revert to the pre-#82

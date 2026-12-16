@@ -21,9 +21,33 @@ vi.mock('@/lib/ai/embeddings', async () => {
 })
 
 const executeMock = vi.fn()
+/** Each transaction's first statement: the keyword query's `set_config`. */
+const statementTimeoutMock = vi.fn()
 vi.mock('payload', () => ({
   getPayload: vi.fn(async () => ({
-    db: { drizzle: { execute: (...args: unknown[]) => executeMock(...args) } },
+    db: {
+      drizzle: {
+        execute: (...args: unknown[]) => executeMock(...args),
+        // The keyword query runs in its own transaction after a statement
+        // that sets its timeout (#618 review); the query itself still reaches
+        // `executeMock`, as the vector query does.
+        transaction: async <T>(
+          work: (tx: {
+            execute: (query: unknown) => Promise<unknown>
+          }) => Promise<T>,
+        ) => {
+          let first = true
+          return work({
+            execute: async (query: unknown) => {
+              if (!first) return executeMock(query)
+              first = false
+              statementTimeoutMock(query)
+              return { rows: [] }
+            },
+          })
+        },
+      },
+    },
   })),
 }))
 
@@ -1883,6 +1907,23 @@ describe('retrieveCorvusContext — hybrid retrieval', () => {
     expect(JSON.stringify(consoleError.mock.calls)).not.toContain(
       'my private question',
     )
+  })
+
+  it('bounds the keyword query in Postgres too, and only that query', async () => {
+    embedQueryMock.mockResolvedValue([0.1])
+    executeMock.mockResolvedValue({ rows: [] })
+
+    await retrieveCorvusContext({ query: 'q', isAuthenticated: false })
+
+    // One transaction, the keyword query's: its first statement sets a
+    // transaction-local statement timeout equal to the client bound.
+    expect(statementTimeoutMock).toHaveBeenCalledTimes(1)
+    const { text, params } = renderSql(statementTimeoutMock.mock.calls[0][0])
+    expect(text).toBe("SELECT set_config('statement_timeout', $1, true)")
+    expect(params).toEqual([String(RETRIEVAL_QUERY_TIMEOUT_MS)])
+    const queries = executeMock.mock.calls.map(([fragment]) => fragment)
+    expect(queries.filter(isKeywordQuery)).toHaveLength(1)
+    expect(queries).toHaveLength(2)
   })
 
   it('keeps the vector results when the keyword query hangs past the bound', async () => {

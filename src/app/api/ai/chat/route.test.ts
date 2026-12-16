@@ -220,7 +220,25 @@ const findMock = vi.fn(async (_args: unknown) => ({
 
 vi.mock('payload', () => ({
   getPayload: vi.fn(async () => ({
-    db: { drizzle: { execute: (query: unknown) => executeMock(query) } },
+    db: {
+      drizzle: {
+        execute: (query: unknown) => executeMock(query),
+        // The keyword query runs in a transaction whose first statement sets
+        // its statement timeout (#618 review); the fake answers that one
+        // itself and hands the query to `executeMock`, as `execute` does.
+        transaction: async <T>(
+          work: (tx: {
+            execute: (query: unknown) => Promise<unknown>
+          }) => Promise<T>,
+        ) =>
+          work({
+            execute: async (query: unknown) =>
+              compileFragment(query).text.includes('set_config')
+                ? { rows: [] }
+                : executeMock(query),
+          }),
+      },
+    },
     find: (args: unknown) => findMock(args),
   })),
 }))
