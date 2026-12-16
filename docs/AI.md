@@ -1248,50 +1248,21 @@ finishes streaming, so a copy shows while it streams and is hidden once, when
 it ends. A reply left with nothing once the copy is removed
 shows the figure with no message bubble; an unused link or footnote
 definition counts as nothing. One that was empty before removal (`1.`, an
-empty list) keeps its bubble. When the bubble goes and focus was on its Copy
-button or inside it, focus moves to the figure's **View source on Build**
-link, or to its **Weekly data** summary when that link is not focusable.
-When the bubble stays and the focused control was inside the hidden copy,
-such as its Copy Code button, focus moves the same way once the copy's block
-leaves the page. The reply's `pre` is Streamdown's own between two renderless
-markers that React removes with the block. The first records the focused
-element, its code block and its message column while the block is still in
-the page. The second hands that record to the reply, and the reply checks it
-in a microtask, after the commit: by then React has detached what it removed,
-a whole list or quote included, and added what replaces it. Focus moves to
-the figure only when all of these hold:
+empty list) keeps its bubble.
 
-- the focused element left the page and focus fell to the page body;
-- it was in this reply's column, in a Mermaid code block;
-- the block's text, which may be a copy still streaming, begins a text the
-  plugin hid in this reply;
-- no Mermaid code block still in the column has a text that begins with it.
-
-Texts are compared with whitespace removed, because a rendered code block's
-text has no line breaks.
-
-The record is the reply's, not the block's, so it holds when the copy leaves
-with its whole `pre`: when the last chunk finishes the copy and adds a
-footnote, Streamdown regroups the reply and the slot that replaces the copy
-is new. Streamdown applies a new text's blocks in a transition, so when the
-last text and the end of the stream arrive together, the copy goes one commit
-after the reply settles; the markers go with it.
-
-Focus on any other code block is out of scope. A code block that stays
-visible can still remount: when a footnote arrives, Streamdown regroups the
-reply's blocks and every code block comes back with new elements. Focus on
-its Copy Code button then falls to the page body, exactly as on `develop`;
-#617 tracks restoring it. The last check above is why this handoff never
-fires for such a block: it renders again with the same text or a longer one.
-That holds for a block of identical text that the plugin kept, such as one in
-model HTML or under another info string. A control that stays keeps focus.
-`CorvusChat.buildReplyStream.test.tsx` checks both sides through the real
-`useChat` and Streamdown: a copy that leaves with its whole `pre`, at the top
-level, in a list item and in a quote, hands focus to the figure; an `sh`
-block, an unrelated flowchart, an `sh` block beside a copy hidden in the same
-commit and a copy forged in model HTML leave focus on the page body. The
-`sh` and flowchart cases give the same result against `develop`'s
-`CorvusChat`.
+This change does no focus handling. When a copy is hidden while focus is on
+one of its controls, such as its Copy Code button, or on the Copy button of a
+bubble that goes, the element leaves the page and focus falls where the
+browser leaves it, usually the page body. That is how `develop` treats any
+focused element it removes, and the same drop already happens when a footnote
+makes Streamdown remount a code block that stays visible. Restoring focus in
+both cases is #617; an earlier handoff to the figure was dropped from #614
+because its timing could not be made reliable. Retained code blocks render
+with Streamdown's own `pre`, exactly as on `develop`, and a control that stays
+on the page keeps focus. `CorvusChat.buildReplyStream.test.tsx` checks both
+through the real `useChat` and Streamdown: focus on a hidden copy's Copy Code
+button moves nowhere, and the remount cases give the same result as
+`develop`'s `CorvusChat`.
 
 A finished reply is checked once per text and snapshot, not on every streamed
 token of a later reply. Build
