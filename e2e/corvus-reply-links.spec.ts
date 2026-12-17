@@ -182,6 +182,13 @@ test.describe('Corvus reply links through the real Next router (#626)', () => {
       await expect(link).toHaveAttribute('data-corvus-link', 'internal')
       await expect(link).not.toHaveAttribute('target', /./)
 
+      // A marker on the window survives a client-side `router.push` and is
+      // lost on a document load, so the landing below is proven to come from
+      // Next's router, not from the browser following an anchor natively.
+      await page.evaluate(() => {
+        ;(window as Window & { __corvusSpa?: true }).__corvusSpa = true
+      })
+
       seen.armed = true
       await link.click()
 
@@ -192,6 +199,12 @@ test.describe('Corvus reply links through the real Next router (#626)', () => {
         })
         .toBe(landing)
       expect(new URL(page.url()).origin).toBe(origin)
+      expect(
+        await page.evaluate(
+          () => (window as Window & { __corvusSpa?: true }).__corvusSpa,
+        ),
+        'the landing came from a client-side push, not a document load',
+      ).toBe(true)
     })
   }
 
@@ -227,8 +240,11 @@ test.describe('Corvus reply links through the real Next router (#626)', () => {
       await dialog.getByRole('button', { name: 'Cancel' }).click()
       await expect(dialog).toBeHidden()
 
-      // Long enough for a router push or a document load to have started.
-      await page.waitForTimeout(500)
+      // A push or a document load the click started would commit within this
+      // window; one that starts later than 1.5 s after the cancel is not
+      // caught here (the off-origin guard in afterEach still sees it if it
+      // lands before the test ends).
+      await page.waitForTimeout(1500)
       expect(page.url()).toBe(before)
       expect(navigated, 'the main frame did not navigate').toBe(false)
 

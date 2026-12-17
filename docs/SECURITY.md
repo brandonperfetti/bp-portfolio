@@ -508,8 +508,8 @@ stay there.
   the reader's browser fetch from any server. Mechanism: `docs/AI.md` § No
   `rehype-harden`, and images as alt text [source:
   `src/components/corvus/replyMarkdown.tsx`; pinned in
-  `src/components/CorvusChat.linkSafety.test.tsx` and
-  `e2e/corvus-reply-links.spec.ts`].
+  `src/components/CorvusChat.linkSafety.test.tsx`; the link clicks and the
+  confirmation's host also in `e2e/corvus-reply-links.spec.ts`].
 - **bpOS cross-origin contact form (#571).** `/api/contact` alone reads
   `BPOS_CONTACT_ALLOWED_ORIGINS`, a comma-separated subset of the approved
   bpOS `https:` origins, matched verbatim against the `Origin` header with

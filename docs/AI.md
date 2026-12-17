@@ -319,10 +319,14 @@ all: the anchor keeps the absolute URL and the browser loads it.
   `#top`, `/tech?x=1#y`) and asserts the page lands on the app's origin, on the
   path Next's push really produces, measured on Next 16.4.6 (2026-12-17):
   `/tech` and `/tech/` land on `/tech`, `?q=1` on `/corvus?q=1`, `#top` on
-  `/corvus#top`, and `/tech?x=1#y` on itself. It clicks each hostile link (raw
+  `/corvus#top`, and `/tech?x=1#y` on itself. A marker set on `window` before
+  each internal click must survive the landing, so the landing is a client-side
+  push, not a document load. It clicks each hostile link (raw
   HTML `/.//evil.example/x`, `/&#9;/evil.example/x`, `//evil.example/x` and
   `/\evil.example/x`, and a Markdown `//evil.example/x`) and asserts the
-  confirmation opens, the page does not navigate, and the link is no anchor.
+  confirmation opens, the link is no anchor, and the page has not navigated
+  1.5 s after Cancel; a navigation that started later than that is outside the
+  test.
   Every request to `evil.example` is aborted in the browser and fails the test,
   and so does any top-level navigation off the app's origin after the reply
   renders. It fails when `CorvusReplyLink` renders the raw `href` as an anchor,

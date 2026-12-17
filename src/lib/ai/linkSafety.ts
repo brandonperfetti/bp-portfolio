@@ -172,6 +172,12 @@ const ROUTER_PATH_PROBE = new URL('https://router-path.invalid/probe/page?q')
  *   read as another host. An encoded slash is not a separator, so
  *   `/./%2F/host/x` parses to the single-slash `/%2F/host/x` and passes.
  *
+ * A `?` or `#` target inherits the page's own pathname in the real parse,
+ * where the probe supplies `/probe/page`, so this answer holds only on a page
+ * whose pathname does not start with `//`. `resolveCorvusLink` already
+ * refuses to call a link internal on such a page (its resolved pathname would
+ * start with `//`).
+ *
  * `resolveCorvusLink` only returns strings the parser serialized, so this is
  * the assertion `CorvusReplyLink` makes at the call; it is not a second
  * classifier, and it does not decide what is this site.
