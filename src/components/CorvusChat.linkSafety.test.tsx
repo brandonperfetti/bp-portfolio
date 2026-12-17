@@ -946,6 +946,19 @@ describe('CorvusChat reply images render as alt text (#626)', () => {
     expect(replyBody().textContent).toContain('Before  after.')
   })
 
+  it('renders no link when its only content is an image with no alt text', () => {
+    renderReply(
+      'See [![](https://example.test/d.png)](/tech) and [the stack](/tech).',
+    )
+
+    expect(replyBody().querySelector('img')).toBeNull()
+    const links = screen.getAllByRole('link')
+    expect(links.map((link) => link.textContent)).toEqual(['the stack'])
+    for (const link of replyBody().querySelectorAll('a, button')) {
+      expect(link.textContent?.trim()).not.toBe('')
+    }
+  })
+
   it('renders a linked image as a link labelled with the alt text', () => {
     renderReply('[![the logo](https://example.test/logo.png)](/about)')
 

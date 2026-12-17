@@ -45,6 +45,7 @@ import { buildReplyView } from '@/components/corvus/duplicateBuildChart'
 import {
   CORVUS_REHYPE_PLUGINS,
   CorvusReplyImage,
+  hasReplyLabel,
 } from '@/components/corvus/replyMarkdown'
 import { RavenMark } from '@/components/corvus/RavenMark'
 import {
@@ -198,7 +199,7 @@ function CorvusReplyLink({
   children,
   href,
   className,
-  node: _node,
+  node,
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
   const router = useRouter()
@@ -272,6 +273,18 @@ function CorvusReplyLink({
   ]
     .filter(Boolean)
     .join(' ')
+
+  // A link whose only content renders nothing (an image with no alt text,
+  // which `CorvusReplyImage` drops) would be a focusable control with no
+  // name, so it renders nothing either (#626 review). Without a hast node
+  // there is nothing to read, and the link renders as before.
+  if (
+    node &&
+    typeof node === 'object' &&
+    !hasReplyLabel(node as Parameters<typeof hasReplyLabel>[0])
+  ) {
+    return null
+  }
 
   if (link.kind === 'incomplete' || !href) {
     // Mid-stream markdown: streamdown closes a link whose closing paren has

@@ -406,7 +406,9 @@ CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
   this site or another. `CorvusReplyImage` renders an image's alt text and no
   `<img>`, for markdown images, `data:` images and raw HTML `<img>` alike;
   an image with no alt renders nothing. A linked image becomes a link
-  labelled with its alt text.
+  labelled with its alt text, and a link whose only content is an image with
+  no alt renders nothing at all (`hasReplyLabel`), so no focusable control is
+  left without a name.
 - **Raw HTML** stays as sanitize handles it: Streamdown's schema (GitHub's,
   plus `tel:` links and code `metastring`) drops scripts, frames, `style`
   and every `on*` handler. With harden gone, sanitize is the one plugin

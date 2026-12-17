@@ -55,3 +55,35 @@ export function CorvusReplyImage({
   if (!alt) return null
   return <span data-corvus-image-alt="">{alt}</span>
 }
+
+/** The parts of a hast node {@link hasReplyLabel} reads. */
+type ReplyHastNode = {
+  type?: string
+  tagName?: string
+  value?: unknown
+  properties?: Record<string, unknown>
+  children?: ReplyHastNode[]
+}
+
+/**
+ * Does this reply node render any text a reader or a screen reader can name
+ * it by? (#626 review)
+ *
+ * @remarks Text counts, and so does an image's alt text, because
+ * {@link CorvusReplyImage} renders exactly that. An image with no alt text
+ * renders nothing, so `[![](/diagram.png)](/tech)` would otherwise leave a
+ * focusable link with no name.
+ *
+ * @param node - The hast node Streamdown passes a component as `node`.
+ * @returns True when the node renders some non-blank text.
+ */
+export function hasReplyLabel(node: ReplyHastNode): boolean {
+  if (node.type === 'text') {
+    return typeof node.value === 'string' && node.value.trim() !== ''
+  }
+  if (node.type === 'element' && node.tagName === 'img') {
+    const alt = node.properties?.alt
+    return typeof alt === 'string' && alt.trim() !== ''
+  }
+  return (node.children ?? []).some(hasReplyLabel)
+}
