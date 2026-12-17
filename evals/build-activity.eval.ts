@@ -9,7 +9,11 @@ import {
   buildToolInstructions,
   createBuildTools,
 } from '../src/lib/ai/build/tools'
-import { corvusProviderOptions, getCorvusModel } from '../src/lib/ai/corvus'
+import {
+  BPOS_REPLY_FORMAT_INSTRUCTION,
+  corvusProviderOptions,
+  getCorvusModel,
+} from '../src/lib/ai/corvus'
 import { buildGroundedSystem } from '../src/lib/ai/groundedSystem'
 import {
   classifyTurn,
@@ -38,10 +42,21 @@ function usesNativeBuildChart(answer: string) {
   )
 }
 
+/**
+ * Markdown bpOS cannot render (#622): a heading, a table row, a code fence or
+ * a Mermaid chart statement at the start of a line.
+ */
+function usesOnlyBposMarkdown(answer: string) {
+  return !/^\s*(?:#{1,6}\s|\|.*\||`{3,}|~{3,}|xychart(?:-beta)?\b)/m.test(
+    answer,
+  )
+}
+
 /** Run the real tool registry against fixtures. Only model inference is keyed. */
 async function askAboutActivity(
   messages: ModelMessage[],
   fixture: typeof activity | typeof fixtureUnavailable,
+  client: 'site' | 'bpos' = 'site',
 ) {
   const reads: string[] = []
   const reader = createBuildReader(
@@ -65,7 +80,12 @@ async function askAboutActivity(
   ])
   const result = await generateText({
     model: getCorvusModel(),
-    system: `${groundedSystem}\n\n${buildToolInstructions(true)}`,
+    // Assembled as the chat route does: bpOS gets no native-chart line and
+    // gets the reply-format line last.
+    system:
+      client === 'bpos'
+        ? `${groundedSystem}\n\n${buildToolInstructions(false)}\n\n${BPOS_REPLY_FORMAT_INSTRUCTION}`
+        : `${groundedSystem}\n\n${buildToolInstructions(true)}`,
     messages,
     tools: createBuildTools(reader),
     stopWhen: stepCountIs(2),
@@ -161,6 +181,34 @@ evalite(
                 output,
               ),
           ),
+      }),
+    ],
+  },
+)
+
+evalite(
+  'Corvus Build activity · bpOS describes the trend without charting it',
+  {
+    data: async () => [
+      {
+        input:
+          'Chart weekly merged PRs and releases over the last 365 days. Link the source.',
+      },
+    ],
+    task: async (input) => {
+      const turn = await askAboutActivity(
+        [{ role: 'user', content: input }],
+        activity,
+        'bpos',
+      )
+      ok(turn.output.status === 'ok')
+      return turn.answer
+    },
+    scorers: [
+      createGuardedScorer<string, string>({
+        name: 'bpos-renderable-and-cites-build',
+        scorer: ({ output }) =>
+          Number(usesOnlyBposMarkdown(output) && linksToBuildWindow(output)),
       }),
     ],
   },
