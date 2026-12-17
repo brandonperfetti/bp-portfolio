@@ -449,10 +449,31 @@ export const SENTRY_DENY_URLS: RegExp[] = [/_next-live\//]
  *   `console.error`, so a Clerk outage that fails every reader stays
  *   visible, and a load that times out after the script arrived is not
  *   matched at all.
+ * - An email link scanner's non-Error promise rejection, with the value
+ *   `Object Not Found Matching Id:1, MethodName:update, ParamCount:4`. The
+ *   scanner opens our links in its own embedded browser; this site's code
+ *   does not raise it (#576 / BP-PORTFOLIO-W: 4 events, 4 users, on
+ *   `/articles`, with no stack). The upstream report
+ *   (getsentry/sentry-javascript#3440) traces the same value to Outlook
+ *   Safe Links scanning from Microsoft-owned addresses [source: that
+ *   issue's comments, read 2026-12-17]; no reader is affected. Only that
+ *   reported value is dropped: `Id` may be any number, while
+ *   `MethodName:update` and `ParamCount:4` are fixed. The browser SDK's
+ *   wrapper (`Non-Error promise rejection captured with value:`) is
+ *   required, because Sentry also tests the bare exception value on its own
+ *   (`getPossibleEventMessages` in `@sentry/core`). Without the wrapper, a
+ *   first-party `Error` carrying the same text would be dropped too. The
+ *   `UnhandledRejection:` type is optional and both ends are anchored, so
+ *   any other value, method name or count still reaches Sentry.
+ *   `ignoreErrors` cannot see an event's type, so an `Error` or message
+ *   whose own text is this whole wrapped value would be dropped as well.
+ *   Nothing in this repository writes that text; only the SDK does, for a
+ *   non-Error rejection.
  */
 export const SENTRY_IGNORE_ERRORS: Array<string | RegExp> = [
   /Failed to execute 'selectNode' on 'Range'/,
   /Clerk: Failed to load Clerk (?:JS|UI), failed to load script:/,
+  /^(?:UnhandledRejection: )?Non-Error promise rejection captured with value: Object Not Found Matching Id:\d+, MethodName:update, ParamCount:4$/,
 ]
 
 /**
