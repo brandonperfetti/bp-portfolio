@@ -788,7 +788,7 @@ describe('SENTRY_IGNORE_ERRORS', () => {
     expect(
       matches(
         wrapped(
-          'Object Not Found Matching Id:1, MethodName:renderArticle, ParamCount:2',
+          'Object Not Found Matching Id:1, MethodName:renderArticle, ParamCount:4',
         ),
       ),
     ).toBe(false)
@@ -848,10 +848,15 @@ describe('SENTRY_IGNORE_ERRORS', () => {
         client,
       ),
     ).toBeNull()
-    // A first-party Error with the same text keeps its event.
-    expect(
-      filter.processEvent?.(event('Error', value), {}, client),
-    ).not.toBeNull()
+    // A first-party Error with the same text keeps its event, unchanged.
+    const appError = event('Error', value)
+    expect(filter.processEvent?.(appError, {}, client)).toBe(appError)
+    // So does a rejection with another method name and the same count.
+    const otherMethod = event(
+      'UnhandledRejection',
+      'Non-Error promise rejection captured with value: Object Not Found Matching Id:1, MethodName:renderArticle, ParamCount:4',
+    )
+    expect(filter.processEvent?.(otherMethod, {}, client)).toBe(otherMethod)
   })
 
   it('does not match unrelated errors', () => {

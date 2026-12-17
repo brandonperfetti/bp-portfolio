@@ -465,6 +465,10 @@ export const SENTRY_DENY_URLS: RegExp[] = [/_next-live\//]
  *   first-party `Error` carrying the same text would be dropped too. The
  *   `UnhandledRejection:` type is optional and both ends are anchored, so
  *   any other value, method name or count still reaches Sentry.
+ *   `ignoreErrors` cannot see an event's type, so an `Error` or message
+ *   whose own text is this whole wrapped value would be dropped as well.
+ *   Nothing in this repository writes that text; only the SDK does, for a
+ *   non-Error rejection.
  */
 export const SENTRY_IGNORE_ERRORS: Array<string | RegExp> = [
   /Failed to execute 'selectNode' on 'Range'/,
