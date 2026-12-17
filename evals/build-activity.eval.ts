@@ -47,14 +47,17 @@ function usesNativeBuildChart(answer: string) {
  * a Mermaid chart statement at the start of a line.
  *
  * @remarks A GFM table needs no outer pipes, so its delimiter row
- * (`--- | ---`, `:--|--:`) is matched on its own as well. A lone `---` is a
- * thematic break, not a table, and stays allowed.
+ * (`--- | ---`, `:--|--:`, and a single column's `|---` or `---|`) is
+ * matched on its own as well: dash cells separated or edged by at least one
+ * pipe. A lone `---` has no pipe; it is a thematic break and stays allowed.
  */
 function usesOnlyBposMarkdown(answer: string) {
   const blockOrRow = /^\s*(?:#{1,6}\s|\|.*\||`{3,}|~{3,}|xychart(?:-beta)?\b)/m
-  const tableDelimiter =
-    /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$/m
-  return !blockOrRow.test(answer) && !tableDelimiter.test(answer)
+  const delimiterRow =
+    /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
+  const isTableDelimiter = (line: string) =>
+    line.includes('|') && delimiterRow.test(line)
+  return !blockOrRow.test(answer) && !answer.split('\n').some(isTableDelimiter)
 }
 
 /** Run the real tool registry against fixtures. Only model inference is keyed. */
