@@ -2,6 +2,10 @@ import { deepStrictEqual, ok } from 'node:assert/strict'
 
 import { generateText, stepCountIs, type ModelMessage } from 'ai'
 import { evalite } from 'evalite'
+import type { Root, RootContent } from 'mdast'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
 
 import { createBuildReader } from '../src/lib/ai/build/client'
 import activity from '../src/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
@@ -9,7 +13,11 @@ import {
   buildToolInstructions,
   createBuildTools,
 } from '../src/lib/ai/build/tools'
-import { corvusProviderOptions, getCorvusModel } from '../src/lib/ai/corvus'
+import {
+  BPOS_REPLY_FORMAT_INSTRUCTION,
+  corvusProviderOptions,
+  getCorvusModel,
+} from '../src/lib/ai/corvus'
 import { buildGroundedSystem } from '../src/lib/ai/groundedSystem'
 import {
   classifyTurn,
@@ -38,10 +46,38 @@ function usesNativeBuildChart(answer: string) {
   )
 }
 
+/** The GFM parser Corvus's own renderer (Streamdown) builds on. */
+const replyParser = unified().use(remarkParse).use(remarkGfm)
+
+/** Block types bpOS cannot render (#622). `code` covers Mermaid. */
+const UNRENDERABLE_BLOCKS = new Set(['heading', 'table', 'code', 'html'])
+
+function hasUnrenderableBlock(node: RootContent | Root): boolean {
+  if (UNRENDERABLE_BLOCKS.has(node.type)) return true
+  return 'children' in node && node.children.some(hasUnrenderableBlock)
+}
+
+/**
+ * Does this answer stay within the Markdown bpOS renders (#622)?
+ *
+ * @remarks Parsed, not pattern-matched: every heading (ATX or Setext), table
+ * (with or without outer pipes), fenced or indented code block and raw HTML
+ * block is found the way a GFM renderer finds it. A thematic break, lists,
+ * emphasis and links stay allowed. A bare `xychart` statement parses as a
+ * paragraph, so it is checked on its own.
+ */
+function usesOnlyBposMarkdown(answer: string) {
+  return (
+    !hasUnrenderableBlock(replyParser.parse(answer)) &&
+    !/^\s*xychart(?:-beta)?\b/m.test(answer)
+  )
+}
+
 /** Run the real tool registry against fixtures. Only model inference is keyed. */
 async function askAboutActivity(
   messages: ModelMessage[],
   fixture: typeof activity | typeof fixtureUnavailable,
+  client: 'site' | 'bpos' = 'site',
 ) {
   const reads: string[] = []
   const reader = createBuildReader(
@@ -65,7 +101,12 @@ async function askAboutActivity(
   ])
   const result = await generateText({
     model: getCorvusModel(),
-    system: `${groundedSystem}\n\n${buildToolInstructions(true)}`,
+    // Assembled as the chat route does: bpOS gets no native-chart line and
+    // gets the reply-format line last.
+    system:
+      client === 'bpos'
+        ? `${groundedSystem}\n\n${buildToolInstructions(false)}\n\n${BPOS_REPLY_FORMAT_INSTRUCTION}`
+        : `${groundedSystem}\n\n${buildToolInstructions(true)}`,
     messages,
     tools: createBuildTools(reader),
     stopWhen: stepCountIs(2),
@@ -161,6 +202,34 @@ evalite(
                 output,
               ),
           ),
+      }),
+    ],
+  },
+)
+
+evalite(
+  'Corvus Build activity · bpOS describes the trend without charting it',
+  {
+    data: async () => [
+      {
+        input:
+          'Chart weekly merged PRs and releases over the last 365 days. Link the source.',
+      },
+    ],
+    task: async (input) => {
+      const turn = await askAboutActivity(
+        [{ role: 'user', content: input }],
+        activity,
+        'bpos',
+      )
+      ok(turn.output.status === 'ok')
+      return turn.answer
+    },
+    scorers: [
+      createGuardedScorer<string, string>({
+        name: 'bpos-renderable-and-cites-build',
+        scorer: ({ output }) =>
+          Number(usesOnlyBposMarkdown(output) && linksToBuildWindow(output)),
       }),
     ],
   },
