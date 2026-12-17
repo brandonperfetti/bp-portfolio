@@ -2,6 +2,10 @@ import { deepStrictEqual, ok } from 'node:assert/strict'
 
 import { generateText, stepCountIs, type ModelMessage } from 'ai'
 import { evalite } from 'evalite'
+import type { Root, RootContent } from 'mdast'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
 
 import { createBuildReader } from '../src/lib/ai/build/client'
 import activity from '../src/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
@@ -42,23 +46,30 @@ function usesNativeBuildChart(answer: string) {
   )
 }
 
+/** The GFM parser Corvus's own renderer (Streamdown) builds on. */
+const replyParser = unified().use(remarkParse).use(remarkGfm)
+
+/** Block types bpOS cannot render (#622). `code` covers Mermaid. */
+const UNRENDERABLE_BLOCKS = new Set(['heading', 'table', 'code', 'html'])
+
+function hasUnrenderableBlock(node: RootContent | Root): boolean {
+  if (UNRENDERABLE_BLOCKS.has(node.type)) return true
+  return 'children' in node && node.children.some(hasUnrenderableBlock)
+}
+
 /**
- * Markdown bpOS cannot render (#622): a heading, a table row, a code fence or
- * a Mermaid chart statement at the start of a line.
+ * Does this answer stay within the Markdown bpOS renders (#622)?
  *
- * @remarks A GFM table needs no outer pipes, so its delimiter row
- * (`--- | ---`, `:--|--:`, and a single column's `|---` or `---|`) is
- * matched on its own as well: dash cells separated or edged by at least one
- * pipe. A lone `---` has no pipe; it is a thematic break and stays allowed.
+ * @remarks Parsed, not pattern-matched: every heading (ATX or Setext), table
+ * (with or without outer pipes), fenced or indented code block and raw HTML
+ * block is found the way a GFM renderer finds it. A thematic break, lists,
+ * emphasis and links stay allowed. A bare `xychart` statement parses as a
+ * paragraph, so it is checked on its own.
  */
 function usesOnlyBposMarkdown(answer: string) {
-  const blockOrRow = /^\s*(?:#{1,6}\s|\|.*\||`{3,}|~{3,}|xychart(?:-beta)?\b)/m
-  const delimiterRow =
-    /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
-  const isTableDelimiter = (line: string) =>
-    line.includes('|') && delimiterRow.test(line)
   return (
-    !blockOrRow.test(answer) && !answer.split(/\r\n?|\n/).some(isTableDelimiter)
+    !hasUnrenderableBlock(replyParser.parse(answer)) &&
+    !/^\s*xychart(?:-beta)?\b/m.test(answer)
   )
 }
 
