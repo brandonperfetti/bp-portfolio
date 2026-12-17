@@ -353,10 +353,11 @@ function CorvusReplyLink({
     <Dialog open={confirming} onOpenChange={setConfirming}>
       <DialogTrigger asChild>
         <button
-          // The one naming attribute the anchor would have carried: a link
-          // named only by its `aria-label` keeps that name as a button
-          // (#626 review).
+          // The naming attributes the anchor would have carried: a link
+          // named only by its `aria-label` or `title` keeps that name as a
+          // button (#626 review).
           aria-label={rest['aria-label']}
+          title={rest.title}
           className={`${linkClassName} appearance-none text-left`}
           data-corvus-link={kind}
           data-streamdown="link"

@@ -972,6 +972,30 @@ describe('CorvusChat reply images render as alt text (#626)', () => {
     ).toHaveAttribute('data-corvus-link', 'external')
   })
 
+  it('names a link by its title, not by an aria-label on an empty-alt image (#626 review)', () => {
+    renderReply(
+      'A <a href="/tech"><img src="/d.png" alt="" aria-label="Lost"></a> B ' +
+        '<a href="/tech" title="The stack"><img src="/d.png" alt=""></a> C ' +
+        '<a href="https://example.test/x" title="Example docs"><img src="/d.png" alt=""></a>',
+    )
+
+    expect(screen.queryByRole('link', { name: 'Lost' })).toBeNull()
+    expect(screen.getAllByRole('link')).toHaveLength(1)
+    expect(
+      screen.getByRole('link', { name: 'The stack' }).getAttribute('href'),
+    ).toBe('/tech')
+    expect(
+      screen.getByRole('button', { name: 'Example docs' }),
+    ).toHaveAttribute('data-corvus-link', 'external')
+    for (const control of replyBody().querySelectorAll('a, button')) {
+      expect(
+        control.textContent?.trim() ||
+          control.getAttribute('aria-label') ||
+          control.getAttribute('title'),
+      ).toBeTruthy()
+    }
+  })
+
   it('renders a linked image as a link labelled with the alt text', () => {
     renderReply('[![the logo](https://example.test/logo.png)](/about)')
 

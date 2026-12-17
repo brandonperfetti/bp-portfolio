@@ -414,7 +414,11 @@ CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
   an image with no alt renders nothing. A linked image becomes a link
   labelled with its alt text, and a link whose only content is an image with
   no alt renders nothing at all (`hasReplyLabel`), so no focusable control is
-  left without a name.
+  left without a name. Text, an image's alt, and an `aria-label` or `title`
+  on the link or a non-image element inside it count as a name; an
+  `aria-label` or `title` on the image itself does not, since it is dropped
+  with the image. A confirmation button keeps the link's `aria-label` and
+  `title`.
 - **Raw HTML** stays as sanitize handles it: Streamdown's schema (GitHub's,
   plus `tel:` links and code `metastring`) drops scripts, frames, `style`
   and every `on*` handler. With harden gone, sanitize is the one plugin
