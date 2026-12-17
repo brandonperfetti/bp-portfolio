@@ -226,12 +226,12 @@ rendered by streamdown), so the Storybook a11y addon gates it and the focus,
 trap and page-hiding behaviour — open **and close** — is asserted in a real
 browser rather than only in jsdom.
 
-| Kind                | Renders    | Plain click                              |
-| ------------------- | ---------- | ---------------------------------------- |
-| internal            | `<a href>` | `router.push` — same tab, in-app         |
-| external `http(s)`  | `<button>` | confirm, then `window.open(…, '_blank')` |
-| `mailto:` / `tel:`  | `<button>` | confirm, then `window.open(…, '_self')`  |
-| mid-stream sentinel | `<span>`   | nothing                                  |
+| Kind               | Renders    | Plain click                              |
+| ------------------ | ---------- | ---------------------------------------- |
+| internal           | `<a href>` | `router.push` — same tab, in-app         |
+| external `http(s)` | `<button>` | confirm, then `window.open(…, '_blank')` |
+| `mailto:` / `tel:` | `<button>` | confirm, then `window.open(…, '_self')`  |
+| no `href` (#626)   | `<span>`   | nothing                                  |
 
 The internal `href` is **real**, not decorative, and modified clicks
 (⌘/Ctrl/Shift/Alt, or any non-primary button) are left to the browser — which
@@ -273,6 +273,62 @@ did exactly that, and the paragraphs above are the result.
 No streamdown upgrade was needed or taken: the seam that fixed this
 (`components.a` overriding the default map) is present in the installed
 `2.5.0`, so `package.json` is untouched.
+
+### No `rehype-harden`, and images as alt text (#626)
+
+Streamdown 2.5.0's default rehype plugins are `raw`, `sanitize` and
+`harden`. Harden runs in rehype, before React components exist, so until #626
+it decided some links before `CorvusReplyLink` could
+`[measured, Chromium, 2026-12-17, #626]`:
+
+- remend closes a link that is still streaming as
+  `[text](streamdown:incomplete-link)`, sanitize strips that `href` (not an
+  allowed protocol), and harden replaced the href-less link with
+  `<text> [blocked]`. Every citation flashed `[blocked]` until its `)`
+  arrived.
+- A finished `javascript:` link became `this [blocked]`.
+- `//example.test/path` became the internal `/path`, so the link pointed
+  somewhere the reply never named.
+- Every allowed link gained `target="_blank" rel="noopener noreferrer"`,
+  internal citations included.
+- Images loaded from any host (`allowedImagePrefixes: ["*"]`), and a `data:`
+  image became `[Image blocked: …]`.
+
+**Brandon's decision (#626, 2026-12-17): drop harden, keep sanitize, and
+render a reply image as its alt text.** `CorvusChat` passes
+`rehypePlugins={CORVUS_REHYPE_PLUGINS}` and `components.img =
+CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
+
+- **Links.** `CORVUS_REHYPE_PLUGINS` is Streamdown's exported
+  `defaultRehypePlugins` without the `harden` entry, filtered rather than
+  copied, so `raw` and the sanitize schema follow an upgrade.
+  `replyMarkdown.test.ts` pins the export's keys, so a rename fails there
+  instead of letting harden back in. `classifyCorvusLink` now decides every
+  link sanitize keeps. A link sanitize stripped (a streaming link, a
+  `javascript:` link) reaches `CorvusReplyLink` with no `href` and renders
+  its text. `//host` keeps its host and gets the external confirmation.
+  Internal anchors carry no `target`.
+- **A markdown `/\host` link stays internal, and that is correct.**
+  remark-rehype percent-encodes the backslash when it builds the `href`
+  (`normalizeUri`), before any rehype plugin runs, so
+  `[x](/\example.test/x)` arrives as `/%5Cexample.test/x`. An encoded
+  backslash is no path separator, so browsers resolve it to a path on this
+  site. Raw HTML keeps the backslash as written, and there
+  `isInternalCorvusLink`'s `/\` rule makes it external.
+- **Images.** A reply never makes the reader's browser fetch anything, from
+  this site or another. `CorvusReplyImage` renders an image's alt text and no
+  `<img>`, for markdown images, `data:` images and raw HTML `<img>` alike;
+  an image with no alt renders nothing. A linked image becomes a link
+  labelled with its alt text.
+- **Raw HTML** stays as sanitize handles it: Streamdown's schema (GitHub's,
+  plus `tel:` links and code `metastring`) drops scripts, frames, `style`
+  and every `on*` handler. With harden gone, sanitize is the one plugin
+  between model-written HTML and the DOM;
+  `CorvusChat.linkSafety.test.tsx` pins what it removes.
+
+A memo note: Streamdown memoizes its rehype pipeline, and each block, on the
+`rehypePlugins` list's identity, so the list is module scope, like the
+`components` map and the Build `remarkPlugins` lists.
 
 ## The completion budget, and why a turn can come back empty (#138)
 

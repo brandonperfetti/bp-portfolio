@@ -522,3 +522,228 @@ describe('CorvusChat hand-off schemes (#158 item c)', () => {
     expect(screen.getByText('Start a phone call?')).toBeTruthy()
   })
 })
+
+/** Render one assistant reply, streaming or finished. */
+function renderReply(text: string, status: ChatState['status'] = 'ready') {
+  chatState.messages = [
+    assistantMessage('r1', text) as ChatState['messages'][number],
+  ]
+  chatState.status = status
+  return render(<CorvusChat />)
+}
+
+/** The reply's rendered markdown. */
+const replyBody = () => {
+  const body = document.querySelector('.corvus-markdown')
+  if (!body) throw new Error('Expected a rendered reply')
+  return body
+}
+
+/**
+ * #626. Streamdown 2.5.0's default rehype pipeline ends in `rehype-harden`,
+ * which ran before `components.a` and decided some links itself: an
+ * unfinished link became `<text> [blocked]` while a reply streamed, a
+ * finished `javascript:` link became `this [blocked]`, `//host/path` lost its
+ * host and became the internal `/path`, and every allowed link gained
+ * `target="_blank"`. Brandon's decision (2026-12-17): drop harden, keep
+ * sanitize, and let `classifyCorvusLink` decide every link.
+ */
+describe('CorvusChat reply links without rehype-harden (#626)', () => {
+  it('shows an unfinished link as plain text while the reply streams', () => {
+    renderReply('Start with **About** and [the proj', 'streaming')
+
+    expect(replyBody().textContent).not.toContain('[blocked]')
+    expect(replyBody().textContent).toContain('the proj')
+    expect(replyBody().querySelector('a')).toBeNull()
+    expect(replyBody().querySelector('[title^="Blocked URL"]')).toBeNull()
+  })
+
+  it('shows a link whose address is half-streamed as plain text', () => {
+    renderReply('Start with [the projects page](/pro', 'streaming')
+
+    expect(replyBody().textContent).not.toContain('[blocked]')
+    expect(replyBody().textContent).toContain('the projects page')
+    expect(replyBody().querySelector('a')).toBeNull()
+  })
+
+  it('turns the same link into an internal anchor once it closes', () => {
+    renderReply('Start with [the projects page](/projects). Done.')
+
+    const link = screen.getByRole('link', { name: 'the projects page' })
+    expect(link.getAttribute('href')).toBe('/projects')
+    expect(link.getAttribute('data-corvus-link')).toBe('internal')
+  })
+
+  it('renders a finished javascript: link as text with no href and no [blocked]', () => {
+    renderReply('Not [this](javascript:void0), please.')
+
+    expect(replyBody().textContent).toContain('Not this, please.')
+    expect(replyBody().textContent).not.toContain('[blocked]')
+    expect(replyBody().querySelector('[href]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'this' })).toBeNull()
+  })
+
+  it.each([
+    ['//example.test/path', 'far', 'Not [far](//example.test/path).'],
+    // Raw HTML keeps the backslash as written. Markdown does not: see the
+    // next test.
+    [
+      '/\\example.test/x',
+      'slashed',
+      'Not <a href="/\\example.test/x">slashed</a>.',
+    ],
+  ])(
+    'hands %s to classifyCorvusLink with its address intact, as an external link',
+    async (href, name, markdown) => {
+      renderReply(markdown)
+
+      // `classifyCorvusLink` treats both as another origin, so each keeps a
+      // confirmation instead of becoming a same-tab anchor.
+      expect(screen.queryByRole('link', { name })).toBeNull()
+      const trigger = screen.getByRole('button', { name })
+      expect(trigger.getAttribute('data-corvus-link')).toBe('external')
+
+      await userEvent.click(trigger)
+      expect(externalModal()).not.toBeNull()
+      expect(screen.getByText(href)).toBeTruthy()
+      await userEvent.click(screen.getByRole('button', { name: 'Open link' }))
+      expect(openSpy).toHaveBeenCalledWith(
+        href,
+        '_blank',
+        'noopener,noreferrer',
+      )
+    },
+  )
+
+  it('keeps a markdown /\\host link on this site, as remark-rehype encodes it', () => {
+    // remark-rehype percent-encodes the backslash when it builds the href
+    // (`normalizeUri`), before any rehype plugin runs, so the link reaches
+    // `classifyCorvusLink` as `/%5Cexample.test/x`. An encoded backslash is
+    // no path separator: browsers resolve it to a path on this site, so it
+    // is internal, as it was under harden.
+    renderReply('Not [slashed](/\\example.test/x).')
+
+    const link = screen.getByRole('link', { name: 'slashed' })
+    expect(link.getAttribute('href')).toBe('/%5Cexample.test/x')
+    expect(link.getAttribute('data-corvus-link')).toBe('internal')
+    expect(link.hasAttribute('target')).toBe(false)
+  })
+
+  it('gives internal citations no target or rel of their own', () => {
+    renderReply(
+      'See [Uses](/uses), [top](#top) and [same host](https://example-site.test/tech).',
+    )
+
+    for (const [name, href] of [
+      ['Uses', '/uses'],
+      ['top', '#top'],
+      ['same host', 'https://example-site.test/tech'],
+    ]) {
+      const link = screen.getByRole('link', { name })
+      expect(link.getAttribute('href')).toBe(href)
+      expect(link.getAttribute('data-corvus-link')).toBe('internal')
+      expect(link.hasAttribute('target')).toBe(false)
+      expect(link.hasAttribute('rel')).toBe(false)
+    }
+  })
+
+  it('still sends an https link through the external confirmation', async () => {
+    renderReply('The docs are at [Vercel](https://vercel.com/docs).')
+
+    const trigger = screen.getByRole('button', { name: 'Vercel' })
+    expect(trigger.getAttribute('data-corvus-link')).toBe('external')
+    await userEvent.click(trigger)
+    expect(externalModal()).not.toBeNull()
+  })
+})
+
+/**
+ * #626. A reply image renders as its alt text, so a reply never makes the
+ * reader's browser fetch anything, from this site or another, and `data:`
+ * images too (Brandon, 2026-12-17). Under harden, any `http(s)` or relative
+ * image loaded (`allowedImagePrefixes: ["*"]`) and a `data:` image became
+ * `[Image blocked: …]`.
+ */
+describe('CorvusChat reply images render as alt text (#626)', () => {
+  it.each([
+    [
+      'remote',
+      '![remote pixel](https://example.test/pixel.png)',
+      'remote pixel',
+    ],
+    ['relative', '![local pixel](/pixel-repro.png)', 'local pixel'],
+    [
+      'data:',
+      '![data pixel](data:image/png;base64,iVBORw0KGgo=)',
+      'data pixel',
+    ],
+    [
+      'raw HTML',
+      '<img src="https://example.test/raw.png" alt="raw pixel">',
+      'raw pixel',
+    ],
+  ])('renders a %s image as its alt text only', (_kind, markdown, alt) => {
+    renderReply(`Before.\n\n${markdown}\n\nAfter.`)
+
+    expect(replyBody().querySelector('img')).toBeNull()
+    expect(replyBody().querySelector('[src], [srcset]')).toBeNull()
+    expect(replyBody().textContent).toContain(alt)
+    expect(replyBody().textContent).not.toContain('Image blocked')
+  })
+
+  it('renders an image inside a sentence as its alt text in place', () => {
+    renderReply('A ![tiny chart](https://example.test/c.png) inline.')
+
+    expect(replyBody().querySelector('img')).toBeNull()
+    expect(replyBody().textContent).toContain('A tiny chart inline.')
+  })
+
+  it('renders an image with no alt text as nothing', () => {
+    renderReply('Before ![](https://example.test/blank.png) after.')
+
+    expect(replyBody().querySelector('img')).toBeNull()
+    expect(replyBody().textContent).toContain('Before  after.')
+  })
+
+  it('renders a linked image as a link labelled with the alt text', () => {
+    renderReply('[![the logo](https://example.test/logo.png)](/about)')
+
+    expect(replyBody().querySelector('img')).toBeNull()
+    const link = screen.getByRole('link', { name: 'the logo' })
+    expect(link.getAttribute('href')).toBe('/about')
+  })
+})
+
+/**
+ * #626 keeps `rehype-raw` and `rehype-sanitize`. With harden gone, sanitize
+ * is the one plugin between model-written HTML and the DOM, so what it
+ * removes is pinned here.
+ */
+describe('CorvusChat reply HTML stays sanitized (#626)', () => {
+  it('drops event handlers, scripts, styles and frames from raw HTML', () => {
+    renderReply(
+      [
+        'Raw:',
+        '',
+        '<p onclick="alert(1)" style="color:red">para</p>',
+        '<script>window.__pwned = 1</script>',
+        '<iframe src="https://example.test/frame"></iframe>',
+        '<img src="x" onerror="alert(1)" alt="broken">',
+        '<a href="javascript:alert(1)" onmouseover="alert(1)">bad link</a>',
+      ].join('\n'),
+    )
+
+    const body = replyBody()
+    expect(body.querySelector('script, iframe, img, style')).toBeNull()
+    for (const element of body.querySelectorAll('*')) {
+      for (const attribute of element.getAttributeNames()) {
+        expect(attribute.startsWith('on')).toBe(false)
+        expect(attribute).not.toBe('style')
+      }
+    }
+    expect(body.querySelector('[href^="javascript:" i]')).toBeNull()
+    expect(body.textContent).toContain('para')
+    expect(body.textContent).toContain('bad link')
+    expect(body.textContent).not.toContain('[blocked]')
+  })
+})

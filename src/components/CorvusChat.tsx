@@ -37,6 +37,10 @@ import {
   type BuildPresentation,
 } from '@/components/corvus/buildPresentation'
 import { buildReplyView } from '@/components/corvus/duplicateBuildChart'
+import {
+  CORVUS_REHYPE_PLUGINS,
+  CorvusReplyImage,
+} from '@/components/corvus/replyMarkdown'
 import { RavenMark } from '@/components/corvus/RavenMark'
 import {
   REPLY_ATTRIBUTE,
@@ -246,8 +250,12 @@ function CorvusReplyLink({
     .join(' ')
 
   if (kind === 'incomplete' || !href) {
-    // Mid-stream markdown: streamdown emits a sentinel href for a link whose
-    // closing paren has not arrived. Render the text, not a target.
+    // Mid-stream markdown: streamdown closes a link whose closing paren has
+    // not arrived with a sentinel href, which sanitize strips because
+    // `streamdown:` is not an allowed protocol, so the link arrives here with
+    // no href. A `javascript:` link arrives the same way. Render the text,
+    // not a target. With `rehype-harden` gone (#626), nothing replaces this
+    // node with a `[blocked]` indicator before it reaches this component.
     return (
       <span className={linkClassName} data-incomplete data-streamdown="link">
         {children}
@@ -403,7 +411,10 @@ function CorvusReplyLink({
  * `Streamdown` memoises its merged component map on the `components` prop's
  * identity, and a fresh object per render would rebuild it every token.
  */
-const CORVUS_MARKDOWN_COMPONENTS = { a: CorvusReplyLink }
+const CORVUS_MARKDOWN_COMPONENTS = {
+  a: CorvusReplyLink,
+  img: CorvusReplyImage,
+}
 
 /**
  * Heading levels the agent header's name may render at.
@@ -909,6 +920,7 @@ export default function CorvusChat({
                           <Streamdown
                             className={reply.className}
                             components={CORVUS_MARKDOWN_COMPONENTS}
+                            rehypePlugins={CORVUS_REHYPE_PLUGINS}
                             remarkPlugins={reply.remarkPlugins}
                           >
                             {text}

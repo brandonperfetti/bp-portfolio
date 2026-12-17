@@ -483,6 +483,16 @@ stay there.
   server-resolved path (a bare URL in a title still appears as quoted text)
   [source: `src/lib/ai/pageContext.ts`, `src/lib/ai/groundedSystem.ts`,
   `src/app/api/ai/chat/route.test.ts`].
+- **A reply's markup is sanitized, loads nothing, and links through our
+  classifier (#626).** Model-written HTML passes Streamdown's sanitize
+  schema, which drops scripts, frames, `style` and `on*` handlers.
+  `rehype-harden` is not in the pipeline: `classifyCorvusLink` decides every
+  link, and anything not positively this site keeps a confirmation. A reply
+  image, `data:` included, renders as its alt text, so a reply never makes
+  the reader's browser fetch from any server. Mechanism: `docs/AI.md` § No
+  `rehype-harden`, and images as alt text [source:
+  `src/components/corvus/replyMarkdown.tsx`; pinned in
+  `src/components/CorvusChat.linkSafety.test.tsx`].
 - **bpOS cross-origin contact form (#571).** `/api/contact` alone reads
   `BPOS_CONTACT_ALLOWED_ORIGINS`, a comma-separated subset of the approved
   bpOS `https:` origins, matched verbatim against the `Origin` header with

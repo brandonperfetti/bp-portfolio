@@ -1,0 +1,57 @@
+import type { ImgHTMLAttributes } from 'react'
+import { defaultRehypePlugins, type StreamdownProps } from 'streamdown'
+
+/**
+ * The rehype plugins for a Corvus reply: Streamdown's defaults without
+ * `rehype-harden` (#626).
+ *
+ * @remarks Streamdown 2.5.0's defaults are `raw`, `sanitize` and `harden`, in
+ * that order. Harden runs in rehype, before React components exist, so it
+ * decided some links before `CorvusReplyLink` (`components.a`) could:
+ *
+ * - an unfinished link, which remend closes as
+ *   `streamdown:incomplete-link` and sanitize then strips, became
+ *   `<text> [blocked]` for as long as the link streamed;
+ * - a finished `javascript:` link became `this [blocked]`;
+ * - `//host/path` became the internal `/path`, so the reply's link pointed
+ *   somewhere the reply never named;
+ * - every allowed link gained `target="_blank"`, internal citations
+ *   included.
+ *
+ * Without it, `classifyCorvusLink` (`src/lib/ai/linkSafety.ts`) decides every
+ * link, and a link sanitize stripped reaches `CorvusReplyLink` with no
+ * `href`, which renders plain text. Images are `CorvusReplyImage`'s.
+ *
+ * `raw` and `sanitize` stand, sanitize with Streamdown's own schema (GitHub's,
+ * plus `tel:` links and code `metastring`): sanitize is what keeps
+ * model-written HTML to safe elements, attributes and link protocols.
+ *
+ * Built from Streamdown's exported defaults rather than copied, so an upgrade
+ * that changes `raw` or the sanitize schema carries through. Module scope,
+ * so its identity is stable: Streamdown memoizes its rehype pipeline and
+ * every block on the list's identity, and a fresh array per render would
+ * rebuild the reply on every streamed token.
+ */
+export const CORVUS_REHYPE_PLUGINS: NonNullable<
+  StreamdownProps['rehypePlugins']
+> = Object.entries(defaultRehypePlugins)
+  .filter(([name]) => name !== 'harden')
+  .map(([, plugin]) => plugin)
+
+/**
+ * The image component for a Corvus reply: its alt text, and no `<img>`
+ * (#626).
+ *
+ * @remarks Brandon's decision (2026-12-17): a reply never makes the reader's
+ * browser fetch anything, from this site or another, so an image renders as
+ * its alt text only. That covers markdown images, raw HTML `<img>` that
+ * sanitize kept, and `data:` images alike; an image with no alt text renders
+ * nothing. Harden allowed every image host (`allowedImagePrefixes: ["*"]`),
+ * so before #626 a reply could load a pixel from any server.
+ */
+export function CorvusReplyImage({
+  alt,
+}: ImgHTMLAttributes<HTMLImageElement> & { node?: unknown }) {
+  if (!alt) return null
+  return <span data-corvus-image-alt="">{alt}</span>
+}
