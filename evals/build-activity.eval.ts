@@ -45,11 +45,16 @@ function usesNativeBuildChart(answer: string) {
 /**
  * Markdown bpOS cannot render (#622): a heading, a table row, a code fence or
  * a Mermaid chart statement at the start of a line.
+ *
+ * @remarks A GFM table needs no outer pipes, so its delimiter row
+ * (`--- | ---`, `:--|--:`) is matched on its own as well. A lone `---` is a
+ * thematic break, not a table, and stays allowed.
  */
 function usesOnlyBposMarkdown(answer: string) {
-  return !/^\s*(?:#{1,6}\s|\|.*\||`{3,}|~{3,}|xychart(?:-beta)?\b)/m.test(
-    answer,
-  )
+  const blockOrRow = /^\s*(?:#{1,6}\s|\|.*\||`{3,}|~{3,}|xychart(?:-beta)?\b)/m
+  const tableDelimiter =
+    /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$/m
+  return !blockOrRow.test(answer) && !tableDelimiter.test(answer)
 }
 
 /** Run the real tool registry against fixtures. Only model inference is keyed. */
