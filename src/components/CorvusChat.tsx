@@ -310,8 +310,9 @@ function CorvusReplyLink({
         href={link.href}
         onClick={(event) => {
           // Another internal origin (the configured site, linked from a
-          // preview deploy) is an ordinary document load of the absolute
-          // `href`; the router never sees it.
+          // preview deploy), or a fragment Next's router cannot decode
+          // (`#100%`), is left to the browser with the absolute `href`; the
+          // router never sees it.
           if (link.navigation === 'document') return
           if (
             event.defaultPrevented ||
@@ -352,6 +353,10 @@ function CorvusReplyLink({
     <Dialog open={confirming} onOpenChange={setConfirming}>
       <DialogTrigger asChild>
         <button
+          // The one naming attribute the anchor would have carried: a link
+          // named only by its `aria-label` keeps that name as a button
+          // (#626 review).
+          aria-label={rest['aria-label']}
           className={`${linkClassName} appearance-none text-left`}
           data-corvus-link={kind}
           data-streamdown="link"

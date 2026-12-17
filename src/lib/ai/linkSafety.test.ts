@@ -321,9 +321,36 @@ describe('resolveCorvusLink: the destination', () => {
     expect(
       resolveCorvusLink('ftp://files.test/x', { currentUrl: PAGE }),
     ).toEqual({ kind: 'external', href: 'ftp://files.test/x' })
+  })
+
+  it('gives an href no URL parser accepts no destination (#626 review)', () => {
     expect(resolveCorvusLink('https://', { currentUrl: PAGE })).toEqual({
-      kind: 'external',
-      href: 'https://',
+      kind: 'incomplete',
+      href: undefined,
+    })
+  })
+
+  it('sends a fragment Next cannot decode to the browser (#626 review)', () => {
+    expect(resolveCorvusLink('#100%', { currentUrl: PAGE })).toEqual({
+      kind: 'internal',
+      href: new URL('#100%', PAGE).href,
+      navigation: 'document',
+    })
+    expect(
+      resolveCorvusLink('/tech#100%25', { currentUrl: PAGE }),
+    ).toMatchObject({
+      kind: 'internal',
+      href: '/tech#100%25',
+      navigation: 'router',
+    })
+  })
+
+  it('resolves only against an http(s) base (#626 review)', () => {
+    // Restored by the file's afterEach.
+    process.env.NEXT_PUBLIC_SITE_URL = 'example-site.test:443'
+    expect(resolveCorvusLink('/tech')).toMatchObject({
+      kind: 'internal',
+      navigation: 'router',
     })
   })
 

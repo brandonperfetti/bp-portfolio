@@ -50,15 +50,30 @@ function parserView(href: string): string {
     .replace(/[\t\n\r]/g, '')
 }
 
-/** The first of `candidates` that parses as a URL. */
+/**
+ * `value` as an `http(s)` URL, else undefined.
+ *
+ * @remarks A scheme-less setting such as `example-site.test:443` parses as an
+ * opaque URL with the scheme `example-site.test:`, which cannot resolve a
+ * relative path, so only an `http(s)` URL is a base (#626 review).
+ */
+function httpUrl(value: string | undefined): URL | undefined {
+  if (!value) return undefined
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+      ? url
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The first of `candidates` that parses as an `http(s)` URL. */
 function firstUrl(...candidates: Array<string | undefined>): URL {
   for (const candidate of candidates) {
-    if (!candidate) continue
-    try {
-      return new URL(candidate)
-    } catch {
-      // Try the next one.
-    }
+    const url = httpUrl(candidate)
+    if (url) return url
   }
   return new URL(FALLBACK_BASE)
 }
@@ -68,12 +83,7 @@ function resolutionBase(options: InternalCorvusLinkOptions): {
   base: URL
   page: URL | undefined
 } {
-  let page: URL | undefined
-  try {
-    page = options.currentUrl ? new URL(options.currentUrl) : undefined
-  } catch {
-    page = undefined
-  }
+  const page = httpUrl(options.currentUrl)
   return { base: page ?? firstUrl(getSiteUrl()), page }
 }
 
@@ -224,7 +234,25 @@ function navigationTarget({ url, base, form }: ResolvedInternal): {
   let href = rest
   if (form.startsWith('#')) href = rest.slice(rest.indexOf('#'))
   else if (form.startsWith('?')) href = rest.slice(rest.indexOf('?'))
-  return isRouterPath(href) ? { href, navigation: 'router' } : null
+  if (!isRouterPath(href)) return null
+  // Next 16.4.6 runs `decodeURIComponent` on the fragment of every push
+  // (`app-router-state.js`) and does not catch it, so a fragment with a stray
+  // `%` (`#100%`) throws inside the router. The browser takes such a URL
+  // as written, so it goes to the browser as a document navigation of the
+  // resolved, same-origin URL (#626 review).
+  if (!decodes(url.hash.slice(1)))
+    return { href: url.href, navigation: 'document' }
+  return { href, navigation: 'router' }
+}
+
+/** Does `value` survive `decodeURIComponent`? */
+function decodes(value: string): boolean {
+  try {
+    decodeURIComponent(value)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -238,15 +266,21 @@ function navigationTarget({ url, base, form }: ResolvedInternal): {
 function externalTarget(
   href: string | undefined,
   options: InternalCorvusLinkOptions,
-): { kind: 'external'; href: string | undefined; host?: string } {
+):
+  | { kind: 'external'; href: string | undefined; host?: string }
+  | { kind: 'incomplete'; href: undefined } {
   if (href === undefined) return { kind: 'external', href }
+  let url: URL
   try {
-    const url = new URL(href, resolutionBase(options).base)
-    if ((url.protocol === 'http:' || url.protocol === 'https:') && url.host) {
-      return { kind: 'external', href: url.href, host: url.host }
-    }
+    url = new URL(href, resolutionBase(options).base)
   } catch {
-    // Not a URL the browser could open either; show it as written.
+    // Not a URL the browser could open either (`https://` with no host):
+    // `window.open` would throw on it, so it gets no destination and renders
+    // as text (#626 review).
+    return { kind: 'incomplete', href: undefined }
+  }
+  if ((url.protocol === 'http:' || url.protocol === 'https:') && url.host) {
+    return { kind: 'external', href: url.href, host: url.host }
   }
   return { kind: 'external', href }
 }
@@ -287,10 +321,12 @@ export type CorvusLinkKind =
  *
  * @remarks For `internal`, the resolved destination and how to reach it:
  * `router` for a path on the page's origin, which always passes
- * {@link isRouterPath}, and `document` for an absolute URL on another
- * internal origin, which the browser loads itself. For `external`, the
+ * {@link isRouterPath}, and `document` for an absolute URL the browser
+ * navigates to itself: one on another internal origin, or one on this origin
+ * whose fragment Next's router cannot decode. For `external`, the
  * resolved URL and its host when it is `http(s)`, else the href as written.
- * For `mailto` and `tel`, the href as written; for `incomplete`, none. See
+ * For `mailto` and `tel`, the href as written; for `incomplete` (a link
+ * still streaming, or one no URL parser accepts), none. See
  * {@link resolveCorvusLink}.
  */
 export type CorvusLinkTarget =
@@ -382,9 +418,10 @@ export type CorvusLinkTarget =
  * scheme is no.
  *
  * Conservative in the same direction throughout: `internal` only for what it
- * can positively identify as this site, so anything unparseable — a
- * `javascript:` URL, an empty string, a bare word — is `external` and keeps
- * its confirmation. Guessing wrong toward `external` costs one extra click;
+ * can positively identify as this site, so anything else that parses — a
+ * `javascript:` URL, an `ftp:` URL — is `external` and keeps its
+ * confirmation, and an href that does not parse at all (`https://`) is
+ * `incomplete`: text, with nothing to open. Guessing wrong toward `external` costs one extra click;
  * guessing wrong toward `internal` silently removes the warning this guard
  * exists for.
  *

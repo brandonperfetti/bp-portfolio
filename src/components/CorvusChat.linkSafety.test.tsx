@@ -959,6 +959,19 @@ describe('CorvusChat reply images render as alt text (#626)', () => {
     }
   })
 
+  it('keeps a link named only by its aria-label (#626 review)', () => {
+    renderReply(
+      'See <a href="/tech" aria-label="The stack"> </a> and <a href="https://example.test/x" aria-label="Example docs"> </a>.',
+    )
+
+    expect(
+      screen.getByRole('link', { name: 'The stack' }).getAttribute('href'),
+    ).toBe('/tech')
+    expect(
+      screen.getByRole('button', { name: 'Example docs' }),
+    ).toHaveAttribute('data-corvus-link', 'external')
+  })
+
   it('renders a linked image as a link labelled with the alt text', () => {
     renderReply('[![the logo](https://example.test/logo.png)](/about)')
 

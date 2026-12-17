@@ -226,13 +226,14 @@ rendered by streamdown), so the Storybook a11y addon gates it and the focus,
 trap and page-hiding behaviour — open **and close** — is asserted in a real
 browser rather than only in jsdom.
 
-| Kind                          | Renders    | Plain click                                     |
-| ----------------------------- | ---------- | ----------------------------------------------- |
-| internal, this page's origin  | `<a href>` | `router.push(path)` — same tab, in-app          |
-| internal, another site origin | `<a href>` | the browser loads the absolute URL, same tab    |
-| external `http(s)`            | `<button>` | confirm, then `window.open(resolved, '_blank')` |
-| `mailto:` / `tel:`            | `<button>` | confirm, then `window.open(…, '_self')`         |
-| no `href` (#626)              | `<span>`   | nothing                                         |
+| Kind                            | Renders    | Plain click                                     |
+| ------------------------------- | ---------- | ----------------------------------------------- |
+| internal, this page's origin    | `<a href>` | `router.push(path)` — same tab, in-app          |
+| internal, another site origin   | `<a href>` | the browser loads the absolute URL, same tab    |
+| internal, undecodable `#…`      | `<a href>` | the browser follows the absolute URL, same tab  |
+| external `http(s)`              | `<button>` | confirm, then `window.open(resolved, '_blank')` |
+| `mailto:` / `tel:`              | `<button>` | confirm, then `window.open(…, '_self')`         |
+| no `href`, or unparsable (#626) | `<span>`   | nothing                                         |
 
 The internal `href` is **real**, not decorative, and modified clicks
 (⌘/Ctrl/Shift/Alt, or any non-primary button) are left to the browser — which
@@ -297,7 +298,12 @@ segment, is refused even if nothing normalized it first. `resolveCorvusLink`
 returns nothing else for the router, and `CorvusReplyLink` asserts it again at
 the call, falling back to the confirmation if it ever fails. A link to another
 internal origin (the configured site, from a preview deploy) is not pushed at
-all: the anchor keeps the absolute URL and the browser loads it.
+all: the anchor keeps the absolute URL and the browser loads it. Nor is a
+same-origin link whose fragment does not decode (`#100%`): Next 16.4.6 runs
+`decodeURIComponent` on every pushed fragment and does not catch it, so the
+browser follows that one. An `href` no URL parser accepts (`https://`) gets no
+destination and renders as text, since `window.open` would throw on it. Only
+an `http(s)` page URL or site URL is a base.
 
 **What is tested.** Two tiers, and only the second runs Next.
 

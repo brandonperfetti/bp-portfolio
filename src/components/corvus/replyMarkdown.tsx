@@ -70,7 +70,8 @@ type ReplyHastNode = {
  * it by? (#626 review)
  *
  * @remarks Text counts, and so does an image's alt text, because
- * {@link CorvusReplyImage} renders exactly that. An image with no alt text
+ * {@link CorvusReplyImage} renders exactly that, and so does an
+ * `aria-label` on the link or inside it. An image with no alt text
  * renders nothing, so `[![](/diagram.png)](/tech)` would otherwise leave a
  * focusable link with no name.
  *
@@ -81,9 +82,16 @@ export function hasReplyLabel(node: ReplyHastNode): boolean {
   if (node.type === 'text') {
     return typeof node.value === 'string' && node.value.trim() !== ''
   }
-  if (node.type === 'element' && node.tagName === 'img') {
-    const alt = node.properties?.alt
-    return typeof alt === 'string' && alt.trim() !== ''
+  if (node.type === 'element') {
+    // An `aria-label`, which sanitize keeps, names the element whatever its
+    // content (#626 review).
+    if (isNonBlank(node.properties?.ariaLabel)) return true
+    if (node.tagName === 'img') return isNonBlank(node.properties?.alt)
   }
   return (node.children ?? []).some(hasReplyLabel)
+}
+
+/** Is `value` a string with something other than whitespace in it? */
+function isNonBlank(value: unknown): boolean {
+  return typeof value === 'string' && value.trim() !== ''
 }
