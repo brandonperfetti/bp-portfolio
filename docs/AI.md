@@ -44,6 +44,14 @@ Its route does not call Clerk or the provider.
   an error part whose `errorText` is `corvus_resting`. Other transient
   provider errors use the normal retry UI. Provider diagnostics are
   kept out of the response.
+- bpOS shows a reply through a small renderer: paragraphs, bold, italic,
+  simple lists and links. A bpOS request's system text ends with
+  `BPOS_REPLY_FORMAT_INSTRUCTION` (`src/lib/ai/corvus.ts`, #622), which
+  rules out headings, tables, code blocks, Mermaid and charts and asks for a
+  shipping trend in a sentence or a short list. It is added with or without
+  the Build tools. A main-site request's system text does not carry it and
+  is unchanged; `route.test.ts` pins both. It is a prompt line, not a
+  plain-text mode, so bpOS keeps its renderer for anything that slips through.
 
 ## The host page (#217 phase 2, 2026-11-25)
 
@@ -1262,6 +1270,8 @@ bar chart, or accessible table, all using the same validated values. A
 format-only request such as “show that as a table” after a successful
 activity reply reuses the original snapshot in the open chat. Its rows,
 source, and freshness stay the same, with no new model or Build request.
+bpOS renders text only, so a bpOS request is told to describe the trend in a
+sentence or a short list instead (§ bpOS Corvus, #622).
 In Portfolio chat, a successful activity lookup displays a native chart or
 table. The model is instructed to summarize it in prose and cite its source.
 The model is told not to redraw the same data, and the Build activity eval
