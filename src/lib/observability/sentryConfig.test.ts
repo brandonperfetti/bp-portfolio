@@ -1,3 +1,4 @@
+import { eventFiltersIntegration, type ErrorEvent } from '@sentry/nextjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { contactSelector } from '@/lib/email/contactSelector'
@@ -753,13 +754,6 @@ describe('SENTRY_IGNORE_ERRORS', () => {
   })
 
   it("matches an email link scanner's rejection (BP-W, #576)", () => {
-    // Sentry tests the bare value, the exception value and `type: value`;
-    // the scanner also reports other method names.
-    expect(
-      matches(
-        'Object Not Found Matching Id:3, MethodName:update, ParamCount:4',
-      ),
-    ).toBe(true)
     expect(
       matches(
         'Non-Error promise rejection captured with value: Object Not Found Matching Id:1, MethodName:update, ParamCount:4',
@@ -767,41 +761,97 @@ describe('SENTRY_IGNORE_ERRORS', () => {
     ).toBe(true)
     expect(
       matches(
-        'UnhandledRejection: Non-Error promise rejection captured with value: Object Not Found Matching Id:5, MethodName:simulateEvent, ParamCount:1',
+        'UnhandledRejection: Non-Error promise rejection captured with value: Object Not Found Matching Id:27, MethodName:update, ParamCount:4',
       ),
     ).toBe(true)
   })
 
-  it('keeps rejections outside the scanner shape (#576)', () => {
-    expect(
-      matches('Non-Error promise rejection captured with value: undefined'),
-    ).toBe(false)
-    expect(matches('Object Not Found Matching Id:1')).toBe(false)
+  it('keeps rejections outside the reported scanner value (#576)', () => {
+    const wrapped = (value: string) =>
+      `Non-Error promise rejection captured with value: ${value}`
+    // The bare value: a first-party `Error` could carry the same text.
     expect(
       matches(
-        'Object Not Found Matching Id:abc, MethodName:update, ParamCount:4',
+        'Object Not Found Matching Id:1, MethodName:update, ParamCount:4',
+      ),
+    ).toBe(false)
+    expect(matches(wrapped('undefined'))).toBe(false)
+    expect(matches(wrapped('Object Not Found Matching Id:1'))).toBe(false)
+    expect(
+      matches(
+        wrapped(
+          'Object Not Found Matching Id:abc, MethodName:update, ParamCount:4',
+        ),
+      ),
+    ).toBe(false)
+    // Another method name or count is not the reported value.
+    expect(
+      matches(
+        wrapped(
+          'Object Not Found Matching Id:1, MethodName:renderArticle, ParamCount:2',
+        ),
       ),
     ).toBe(false)
     expect(
-      matches('Object Not Found Matching Id:1, MethodName:update, ParamCount:'),
-    ).toBe(false)
-    expect(
       matches(
-        'object not found matching id:1, methodname:update, paramcount:4',
-      ),
-    ).toBe(false)
-    // Anchored at both ends: trailing or foreign leading text is another
-    // rejection and stays tracked.
-    expect(
-      matches(
-        'Non-Error promise rejection captured with value: Object Not Found Matching Id:1, MethodName:update, ParamCount:4ms',
+        wrapped(
+          'Object Not Found Matching Id:1, MethodName:update, ParamCount:5',
+        ),
       ),
     ).toBe(false)
     expect(
       matches(
-        'Error: Object Not Found Matching Id:1, MethodName:update, ParamCount:4',
+        wrapped(
+          'object not found matching id:1, methodname:update, paramcount:4',
+        ),
       ),
     ).toBe(false)
+    // Anchored at both ends.
+    expect(
+      matches(
+        wrapped(
+          'Object Not Found Matching Id:1, MethodName:update, ParamCount:4ms',
+        ),
+      ),
+    ).toBe(false)
+    expect(
+      matches(
+        `Error: ${wrapped('Object Not Found Matching Id:1, MethodName:update, ParamCount:4')}`,
+      ),
+    ).toBe(false)
+  })
+
+  it("drops only the scanner's event through Sentry's own filter (#576)", () => {
+    // Sentry tests the message, the exception value and `type: value`, and
+    // drops the event when any one matches, so pin whole events here.
+    const filter = eventFiltersIntegration({
+      ignoreErrors: SENTRY_IGNORE_ERRORS,
+      disableErrorDefaults: true,
+    })
+    type FilterClient = Parameters<
+      NonNullable<ReturnType<typeof eventFiltersIntegration>['processEvent']>
+    >[2]
+    const client = { getOptions: () => ({}) } as unknown as FilterClient
+    const event = (type: string, value: string): ErrorEvent => ({
+      type: undefined,
+      exception: { values: [{ type, value }] },
+    })
+    const value =
+      'Object Not Found Matching Id:1, MethodName:update, ParamCount:4'
+    expect(
+      filter.processEvent?.(
+        event(
+          'UnhandledRejection',
+          `Non-Error promise rejection captured with value: ${value}`,
+        ),
+        {},
+        client,
+      ),
+    ).toBeNull()
+    // A first-party Error with the same text keeps its event.
+    expect(
+      filter.processEvent?.(event('Error', value), {}, client),
+    ).not.toBeNull()
   })
 
   it('does not match unrelated errors', () => {
