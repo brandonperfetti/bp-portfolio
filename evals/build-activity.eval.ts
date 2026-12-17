@@ -57,7 +57,9 @@ function usesOnlyBposMarkdown(answer: string) {
     /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
   const isTableDelimiter = (line: string) =>
     line.includes('|') && delimiterRow.test(line)
-  return !blockOrRow.test(answer) && !answer.split('\n').some(isTableDelimiter)
+  return (
+    !blockOrRow.test(answer) && !answer.split(/\r\n?|\n/).some(isTableDelimiter)
+  )
 }
 
 /** Run the real tool registry against fixtures. Only model inference is keyed. */
