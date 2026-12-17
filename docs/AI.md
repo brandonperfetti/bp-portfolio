@@ -244,13 +244,39 @@ recorded that as a deliberate, conservative lie; owning the dialog is what
 made telling the truth free. They hand off with `_self` rather than `_blank`
 so the browsers that do not close a hand-off tab do not strand an empty one.
 
-**Internal** (`src/lib/ai/linkSafety.ts`) = path-relative (`/…`, `#…`, `?…`),
-**or** an `http(s)` URL whose host is the currently-served host
-(`window.location.host`, which is what makes preview and staging deploys
-correct without naming them) or passes the shared `isInternalHost()` in
-`src/lib/link-utils.ts` — `getSiteUrl()`'s host plus the local/e2e hosts. That
-helper is the ONE definition of "this site"; the site chrome's
-`isExternalHref` reads the same one, so the two cannot drift.
+**Internal** (`src/lib/ai/linkSafety.ts`) is decided on the **resolved** URL,
+the one a click would visit: `new URL(href, window.location.href)` in the
+browser, or against `getSiteUrl()` on the server. A link is internal when that
+URL is `http(s)` and its host is the currently-served host (which is what makes
+preview and staging deploys correct without naming them) or passes the shared
+`isInternalHost()` in `src/lib/link-utils.ts` — `getSiteUrl()`'s host plus the
+local/e2e hosts. That helper is the ONE definition of "this site"; the site
+chrome's `isExternalHref` reads the same one, so the two cannot drift. Only
+the forms Corvus writes are resolved at all: after the URL parser's own
+stripping, a path, fragment or query (`/…`, `#…`, `?…`) or an href with a
+scheme. A bare word (`tech`) or a leading backslash stays external.
+
+**Why the resolved URL, not the raw string (#626 review).** The WHATWG parser
+removes ASCII tab and newline anywhere in a URL, and strips leading and
+trailing C0 controls and spaces, before it resolves. A raw HTML
+`<a href="/&#9;/evil.example/x">` starts with `/` and not `//`, which the old
+prefix check read as a site path; the browser and Next's router resolve it to
+`https://evil.example/x` `[measured, node 24 and jsdom, 2026-12-17]`.
+`rehype-harden` used to rewrite slash-prefixed hrefs first, which hid this.
+Deciding on the resolved URL closes the class: `//host`, `/\host`,
+`/<tab>/host`, `/<LF>/host` and a leading control all resolve off-site and get
+the confirmation. An encoded `%09` is not stripped, so `/%09/host` is a path on
+this site and stays internal.
+
+**An internal link renders and navigates to that resolved URL**, never the raw
+`href`, so the `<a href>`, the `router.push` and the classification all name
+one destination: `pathname + search + hash` on the current origin (`#…` and
+`?…` keep their document-relative form). Two cases stay absolute: a link to
+another internal origin (the configured site, from a preview deploy), as
+`router.push` of the absolute URL always did, and a same-site path whose
+normalized pathname starts with `//` (`/.//host/x`), which would read as
+protocol-relative if handed over as a bare path. A confirmed link keeps its
+`href` as written.
 
 Everything else is external, including every non-`http(s)` scheme. That is a
 deliberate divergence from `isExternalHref`, which counts `mailto:`/`tel:` as
@@ -313,8 +339,8 @@ CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
   (`normalizeUri`), before any rehype plugin runs, so
   `[x](/\example.test/x)` arrives as `/%5Cexample.test/x`. An encoded
   backslash is no path separator, so browsers resolve it to a path on this
-  site. Raw HTML keeps the backslash as written, and there
-  `isInternalCorvusLink`'s `/\` rule makes it external.
+  site. Raw HTML keeps the backslash as written, and there the URL resolves
+  to `example.test`, so it is external.
 - **Images.** A reply never makes the reader's browser fetch anything, from
   this site or another. `CorvusReplyImage` renders an image's alt text and no
   `<img>`, for markdown images, `data:` images and raw HTML `<img>` alike;

@@ -487,7 +487,11 @@ stay there.
   classifier (#626).** Model-written HTML passes Streamdown's sanitize
   schema, which drops scripts, frames, `style` and `on*` handlers.
   `rehype-harden` is not in the pipeline: `classifyCorvusLink` decides every
-  link, and anything not positively this site keeps a confirmation. A reply
+  link, on the URL the browser resolves (`new URL(href, page URL)`), not on
+  the raw string, since the parser strips tabs, newlines and leading
+  controls that a prefix check cannot see. Anything not positively this
+  site keeps a confirmation, and an internal link renders and navigates to
+  that resolved URL, never the raw `href`. A reply
   image, `data:` included, renders as its alt text, so a reply never makes
   the reader's browser fetch from any server. Mechanism: `docs/AI.md` § No
   `rehype-harden`, and images as alt text [source:

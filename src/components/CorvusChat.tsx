@@ -21,7 +21,7 @@ import {
   createCorvusChatFetch,
   SIGN_IN_REQUIRED_CODE,
 } from '@/lib/ai/corvusChatFetch'
-import { classifyCorvusLink, type CorvusLinkKind } from '@/lib/ai/linkSafety'
+import { resolveCorvusLink, type CorvusLinkKind } from '@/lib/ai/linkSafety'
 import { getCorvusGreeting } from '@/lib/corvus/greeting'
 import { useSpeechInput } from '@/lib/corvus/useSpeechInput'
 import { reportSpeechRecognitionError } from '@/lib/observability/clientTelemetry'
@@ -198,12 +198,17 @@ function CorvusReplyLink({
   const [confirming, setConfirming] = useState(false)
   const confirmRef = useRef<HTMLButtonElement>(null)
 
-  // `window.location.host` is read here rather than inside `linkSafety.ts` so
+  // `window.location.href` is read here rather than inside `linkSafety.ts` so
   // that module stays pure. Assistant messages only ever exist after a client
   // round trip, so there is no server render of this component to mismatch.
-  const kind = classifyCorvusLink(href, {
-    currentHost:
-      typeof window === 'undefined' ? undefined : window.location.host,
+  //
+  // The page URL is the base the browser and the router resolve `href`
+  // against, so the decision is made on the URL a click would visit, and an
+  // internal link renders and navigates to that resolved destination
+  // (`target`), never the raw `href` (#626 review).
+  const { kind, href: target } = resolveCorvusLink(href, {
+    currentUrl:
+      typeof window === 'undefined' ? undefined : window.location.href,
   })
 
   // Closing is state only. Cancel and Confirm route through here; Radix's
@@ -270,7 +275,7 @@ function CorvusReplyLink({
         className={linkClassName}
         data-corvus-link="internal"
         data-streamdown="link"
-        href={href}
+        href={target}
         onClick={(event) => {
           if (
             event.defaultPrevented ||
@@ -283,7 +288,7 @@ function CorvusReplyLink({
             return
           }
           event.preventDefault()
-          router.push(href)
+          router.push(target)
         }}
       >
         {children}

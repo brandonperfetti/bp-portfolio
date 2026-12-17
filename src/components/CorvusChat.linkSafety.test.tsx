@@ -658,6 +658,103 @@ describe('CorvusChat reply links without rehype-harden (#626)', () => {
 })
 
 /**
+ * #626 review. With harden gone, raw HTML in a reply reaches
+ * `classifyCorvusLink` with its `href` as written, and the browser's URL
+ * parser strips ASCII tab and newline anywhere in it, plus leading and
+ * trailing C0 controls and spaces, before it resolves. A raw-prefix check saw
+ * `/<tab>/example.test/x` as a site path; the browser, and Next's router,
+ * resolve it to `https://example.test/x`. Each case below is decided on the
+ * URL the browser really resolves, and each internal link renders and
+ * navigates to that resolved URL rather than the raw `href`.
+ */
+describe('CorvusChat reply links are decided on the resolved URL (#626 review)', () => {
+  it.each([
+    ['a tab entity after the first slash', '/&#9;/example.test/x'],
+    ['an LF entity after the first slash', '/&#10;/example.test/x'],
+    ['a literal tab after the first slash', '/\t/example.test/x'],
+    ['a literal LF after the first slash', '/\n/example.test/x'],
+    ['a literal CR after the first slash', '/\r/example.test/x'],
+    ['a tab and an LF between the slashes', '/\t\n/example.test/x'],
+    ['a tab between the slash and a backslash', '/\t\\example.test/x'],
+    ['a tab entity before a backslash', '/&#9;\\example.test/x'],
+    ['a leading space', ' //example.test/x'],
+    ['a leading C0 control', '&#1;//example.test/x'],
+  ])(
+    'confirms a raw HTML link with %s, since it leaves the site',
+    async (_label, href) => {
+      renderReply(`Not <a href="${href}">far</a>.`)
+
+      expect(screen.queryByRole('link', { name: 'far' })).toBeNull()
+      expect(replyBody().querySelector('a[href]')).toBeNull()
+      const trigger = screen.getByRole('button', { name: 'far' })
+      expect(trigger.getAttribute('data-corvus-link')).toBe('external')
+
+      await userEvent.click(trigger)
+      expect(externalModal()).not.toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Open link' }))
+      expect(push).not.toHaveBeenCalled()
+      expect(openSpy).toHaveBeenCalledTimes(1)
+      const [opened, target] = openSpy.mock.calls[0] ?? []
+      // What the browser does with the string it is handed: another origin.
+      expect(new URL(String(opened), window.location.href).host).toBe(
+        'example.test',
+      )
+      expect(target).toBe('_blank')
+    },
+  )
+
+  it('keeps a raw HTML %09 link on this site, as the parser leaves it encoded', async () => {
+    // `%09` is an encoded tab inside a path segment, not a tab: the parser
+    // does not strip it, so the URL resolves to a path on this site.
+    expect(new URL('/%09/example.test/x', window.location.href).href).toBe(
+      `${window.location.origin}/%09/example.test/x`,
+    )
+    renderReply('See <a href="/%09/example.test/x">here</a>.')
+
+    const link = screen.getByRole('link', { name: 'here' })
+    expect(link.getAttribute('data-corvus-link')).toBe('internal')
+    expect(link.getAttribute('href')).toBe('/%09/example.test/x')
+
+    await userEvent.click(link)
+    expect(externalModal()).toBeNull()
+    expect(push).toHaveBeenCalledWith('/%09/example.test/x')
+    expect(openSpy).not.toHaveBeenCalled()
+  })
+
+  it('renders and navigates to the resolved path, not the raw href', async () => {
+    renderReply('See <a href="&#1;/uses/./../tech">the stack</a>.')
+
+    const link = screen.getByRole('link', { name: 'the stack' })
+    expect(link.getAttribute('data-corvus-link')).toBe('internal')
+    expect(link.getAttribute('href')).toBe('/tech')
+
+    await userEvent.click(link)
+    expect(push).toHaveBeenCalledWith('/tech')
+  })
+
+  it('never hands the router a same-site path that reads as protocol-relative', async () => {
+    // `/.//example.test/x` is a path on this site whose normalized pathname
+    // is `//example.test/x`. Handed to the router as a bare path, that string
+    // would read as another origin, so it goes as the absolute URL instead.
+    const resolved = `${window.location.origin}//example.test/x`
+    expect(new URL('/.//example.test/x', window.location.href).href).toBe(
+      resolved,
+    )
+    renderReply('See <a href="/.//example.test/x">dots</a>.')
+
+    const link = screen.getByRole('link', { name: 'dots' })
+    expect(link.getAttribute('data-corvus-link')).toBe('internal')
+    expect(link.getAttribute('href')).toBe(resolved)
+
+    await userEvent.click(link)
+    expect(push).toHaveBeenCalledWith(resolved)
+    expect(
+      new URL(String(push.mock.calls[0]?.[0]), window.location.href).origin,
+    ).toBe(window.location.origin)
+  })
+})
+
+/**
  * #626. A reply image renders as its alt text, so a reply never makes the
  * reader's browser fetch anything, from this site or another, and `data:`
  * images too (Brandon, 2026-12-17). Under harden, any `http(s)` or relative

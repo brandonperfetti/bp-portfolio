@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   classifyCorvusLink,
   isInternalCorvusLink,
+  resolveCorvusLink,
   STREAMDOWN_INCOMPLETE_LINK,
 } from '@/lib/ai/linkSafety'
 
@@ -141,6 +142,145 @@ describe('isInternalCorvusLink', () => {
     expect(isInternalCorvusLink('/tech')).toBe(true)
     expect(isInternalCorvusLink('http://localhost:6002/tech')).toBe(true)
     expect(isInternalCorvusLink('https://vercel.com/docs')).toBe(false)
+  })
+})
+
+/**
+ * #626 review. The decision is made on the URL the browser resolves, not on
+ * the raw string. The WHATWG parser strips ASCII tab and newline anywhere in
+ * a URL, and leading and trailing C0 controls and spaces, before it resolves,
+ * so a raw-prefix check can be shown one string while the browser navigates
+ * to another.
+ */
+describe('isInternalCorvusLink decides on the resolved URL (#626 review)', () => {
+  const PAGE = 'https://example-site.test/corvus'
+
+  it.each([
+    ['/\t/evil.test/x', 'a tab after the first slash'],
+    ['/\n/evil.test/x', 'an LF after the first slash'],
+    ['/\r/evil.test/x', 'a CR after the first slash'],
+    ['/\t\n/evil.test/x', 'a tab and an LF between the slashes'],
+    ['/\r\n/evil.test/x', 'a CRLF between the slashes'],
+    ['/\t\\evil.test/x', 'a tab, then a backslash'],
+    ['/\\\t\\evil.test/x', 'a backslash, a tab and a backslash'],
+    ['\t//evil.test/x', 'a leading tab'],
+    [' //evil.test/x', 'a leading space'],
+    ['\u0001//evil.test/x', 'a leading C0 control'],
+    ['\u001f/\t/evil.test/x', 'a leading C0 control and an inner tab'],
+  ])('treats %j as external (%s)', (href) => {
+    expect(
+      new URL(href, PAGE).host,
+      'the browser really resolves it off-site',
+    ).toBe('evil.test')
+    expect(isInternalCorvusLink(href)).toBe(false)
+    expect(isInternalCorvusLink(href, { currentUrl: PAGE })).toBe(false)
+    expect(classifyCorvusLink(href, { currentUrl: PAGE })).toBe('external')
+  })
+
+  it('keeps %09 on this site, as the parser does not strip an encoded tab', () => {
+    const href = '/%09/evil.test/x'
+    expect(new URL(href, PAGE).href).toBe(
+      'https://example-site.test/%09/evil.test/x',
+    )
+    expect(isInternalCorvusLink(href, { currentUrl: PAGE })).toBe(true)
+    expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
+      kind: 'internal',
+      href: '/%09/evil.test/x',
+    })
+  })
+
+  it('still treats a bare word or a lone backslash form as external', () => {
+    // Relative to a base these resolve on-site, but they are not a form Corvus
+    // is asked to emit; the pre-#626 answer stands.
+    expect(isInternalCorvusLink('tech', { currentUrl: PAGE })).toBe(false)
+    expect(isInternalCorvusLink('   ', { currentUrl: PAGE })).toBe(false)
+    expect(isInternalCorvusLink('\\\\evil.test/x', { currentUrl: PAGE })).toBe(
+      false,
+    )
+  })
+
+  it('reads currentHost from currentUrl when it is not given', () => {
+    expect(
+      isInternalCorvusLink('https://preview.test/tech', {
+        currentUrl: 'https://preview.test/corvus',
+      }),
+    ).toBe(true)
+    expect(
+      isInternalCorvusLink('/\t/preview.test/tech', {
+        currentUrl: 'https://other.test/corvus',
+      }),
+    ).toBe(false)
+  })
+})
+
+/**
+ * #626 review. An internal link renders and navigates to the resolved,
+ * normalized destination, so the `<a href>`, the router call and the
+ * classification all name the same URL.
+ */
+describe('resolveCorvusLink', () => {
+  const PAGE = 'https://example-site.test/articles/one?ref=x'
+
+  it.each([
+    ['/tech', '/tech'],
+    ['/uses/../tech', '/tech'],
+    ['\u0001/tech', '/tech'],
+    ['/te\tch', '/tech'],
+    ['/%5Cexample.test/x', '/%5Cexample.test/x'],
+    ['#top', '#top'],
+    ['?q=corvus', '?q=corvus'],
+    ['?q=corvus#top', '?q=corvus#top'],
+    ['https://example-site.test/tech?a=1#b', '/tech?a=1#b'],
+  ])('resolves %j to %j on this site', (href, target) => {
+    expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
+      kind: 'internal',
+      href: target,
+    })
+  })
+
+  it('keeps another internal origin absolute', () => {
+    // A link to the configured site from a preview deploy goes to the
+    // configured site, as `router.push` of the absolute URL always did.
+    expect(
+      resolveCorvusLink('https://example-site.test/tech', {
+        currentUrl: 'https://preview.test/corvus',
+      }),
+    ).toEqual({ kind: 'internal', href: 'https://example-site.test/tech' })
+  })
+
+  it('never returns a path that reads as protocol-relative', () => {
+    expect(new URL('/.//evil.test/x', PAGE).pathname).toBe('//evil.test/x')
+    expect(resolveCorvusLink('/.//evil.test/x', { currentUrl: PAGE })).toEqual({
+      kind: 'internal',
+      href: 'https://example-site.test//evil.test/x',
+    })
+  })
+
+  it('resolves against the configured site when no page URL is given', () => {
+    expect(resolveCorvusLink('/tech')).toEqual({
+      kind: 'internal',
+      href: '/tech',
+    })
+  })
+
+  it.each([
+    ['//evil.test/x', 'external'],
+    ['/\t/evil.test/x', 'external'],
+    ['https://vercel.com/docs', 'external'],
+    ['mailto:brandon@example-site.test', 'mailto'],
+    ['tel:+15550100', 'tel'],
+  ] as const)('leaves %j as written for its %s confirmation', (href, kind) => {
+    expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
+      kind,
+      href,
+    })
+  })
+
+  it('gives the mid-stream sentinel no destination', () => {
+    expect(resolveCorvusLink(STREAMDOWN_INCOMPLETE_LINK)).toEqual({
+      kind: 'incomplete',
+      href: undefined,
+    })
   })
 })
 
