@@ -458,14 +458,19 @@ export const SENTRY_DENY_URLS: RegExp[] = [/_next-live\//]
  *   to Outlook Safe Links scanning from Microsoft-owned addresses
  *   `[source: that issue's comments, read 2026-12-17]`; no reader is
  *   affected. Only the scanner's exact shape (digits for `Id` and
- *   `ParamCount`, a word for `MethodName`) is dropped, so any other
- *   non-Error rejection, including a different `Object Not Found` value,
- *   still reaches Sentry.
+ *   `ParamCount`, a word for `MethodName`) is dropped, anchored at both
+ *   ends: Sentry tests the event's message, the exception value and
+ *   `type: value` (`getPossibleEventMessages` in `@sentry/core`), so the
+ *   pattern admits the bare value and the browser SDK's
+ *   `Non-Error promise rejection captured with value:` wrapper, with or
+ *   without its `UnhandledRejection:` type, and nothing before or after.
+ *   Any other non-Error rejection, including a different
+ *   `Object Not Found` value, still reaches Sentry.
  */
 export const SENTRY_IGNORE_ERRORS: Array<string | RegExp> = [
   /Failed to execute 'selectNode' on 'Range'/,
   /Clerk: Failed to load Clerk (?:JS|UI), failed to load script:/,
-  /Object Not Found Matching Id:\d+, MethodName:\w+, ParamCount:\d+/,
+  /^(?:(?:UnhandledRejection: )?Non-Error promise rejection captured with value: )?Object Not Found Matching Id:\d+, MethodName:\w+, ParamCount:\d+$/,
 ]
 
 /**

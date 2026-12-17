@@ -753,8 +753,13 @@ describe('SENTRY_IGNORE_ERRORS', () => {
   })
 
   it("matches an email link scanner's rejection (BP-W, #576)", () => {
-    // The event's message as Sentry records it, then its type-prefixed
-    // form; the scanner also reports other method names.
+    // Sentry tests the bare value, the exception value and `type: value`;
+    // the scanner also reports other method names.
+    expect(
+      matches(
+        'Object Not Found Matching Id:3, MethodName:update, ParamCount:4',
+      ),
+    ).toBe(true)
     expect(
       matches(
         'Non-Error promise rejection captured with value: Object Not Found Matching Id:1, MethodName:update, ParamCount:4',
@@ -783,6 +788,18 @@ describe('SENTRY_IGNORE_ERRORS', () => {
     expect(
       matches(
         'object not found matching id:1, methodname:update, paramcount:4',
+      ),
+    ).toBe(false)
+    // Anchored at both ends: trailing or foreign leading text is another
+    // rejection and stays tracked.
+    expect(
+      matches(
+        'Non-Error promise rejection captured with value: Object Not Found Matching Id:1, MethodName:update, ParamCount:4ms',
+      ),
+    ).toBe(false)
+    expect(
+      matches(
+        'Error: Object Not Found Matching Id:1, MethodName:update, ParamCount:4',
       ),
     ).toBe(false)
   })
