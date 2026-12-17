@@ -514,8 +514,10 @@ const SETTLED_BUILD_REPLY = 'corvus-build-reply-settled'
  * focused citation keeps focus and an open link confirmation stays open
  * (#614 review).
  *
- * Streamdown's default rehype plugins, and so its default sanitize schema,
- * stand.
+ * The rehype plugins are not this view's: `CorvusChat` passes every reply
+ * the same module-scope `CORVUS_REHYPE_PLUGINS` (Streamdown's defaults
+ * without harden, #626), so Streamdown's default sanitize schema stands here
+ * too.
  *
  * Nothing here moves focus. When a copy is hidden while one of its controls,
  * such as its Copy Code button, has focus, `useReplyFocusRescue` in

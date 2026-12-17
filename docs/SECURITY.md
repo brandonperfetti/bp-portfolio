@@ -483,6 +483,33 @@ stay there.
   server-resolved path (a bare URL in a title still appears as quoted text)
   [source: `src/lib/ai/pageContext.ts`, `src/lib/ai/groundedSystem.ts`,
   `src/app/api/ai/chat/route.test.ts`].
+- **A reply's markup is sanitized, loads nothing, and links through our
+  classifier (#626).** Model-written HTML passes Streamdown's sanitize
+  schema, which drops scripts, frames, `style` and `on*` handlers.
+  `rehype-harden` is not in the pipeline: `resolveCorvusLink` decides every
+  link, on the URL the browser resolves (`new URL(href, page URL)`), not on
+  the raw string, since the parser strips tabs, newlines and leading
+  controls that a prefix check cannot see. Anything not positively this
+  site keeps a confirmation, and so does a same-site URL whose normalized
+  pathname starts with `//` (Next's full-page fallback would load the bare
+  pathname as protocol-relative) or that carries a username or password.
+  An internal link renders and navigates to that resolved URL, never the raw
+  `href`, and `router.push` only ever receives a string that starts with
+  exactly one `/`, or with `?` or `#`, and that parses on a fixed origin to
+  the same origin with no `//` pathname (`isRouterPath`); the call asserts it
+  and falls back to the confirmation. What is tested is two things. The unit
+  tests run every string the router could get through a hand-written model
+  of Next's fallback, not Next itself. `e2e/corvus-reply-links.spec.ts`
+  clicks internal and hostile reply links on a production build, through
+  Next's real `router.push`, and fails on any request to the hostile host or
+  any top-level navigation off the app's origin. The confirmation shows the
+  resolved host and URL and opens the resolved URL. A reply
+  image, `data:` included, renders as its alt text, so a reply never makes
+  the reader's browser fetch from any server. Mechanism: `docs/AI.md` § No
+  `rehype-harden`, and images as alt text [source:
+  `src/components/corvus/replyMarkdown.tsx`; pinned in
+  `src/components/CorvusChat.linkSafety.test.tsx`; the link clicks and the
+  confirmation's host also in `e2e/corvus-reply-links.spec.ts`].
 - **bpOS cross-origin contact form (#571).** `/api/contact` alone reads
   `BPOS_CONTACT_ALLOWED_ORIGINS`, a comma-separated subset of the approved
   bpOS `https:` origins, matched verbatim against the `Origin` header with

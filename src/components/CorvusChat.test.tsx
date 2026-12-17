@@ -9,6 +9,7 @@ import {
   remarkHideDuplicateBuildChart,
   remarkPluginsForBuildReply,
 } from '@/components/corvus/duplicateBuildChart'
+import { CORVUS_REHYPE_PLUGINS } from '@/components/corvus/replyMarkdown'
 import { activityResponse } from '@/lib/ai/build/contract'
 import { BuildShippingResult } from '@/components/corvus/BuildShippingResult'
 import okActivity from '@/lib/ai/build/fixtures/corvus-activity.v1.ok.json'
@@ -76,6 +77,7 @@ const streamdownPlugins = vi.hoisted(() => ({
   rehype: undefined as unknown,
 }))
 vi.mock('streamdown', () => ({
+  defaultRehypePlugins: {},
   defaultRemarkPlugins: {},
   Streamdown: ({
     children,
@@ -370,8 +372,9 @@ describe('CorvusChat', () => {
     const plugins = streamdownPlugins.last as unknown[]
     expect(plugins).toContainEqual([remarkHideDuplicateBuildChart, figure])
     expect(plugins).toBe(remarkPluginsForBuildReply(figure))
-    // Streamdown's default rehype plugins, and its sanitize schema, stand.
-    expect(streamdownPlugins.rehype).toBeUndefined()
+    // Every reply, Build or not, gets the one module-scope rehype list:
+    // Streamdown's defaults without harden (#626), its sanitize schema intact.
+    expect(streamdownPlugins.rehype).toBe(CORVUS_REHYPE_PLUGINS)
     expect(screen.getByText(/A real answer/)).toHaveTextContent(
       'The source is Build.',
     )
@@ -413,7 +416,7 @@ describe('CorvusChat', () => {
 
     expect(screen.getByText(/xychart-beta/)).toBeInTheDocument()
     expect(streamdownPlugins.last).toBeUndefined()
-    expect(streamdownPlugins.rehype).toBeUndefined()
+    expect(streamdownPlugins.rehype).toBe(CORVUS_REHYPE_PLUGINS)
 
     chatState.status = 'ready'
     rerender(<CorvusChat />)
