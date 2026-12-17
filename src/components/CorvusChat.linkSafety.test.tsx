@@ -53,6 +53,22 @@ vi.mock('ai', () => ({
   DefaultChatTransport: vi.fn(),
 }))
 const push = vi.fn()
+
+/**
+ * Where Next 16.4.6 really sends a `router.push` argument: resolved against
+ * the page; another origin is a document load of `url.href`; on the same
+ * origin, a fallback document load `location.assign`s
+ * `pathname + search + hash`, which the browser parses AGAIN
+ * (`app-router-instance.js`, `app-router-state.js`
+ * `completeHardNavigation`, `app-router.js`). The second parse is the one a
+ * `//` pathname escapes through. The test's own oracle; the same one
+ * `src/lib/ai/linkSafety.test.ts` uses.
+ */
+function nextFallbackDestination(pushArg: string, page: string): URL {
+  const url = new URL(pushArg, page)
+  if (url.origin !== new URL(page).origin) return url
+  return new URL(url.pathname + url.search + url.hash, page)
+}
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace: vi.fn(), prefetch: vi.fn() }),
 }))
@@ -86,6 +102,15 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // #626 re-review: every string any test in this file handed the router,
+  // followed through what Next does with it, stays on the page's origin.
+  for (const [arg] of push.mock.calls) {
+    expect(typeof arg).toBe('string')
+    expect(String(arg)).toMatch(/^(?:\/(?![/\\])|[?#])/)
+    expect(
+      nextFallbackDestination(String(arg), window.location.href).origin,
+    ).toBe(window.location.origin)
+  }
   vi.unstubAllGlobals()
   if (ORIGINAL_SITE_URL === undefined) {
     delete process.env.NEXT_PUBLIC_SITE_URL
@@ -136,11 +161,24 @@ describe('CorvusChat internal citations (#158 AC1)', () => {
       ) as ChatState['messages'][number],
     ]
     render(<CorvusChat />)
+    // jsdom has no navigation; stop the document load after React has seen
+    // the click.
+    const stopNavigation = (event: Event) => event.preventDefault()
+    window.addEventListener('click', stopNavigation)
 
-    await userEvent.click(screen.getByRole('link', { name: 'the tech page' }))
+    try {
+      const link = screen.getByRole('link', { name: 'the tech page' })
+      expect(link.getAttribute('href')).toBe('https://example-site.test/tech')
+      await userEvent.click(link)
+    } finally {
+      window.removeEventListener('click', stopNavigation)
+    }
 
+    // The configured site from this page's origin is another internal origin:
+    // a same-tab document load of the absolute URL, with no confirmation, and
+    // the router never sees it (#626 re-review).
     expect(externalModal()).toBeNull()
-    expect(push).toHaveBeenCalledWith('https://example-site.test/tech')
+    expect(push).not.toHaveBeenCalled()
     expect(openSpy).not.toHaveBeenCalled()
   })
 
@@ -201,6 +239,8 @@ describe('CorvusChat external links (#158 AC2)', () => {
       screen.getByText("You're about to visit an external website."),
     ).toBeTruthy()
     expect(screen.getByText('https://vercel.com/docs')).toBeTruthy()
+    // The resolved host, named on its own (#626 re-review).
+    expect(screen.getByText('vercel.com')).toBeTruthy()
     // The internal citation beside it is an anchor, and never named here.
     expect(screen.queryByText('/tech')).toBeNull()
   })
@@ -593,22 +633,28 @@ describe('CorvusChat reply links without rehype-harden (#626)', () => {
       'Not <a href="/\\example.test/x">slashed</a>.',
     ],
   ])(
-    'hands %s to classifyCorvusLink with its address intact, as an external link',
+    'hands %s to the link decision with its address intact, as an external link',
     async (href, name, markdown) => {
       renderReply(markdown)
 
-      // `classifyCorvusLink` treats both as another origin, so each keeps a
-      // confirmation instead of becoming a same-tab anchor.
+      // Both resolve to another origin, so each keeps a confirmation instead
+      // of becoming a same-tab anchor.
       expect(screen.queryByRole('link', { name })).toBeNull()
       const trigger = screen.getByRole('button', { name })
       expect(trigger.getAttribute('data-corvus-link')).toBe('external')
 
+      // The dialog names, and Open link opens, the resolved URL and its host,
+      // not the href as written (#626 re-review).
+      const resolved = new URL(href, window.location.href)
+      expect(resolved.host).toBe('example.test')
       await userEvent.click(trigger)
       expect(externalModal()).not.toBeNull()
-      expect(screen.getByText(href)).toBeTruthy()
+      expect(screen.getByText(resolved.href)).toBeTruthy()
+      expect(screen.getByText('example.test')).toBeTruthy()
+      expect(screen.queryByText(href)).toBeNull()
       await userEvent.click(screen.getByRole('button', { name: 'Open link' }))
       expect(openSpy).toHaveBeenCalledWith(
-        href,
+        resolved.href,
         '_blank',
         'noopener,noreferrer',
       )
@@ -731,26 +777,122 @@ describe('CorvusChat reply links are decided on the resolved URL (#626 review)',
     await userEvent.click(link)
     expect(push).toHaveBeenCalledWith('/tech')
   })
+})
 
-  it('never hands the router a same-site path that reads as protocol-relative', async () => {
-    // `/.//example.test/x` is a path on this site whose normalized pathname
-    // is `//example.test/x`. Handed to the router as a bare path, that string
-    // would read as another origin, so it goes as the absolute URL instead.
+/**
+ * #626 re-review, blocking. A same-origin URL whose normalized pathname
+ * starts with `//` is a path on this site, but a plain click used to hand it
+ * to the router, and Next's full-page fallback strips the origin and
+ * `location.assign`s the bare pathname, which reads as protocol-relative and
+ * leaves the site. Now it is not internal: no anchor, no push, and the
+ * external confirmation names where it resolves.
+ */
+describe('CorvusChat reply links with a // pathname (#626 re-review)', () => {
+  it.each([
+    ['a single-dot segment', '<a href="/.//example.test/x">far</a>'],
+    ['a double-dot segment', '<a href="/..//example.test/x">far</a>'],
+    ['a segment and a double dot', '<a href="/a/..//example.test/x">far</a>'],
+    ['an encoded single dot', '<a href="/%2e//example.test/x">far</a>'],
+    ['an encoded double dot', '<a href="/%2E%2E//example.test/x">far</a>'],
+    ['a dot and a tab entity', '<a href="/.&#9;//example.test/x">far</a>'],
+    ['a dot and an LF entity', '<a href="/.&#10;//example.test/x">far</a>'],
+    ['a dot and a literal tab', '<a href="/.\t//example.test/x">far</a>'],
+    ['a dot and a literal CRLF', '<a href="/.\r\n//example.test/x">far</a>'],
+    [
+      'a dot segment and a tab between slashes',
+      '<a href="/./&#9;/example.test/x">far</a>',
+    ],
+    ['a dot and a backslash', '<a href="/.\\/example.test/x">far</a>'],
+    [
+      'a double dot and two backslashes',
+      '<a href="/..\\\\example.test/x">far</a>',
+    ],
+    ['a leading C0 control', '<a href="&#1;/..//example.test/x">far</a>'],
+    ['markdown', '[far](/.//example.test/x)'],
+    ['markdown with a double dot', '[far](/..//example.test/x)'],
+  ])('confirms a link with %s', async (_label, markup) => {
+    renderReply(`Not ${markup}.`)
+
+    expect(screen.queryByRole('link', { name: 'far' })).toBeNull()
+    expect(replyBody().querySelector('a[href]')).toBeNull()
+    const trigger = screen.getByRole('button', { name: 'far' })
+    expect(trigger.getAttribute('data-corvus-link')).toBe('external')
+
+    await userEvent.click(trigger)
+    expect(externalModal()).not.toBeNull()
+    expect(push).not.toHaveBeenCalled()
+    // It really is the dangerous class: a URL on this site whose pathname
+    // reads as another host once the origin is stripped.
     const resolved = `${window.location.origin}//example.test/x`
-    expect(new URL('/.//example.test/x', window.location.href).href).toBe(
-      resolved,
+    expect(new URL(resolved).pathname).toBe('//example.test/x')
+    expect(nextFallbackDestination(resolved, window.location.href).host).toBe(
+      'example.test',
     )
-    renderReply('See <a href="/.//example.test/x">dots</a>.')
+    // The dialog names the resolved URL and its host, and opens that URL.
+    expect(screen.getByText(resolved)).toBeTruthy()
+    expect(screen.getByText(window.location.host)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Open link' }))
+    expect(push).not.toHaveBeenCalled()
+    expect(openSpy).toHaveBeenCalledWith(
+      resolved,
+      '_blank',
+      'noopener,noreferrer',
+    )
+  })
 
-    const link = screen.getByRole('link', { name: 'dots' })
-    expect(link.getAttribute('data-corvus-link')).toBe('internal')
-    expect(link.getAttribute('href')).toBe(resolved)
+  it('confirms a same-site link with userinfo', async () => {
+    const href = `${window.location.protocol}//user@${window.location.host}/tech`
+    renderReply(`Not [far](${href}).`)
 
-    await userEvent.click(link)
-    expect(push).toHaveBeenCalledWith(resolved)
-    expect(
-      new URL(String(push.mock.calls[0]?.[0]), window.location.href).origin,
-    ).toBe(window.location.origin)
+    expect(screen.queryByRole('link', { name: 'far' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'far' }))
+    expect(externalModal()).not.toBeNull()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['/tech', '/tech'],
+    ['/uses/../tech', '/tech'],
+    ['&#1;/uses/./../tech', '/tech'],
+    ['/%09/example.test/x', '/%09/example.test/x'],
+    ['/./%2F/example.test/x', '/%2F/example.test/x'],
+    ['/%5Cexample.test/x', '/%5Cexample.test/x'],
+    ['/tech?', '/tech?'],
+    ['/tech#', '/tech#'],
+    ['#top', '#top'],
+    ['#', '#'],
+    ['?q=corvus', '?q=corvus'],
+    ['?', '?'],
+  ])(
+    'pushes %j as %j, which Next cannot read as another origin',
+    async (href, pushed) => {
+      renderReply(`See <a href="${href}">here</a>.`)
+
+      const link = screen.getByRole('link', { name: 'here' })
+      expect(link.getAttribute('data-corvus-link')).toBe('internal')
+      await userEvent.click(link)
+
+      expect(externalModal()).toBeNull()
+      expect(push).toHaveBeenCalledTimes(1)
+      const arg = String(push.mock.calls[0]?.[0])
+      expect(arg).toBe(pushed)
+      // Followed through what Next does with it: one `/`, `?` or `#` first,
+      // and the destination is the origin it was classified on.
+      expect(arg.startsWith('//')).toBe(false)
+      expect(new URL(arg, window.location.href).origin).toBe(
+        window.location.origin,
+      )
+      expect(nextFallbackDestination(arg, window.location.href).origin).toBe(
+        window.location.origin,
+      )
+    },
+  )
+
+  it('pushes a same-origin absolute link as its path', async () => {
+    renderReply(`See <a href="${window.location.origin}/tech?">here</a>.`)
+
+    await userEvent.click(screen.getByRole('link', { name: 'here' }))
+    expect(push).toHaveBeenCalledWith('/tech?')
   })
 })
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   classifyCorvusLink,
   isInternalCorvusLink,
+  isRouterPath,
   resolveCorvusLink,
   STREAMDOWN_INCOMPLETE_LINK,
 } from '@/lib/ai/linkSafety'
@@ -186,6 +187,7 @@ describe('isInternalCorvusLink decides on the resolved URL (#626 review)', () =>
     expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
       kind: 'internal',
       href: '/%09/evil.test/x',
+      navigation: 'router',
     })
   })
 
@@ -235,24 +237,40 @@ describe('resolveCorvusLink', () => {
     expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
       kind: 'internal',
       href: target,
+      navigation: 'router',
     })
   })
 
-  it('keeps another internal origin absolute', () => {
+  it('keeps a bare ? or # the parser keeps', () => {
+    for (const [href, target] of [
+      ['/tech?', '/tech?'],
+      ['/tech#', '/tech#'],
+      ['/tech?#', '/tech?#'],
+      ['?', '?'],
+      ['#', '#'],
+      ['https://example-site.test/tech?', '/tech?'],
+    ]) {
+      expect(new URL(href, PAGE).href.endsWith(target.slice(-1))).toBe(true)
+      expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
+        kind: 'internal',
+        href: target,
+        navigation: 'router',
+      })
+    }
+  })
+
+  it('leaves another internal origin to the browser, never the router', () => {
     // A link to the configured site from a preview deploy goes to the
-    // configured site, as `router.push` of the absolute URL always did.
+    // configured site as a document load: the router only ever gets a path
+    // on the page's own origin (#626 re-review).
     expect(
       resolveCorvusLink('https://example-site.test/tech', {
         currentUrl: 'https://preview.test/corvus',
       }),
-    ).toEqual({ kind: 'internal', href: 'https://example-site.test/tech' })
-  })
-
-  it('never returns a path that reads as protocol-relative', () => {
-    expect(new URL('/.//evil.test/x', PAGE).pathname).toBe('//evil.test/x')
-    expect(resolveCorvusLink('/.//evil.test/x', { currentUrl: PAGE })).toEqual({
+    ).toEqual({
       kind: 'internal',
-      href: 'https://example-site.test//evil.test/x',
+      href: 'https://example-site.test/tech',
+      navigation: 'document',
     })
   })
 
@@ -260,19 +278,47 @@ describe('resolveCorvusLink', () => {
     expect(resolveCorvusLink('/tech')).toEqual({
       kind: 'internal',
       href: '/tech',
+      navigation: 'router',
     })
   })
 
   it.each([
-    ['//evil.test/x', 'external'],
-    ['/\t/evil.test/x', 'external'],
-    ['https://vercel.com/docs', 'external'],
     ['mailto:brandon@example-site.test', 'mailto'],
     ['tel:+15550100', 'tel'],
   ] as const)('leaves %j as written for its %s confirmation', (href, kind) => {
     expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
       kind,
       href,
+    })
+  })
+
+  it.each([
+    ['//evil.test/x', 'https://evil.test/x', 'evil.test'],
+    ['/\t/evil.test/x', 'https://evil.test/x', 'evil.test'],
+    ['\\\\evil.test/x', 'https://evil.test/x', 'evil.test'],
+    ['https://vercel.com/docs', 'https://vercel.com/docs', 'vercel.com'],
+    ['HTTPS://Vercel.COM/docs', 'https://vercel.com/docs', 'vercel.com'],
+  ])(
+    'names the resolved destination of %j for its external confirmation',
+    (href, resolved, host) => {
+      // The dialog shows, and Open link opens, the URL the browser would
+      // visit, not the string as written (#626 re-review).
+      expect(new URL(href, PAGE).href).toBe(resolved)
+      expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
+        kind: 'external',
+        href: resolved,
+        host,
+      })
+    },
+  )
+
+  it('leaves an external href it cannot resolve to http(s) as written', () => {
+    expect(
+      resolveCorvusLink('ftp://files.test/x', { currentUrl: PAGE }),
+    ).toEqual({ kind: 'external', href: 'ftp://files.test/x' })
+    expect(resolveCorvusLink('https://', { currentUrl: PAGE })).toEqual({
+      kind: 'external',
+      href: 'https://',
     })
   })
 
@@ -330,5 +376,218 @@ describe('classifyCorvusLink', () => {
     // Same direction as `isInternalCorvusLink`: anything unrecognised keeps
     // its confirmation rather than being waved through.
     expect(classifyCorvusLink(href)).toBe('external')
+  })
+})
+
+/**
+ * What Next 16.4.6 does with a `router.push` argument, as far as where it
+ * lands: `new URL(addBasePath(href), location.href)` in the router instance;
+ * a URL on another origin is a document load of `url.href`; a same-origin URL
+ * the router falls back to loading becomes `createHrefFromUrl(url)` —
+ * `pathname + search + hash`, origin stripped — and is handed to
+ * `location.assign`, which parses it AGAIN against the page
+ * (`app-router-state.js` `completeHardNavigation`, `app-router.js`
+ * `pushRef.mpaNavigation`). The second parse is the one a `//` pathname
+ * escapes through. This is the test's own oracle; it does not call the code
+ * under test.
+ */
+function nextFallbackDestination(pushArg: string, page: string): URL {
+  const url = new URL(pushArg, page)
+  if (url.origin !== new URL(page).origin) return url
+  return new URL(url.pathname + url.search + url.hash, page)
+}
+
+/**
+ * Same-site hrefs whose normalized pathname starts with `//`, each with what
+ * makes it one. Shared by the confirmation cases and the router property.
+ */
+const DOUBLE_SLASH_PATHNAMES: Array<[string, string]> = [
+  ['/.//evil.test/x', 'a single-dot segment'],
+  ['/..//evil.test/x', 'a double-dot segment'],
+  ['/x/..//evil.test/x', 'a segment and a double-dot'],
+  ['/./..//evil.test/x', 'both dot segments'],
+  ['/%2e//evil.test/x', 'an encoded single dot'],
+  ['/%2E%2E//evil.test/x', 'an encoded double dot'],
+  ['/.%2e//evil.test/x', 'a half-encoded double dot'],
+  ['/.\t//evil.test/x', 'a dot, then a tab'],
+  ['/.\n//evil.test/x', 'a dot, then an LF'],
+  ['/.\r\n//evil.test/x', 'a dot, then a CRLF'],
+  ['/./\t/evil.test/x', 'a dot segment and a tab between slashes'],
+  ['/.\t\n/\t/evil.test/x', 'a dot with tabs and an LF'],
+  ['/.\\/evil.test/x', 'a dot, then a backslash'],
+  ['/..\\\\evil.test/x', 'a double dot and two backslashes'],
+  ['/./\\evil.test/x', 'a dot segment, then a backslash'],
+  ['\t/.//evil.test/x', 'a leading tab and a dot segment'],
+  ['\u0001/..//evil.test/x', 'a leading C0 control and a double dot'],
+  ['https://example-site.test//evil.test/x', 'an absolute // pathname'],
+  ['https://example-site.test/.//evil.test/x', 'an absolute dot segment'],
+  ['https://example-site.test/a/..//evil.test/x', 'an absolute double dot'],
+]
+
+/**
+ * #626 re-review, blocking. A same-origin URL whose normalized pathname
+ * starts with `//` is a path on this site, but Next's full-page fallback
+ * strips its origin and `location.assign`s the bare pathname, which reads as
+ * protocol-relative and leaves the site. Corvus never legitimately cites such
+ * a path, so it is not internal at all: it gets the external confirmation.
+ */
+describe('a same-site URL with a // pathname is not internal (#626 re-review)', () => {
+  const PAGE = 'https://example-site.test/articles/one'
+  const ORIGIN = 'https://example-site.test'
+
+  it.each(DOUBLE_SLASH_PATHNAMES)('confirms %j (%s)', (href) => {
+    // The case is the dangerous class: the URL itself is on this site, and
+    // only its pathname reads as another host.
+    const resolved = new URL(href, PAGE)
+    expect(resolved.origin).toBe(ORIGIN)
+    expect(resolved.pathname.startsWith('//')).toBe(true)
+    expect(nextFallbackDestination(resolved.href, PAGE).host).toBe('evil.test')
+
+    expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
+      kind: 'external',
+      href: resolved.href,
+      host: 'example-site.test',
+    })
+    expect(resolveCorvusLink(href)).toMatchObject({ kind: 'external' })
+    expect(isInternalCorvusLink(href, { currentUrl: PAGE })).toBe(false)
+    expect(classifyCorvusLink(href, { currentUrl: PAGE })).toBe('external')
+  })
+
+  it('keeps an encoded slash a path on this site, as the parser does', () => {
+    // `%2F` is not a path separator to the parser, so `/./%2F/host` resolves
+    // to the single-slash pathname `/%2F/host`, and it stays that way
+    // through the router's second parse.
+    const href = '/./%2F/evil.test/x'
+    expect(new URL(href, PAGE).pathname).toBe('/%2F/evil.test/x')
+    expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
+      kind: 'internal',
+      href: '/%2F/evil.test/x',
+      navigation: 'router',
+    })
+    expect(nextFallbackDestination('/%2F/evil.test/x', PAGE).origin).toBe(
+      ORIGIN,
+    )
+  })
+
+  it.each([
+    ['https://user@example-site.test/tech', 'a username'],
+    ['https://:secret@example-site.test/tech', 'a password'],
+    ['https://user:secret@example-site.test/tech', 'both'],
+  ])('confirms a same-site URL with userinfo: %j (%s)', (href) => {
+    expect(new URL(href).origin).toBe(ORIGIN)
+    expect(resolveCorvusLink(href, { currentUrl: PAGE })).toMatchObject({
+      kind: 'external',
+      host: 'example-site.test',
+    })
+  })
+})
+
+/**
+ * #626 re-review, blocking. The router test used to stop at the mock. This
+ * follows the string `router.push` receives through what Next does with it
+ * ({@link nextFallbackDestination}) and asserts it lands on the origin it was
+ * classified on, for every internal case these tests know.
+ */
+describe('the router target cannot be reinterpreted (#626 re-review)', () => {
+  const PAGES = [
+    'https://example-site.test/',
+    'https://example-site.test/articles/one?ref=x#top',
+    'https://preview.test/corvus',
+  ]
+  const INTERNAL = [
+    '/tech',
+    '/',
+    '/articles/from-neon-to-supabase',
+    '/uses/../tech',
+    '/%2e%2e/tech',
+    '/./tech',
+    '\u0001/tech',
+    '\t/tech',
+    '/te\tch',
+    '/%09/evil.test/x',
+    '/%2F/evil.test/x',
+    '/./%2F/evil.test/x',
+    '/%5Cexample.test/x',
+    '/tech?',
+    '/tech#',
+    '/tech?q=a\\b',
+    '#top',
+    '#',
+    '?',
+    '?q=corvus',
+    '?q=corvus#top',
+    'https://example-site.test/tech?a=1#b',
+    'https://example-site.test/tech?',
+    'https://preview.test/tech',
+    'HTTPS://EXAMPLE-SITE.TEST/tech',
+  ]
+
+  // The `//` cases are in the corpus too: whatever they are classified as,
+  // nothing internal may land anywhere but the origin it was classified on.
+  const CORPUS = [...INTERNAL, ...DOUBLE_SLASH_PATHNAMES.map(([href]) => href)]
+
+  for (const page of PAGES) {
+    it.each(CORPUS)(
+      `lands %j on the classified origin from ${page}`,
+      (href) => {
+        const target = resolveCorvusLink(href, { currentUrl: page })
+        if (target.kind !== 'internal') return
+        const classified = new URL(href, page).origin
+
+        if (target.navigation === 'document') {
+          // A document load of an absolute URL on another internal origin: the
+          // router is not involved, and the browser parses it once.
+          expect(new URL(target.href).origin).toBe(classified)
+          expect(classified).not.toBe(new URL(page).origin)
+          return
+        }
+
+        // Where Next really sends it first, so a failure names the escape.
+        expect(nextFallbackDestination(target.href, page).origin).toBe(
+          classified,
+        )
+        expect(new URL(target.href, page).origin).toBe(classified)
+        expect(classified).toBe(new URL(page).origin)
+        expect(target.href).toMatch(/^(?:\/(?![/\\])|[?#])/)
+        expect(target.href.startsWith('//')).toBe(false)
+      },
+    )
+  }
+
+  it('classifies the expected cases as router navigations', () => {
+    // Guard against the loop above passing vacuously.
+    const page = PAGES[1] as string
+    const routed = INTERNAL.filter(
+      (href) =>
+        resolveCorvusLink(href, { currentUrl: page }).kind === 'internal',
+    )
+    expect(routed).toHaveLength(INTERNAL.length - 1)
+  })
+})
+
+/**
+ * The invariant `CorvusReplyLink` asserts before every `router.push`.
+ */
+describe('isRouterPath', () => {
+  it.each(['/', '/tech', '/tech?a#b', '?', '?q=1', '#', '#top', '/%2F/x'])(
+    'accepts %j',
+    (value) => {
+      expect(isRouterPath(value)).toBe(true)
+    },
+  )
+
+  it.each([
+    '',
+    '//evil.test/x',
+    '/\\evil.test/x',
+    'https://example-site.test/tech',
+    'tech',
+    ' /tech',
+    '/\t/evil.test/x',
+    '/\n/evil.test/x',
+    '/te\u0000ch',
+    '\\/evil.test/x',
+  ])('refuses %j', (value) => {
+    expect(isRouterPath(value)).toBe(false)
   })
 })

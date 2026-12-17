@@ -226,12 +226,13 @@ rendered by streamdown), so the Storybook a11y addon gates it and the focus,
 trap and page-hiding behaviour — open **and close** — is asserted in a real
 browser rather than only in jsdom.
 
-| Kind               | Renders    | Plain click                              |
-| ------------------ | ---------- | ---------------------------------------- |
-| internal           | `<a href>` | `router.push` — same tab, in-app         |
-| external `http(s)` | `<button>` | confirm, then `window.open(…, '_blank')` |
-| `mailto:` / `tel:` | `<button>` | confirm, then `window.open(…, '_self')`  |
-| no `href` (#626)   | `<span>`   | nothing                                  |
+| Kind                          | Renders    | Plain click                                     |
+| ----------------------------- | ---------- | ----------------------------------------------- |
+| internal, this page's origin  | `<a href>` | `router.push(path)` — same tab, in-app          |
+| internal, another site origin | `<a href>` | the browser loads the absolute URL, same tab    |
+| external `http(s)`            | `<button>` | confirm, then `window.open(resolved, '_blank')` |
+| `mailto:` / `tel:`            | `<button>` | confirm, then `window.open(…, '_self')`         |
+| no `href` (#626)              | `<span>`   | nothing                                         |
 
 The internal `href` is **real**, not decorative, and modified clicks
 (⌘/Ctrl/Shift/Alt, or any non-primary button) are left to the browser — which
@@ -268,15 +269,45 @@ Deciding on the resolved URL closes the class: `//host`, `/\host`,
 the confirmation. An encoded `%09` is not stripped, so `/%09/host` is a path on
 this site and stays internal.
 
+**Two same-site URLs are still not internal (#626 re-review).** A URL whose
+normalized pathname starts with `//` (`/.//host/x`, `/..//host/x`,
+`/%2e//host/x`, and the same with the tabs, newlines and backslashes the parser
+drops or turns into slashes) is a path on this site, but Next 16.4.6's
+full-page fallback strips the origin and `location.assign`s the bare pathname,
+which reads as protocol-relative and leaves the site
+(`next/dist/client/components/app-router-state.js` `completeHardNavigation`,
+`app-router.js` `pushRef.mpaNavigation`). Corvus never cites such a path, so it
+gets the external confirmation. A same-site URL with a username or password is
+never a citation either, and gets the same. An encoded slash is not a
+separator to the parser, so `/./%2F/host` is the single-slash path
+`/%2F/host` and stays internal.
+
 **An internal link renders and navigates to that resolved URL**, never the raw
-`href`, so the `<a href>`, the `router.push` and the classification all name
-one destination: `pathname + search + hash` on the current origin (`#…` and
-`?…` keep their document-relative form). Two cases stay absolute: a link to
-another internal origin (the configured site, from a preview deploy), as
-`router.push` of the absolute URL always did, and a same-site path whose
-normalized pathname starts with `//` (`/.//host/x`), which would read as
-protocol-relative if handed over as a bare path. A confirmed link keeps its
-`href` as written.
+`href`, so the `<a href>`, the navigation and the classification all name one
+destination. On the page's own origin the target is the resolved `href` with
+the origin sliced off (`url.href.slice(url.origin.length)`), so a bare `?` or
+`#` survives; a `#…` or `?…` link keeps its document-relative form from that
+same string. **`router.push` only ever receives a string that starts with
+exactly one `/`, or with `?` or `#`** (`isRouterPath`): `resolveCorvusLink`
+returns nothing else for the router, and `CorvusReplyLink` asserts it again at
+the call, falling back to the confirmation if it ever fails. A link to another
+internal origin (the configured site, from a preview deploy) is not pushed at
+all: the anchor keeps the absolute URL and the browser loads it.
+
+**What is tested.** `src/lib/ai/linkSafety.test.ts` follows every router target
+through a model of what Next does with it (resolve against the page, then, on
+the same origin, parse `pathname + search + hash` again, as the fallback's
+`location.assign` does) and asserts it lands on the origin it was classified
+on, from three page URLs, over the internal cases and every `//`-pathname
+input. `CorvusChat.linkSafety.test.tsx` applies the same check to every
+`router.push` any test in the file makes, and asserts each `//`-pathname input
+renders no anchor, pushes nothing and opens only after confirmation.
+
+**The confirmation names the resolved destination.** For an `http(s)` link the
+dialog shows the resolved host on its own line and the resolved URL under it,
+and Open link opens that resolved URL with `noopener,noreferrer`, never the
+`href` as written. Anything that does not resolve to `http(s)` with a host is
+shown and opened as written.
 
 Everything else is external, including every non-`http(s)` scheme. That is a
 deliberate divergence from `isExternalHref`, which counts `mailto:`/`tel:` as
@@ -329,8 +360,9 @@ CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
   `defaultRehypePlugins` without the `harden` entry, filtered rather than
   copied, so `raw` and the sanitize schema follow an upgrade.
   `replyMarkdown.test.ts` pins the export's keys, so a rename fails there
-  instead of letting harden back in. `classifyCorvusLink` now decides every
-  link sanitize keeps. A link sanitize stripped (a streaming link, a
+  instead of letting harden back in. `resolveCorvusLink` now decides every
+  link sanitize keeps (`isInternalCorvusLink` and `classifyCorvusLink` are
+  thin views of it). A link sanitize stripped (a streaming link, a
   `javascript:` link) reaches `CorvusReplyLink` with no `href` and renders
   its text. `//host` keeps its host and gets the external confirmation.
   Internal anchors carry no `target`.

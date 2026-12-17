@@ -63,6 +63,20 @@ function firstUrl(...candidates: Array<string | undefined>): URL {
   return new URL(FALLBACK_BASE)
 }
 
+/** The base an href resolves against: the page URL, else the configured site. */
+function resolutionBase(options: InternalCorvusLinkOptions): {
+  base: URL
+  page: URL | undefined
+} {
+  let page: URL | undefined
+  try {
+    page = options.currentUrl ? new URL(options.currentUrl) : undefined
+  } catch {
+    page = undefined
+  }
+  return { base: page ?? firstUrl(getSiteUrl()), page }
+}
+
 /** An href that resolves to this site, with the base it resolved against. */
 interface ResolvedInternal {
   url: URL
@@ -94,13 +108,7 @@ function resolveInternal(
     return null
   }
 
-  let page: URL | undefined
-  try {
-    page = options.currentUrl ? new URL(options.currentUrl) : undefined
-  } catch {
-    page = undefined
-  }
-  const base = page ?? firstUrl(getSiteUrl())
+  const { base, page } = resolutionBase(options)
 
   let url: URL
   try {
@@ -113,6 +121,18 @@ function resolveInternal(
 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
 
+  // Credentials in a link are never a citation, and a host-looking prefix
+  // before an `@` is a classic way to disguise where a link goes.
+  if (url.username || url.password) return null
+
+  // A pathname that starts with `//` (`/.//host/x`, `/..//host/x`, `/%2e//`,
+  // with or without the tabs and backslashes the parser drops or turns into
+  // slashes) is a path on this site, but Next's full-page fallback strips the
+  // origin and `location.assign`s the bare pathname, which then reads as
+  // protocol-relative and leaves the site (#626 re-review). Corvus never cites
+  // such a path, so it is not internal: it keeps the confirmation.
+  if (url.pathname.startsWith('//')) return null
+
   const currentHost = options.currentHost ?? page?.host
   if ((currentHost && url.host === currentHost) || isInternalHost(url.host)) {
     return { url, base, form }
@@ -121,24 +141,76 @@ function resolveInternal(
 }
 
 /**
- * The string an internal link renders as its `href` and hands the router.
+ * Can this string be handed to `router.push` without leaving the page's
+ * origin, however the router reads it? (#626 re-review)
  *
- * @remarks Always derived from the resolved URL, never the raw href. A
- * fragment or query keeps its document-relative form, since neither can leave
- * the current document. A path on the current origin is
- * `pathname + search + hash`, unless the pathname itself begins with `//`
- * (`/.//host/x` normalizes to that): read again as a bare path, that string is
- * protocol-relative, so it goes absolute. Another internal origin (a link to
- * the configured site from a preview deploy) stays absolute, as
- * `router.push` of the absolute URL always did.
+ * @remarks Next 16 resolves a push against `location.href` and, when it falls
+ * back to a document load on the same origin, `location.assign`s
+ * `pathname + search + hash`, which the browser parses again. A string that
+ * starts with exactly one `/`, or with `?` or `#`, is the same path on the
+ * same origin through both parses. `//` and `/\` read as protocol-relative,
+ * and the parser strips ASCII tab, newline and leading C0 controls or spaces
+ * before it looks, so any C0 control, space or DEL anywhere fails too. A URL
+ * the parser serialized never contains one; this is the assertion that it
+ * did, made at the call, not a second classifier.
+ *
+ * @param target - The string about to be pushed.
+ * @returns True when it is a same-origin path, query or fragment.
  */
-function navigationTarget({ url, base, form }: ResolvedInternal): string {
-  if (form.startsWith('#') && url.hash) return url.hash
-  if (form.startsWith('?') && url.search) return url.search + url.hash
-  if (url.origin === base.origin && !url.pathname.startsWith('//')) {
-    return url.pathname + url.search + url.hash
+export function isRouterPath(target: string): boolean {
+  if (/[\u0000-\u0020\u007f]/.test(target)) return false
+  return /^(?:\/(?![/\\])|[?#])/.test(target)
+}
+
+/**
+ * How an internal link navigates, and the string it renders and acts on.
+ *
+ * @remarks On the page's own origin the target is `url.href` with the origin
+ * sliced off, so the path, query and fragment are exactly as the parser
+ * serialized them, a bare `?` or `#` included. A `?` or `#` link keeps its
+ * document-relative form from that same string, since neither can leave the
+ * current document. Another internal origin (a link to the configured site
+ * from a preview deploy) is left to the browser as a document load of the
+ * absolute URL; the router never sees it. The same-origin string is checked
+ * with {@link isRouterPath} before it is returned, and one that fails it is
+ * not internal.
+ */
+function navigationTarget({ url, base, form }: ResolvedInternal): {
+  href: string
+  navigation: 'router' | 'document'
+} | null {
+  if (url.origin !== base.origin) {
+    return { href: url.href, navigation: 'document' }
   }
-  return url.href
+  const rest = url.href.slice(url.origin.length)
+  let href = rest
+  if (form.startsWith('#')) href = rest.slice(rest.indexOf('#'))
+  else if (form.startsWith('?')) href = rest.slice(rest.indexOf('?'))
+  return isRouterPath(href) ? { href, navigation: 'router' } : null
+}
+
+/**
+ * Where an off-site link really goes, for its confirmation.
+ *
+ * @remarks Resolved against the same base as an internal link, so the dialog
+ * names, and Open link opens, the URL the browser would visit rather than
+ * the string as written (`//host/x`, `/<tab>/host/x`). Only an `http(s)` URL
+ * with a host is resolved; anything else stays as written, with no host.
+ */
+function externalTarget(
+  href: string | undefined,
+  options: InternalCorvusLinkOptions,
+): { kind: 'external'; href: string | undefined; host?: string } {
+  if (href === undefined) return { kind: 'external', href }
+  try {
+    const url = new URL(href, resolutionBase(options).base)
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && url.host) {
+      return { kind: 'external', href: url.href, host: url.host }
+    }
+  } catch {
+    // Not a URL the browser could open either; show it as written.
+  }
+  return { kind: 'external', href }
 }
 
 /**
@@ -179,6 +251,14 @@ function navigationTarget({ url, base, form }: ResolvedInternal): string {
  * that class, along with `//host` and `/\host`, which resolve off-site
  * too. An encoded `%09` is not stripped and stays a path on this site.
  *
+ * Two same-site URLs are still not internal (#626 re-review): one whose
+ * normalized pathname starts with `//` (`/.//host/x`, `/..//host/x`,
+ * `/%2e//host/x`), because Next's full-page fallback strips the origin and
+ * loads the bare pathname, which reads as protocol-relative; and one with
+ * userinfo (`https://user@this-site/x`), which is never a citation. Both keep
+ * the confirmation. An encoded slash (`/./%2F/host`) is not a separator to the
+ * parser and stays a single-slash path on this site.
+ *
  * Only the forms Corvus is asked to write are candidates at all: after the
  * parser's own stripping, an href must start with `/`, `#` or `?`, or carry a
  * scheme. A bare word (`tech`) or leading backslash (`\\host`) is not
@@ -212,6 +292,9 @@ function navigationTarget({ url, base, form }: ResolvedInternal): string {
  * click; guessing wrong toward `true` silently removes the warning this guard
  * exists for.
  *
+ * Answered by {@link resolveCorvusLink}, so it is exactly the `internal`
+ * kind a reply renders as a same-tab anchor.
+ *
  * @param href - The link target streamdown is about to open.
  * @param options - See {@link InternalCorvusLinkOptions}.
  * @returns True when the link stays on this site.
@@ -220,7 +303,7 @@ export function isInternalCorvusLink(
   href: string | null | undefined,
   options: InternalCorvusLinkOptions = {},
 ): boolean {
-  return resolveInternal(href, options) !== null
+  return resolveCorvusLink(href, options).kind === 'internal'
 }
 
 /**
@@ -257,26 +340,36 @@ export type CorvusLinkKind =
 /**
  * A Corvus reply link's kind, and the href to render and act on.
  *
- * @remarks For `internal`, the resolved destination (see
- * {@link resolveCorvusLink}); for the confirmed kinds, the href as written;
- * for `incomplete`, none.
+ * @remarks For `internal`, the resolved destination and how to reach it:
+ * `router` for a path on the page's origin, which always passes
+ * {@link isRouterPath}, and `document` for an absolute URL on another
+ * internal origin, which the browser loads itself. For `external`, the
+ * resolved URL and its host when it is `http(s)`, else the href as written.
+ * For `mailto` and `tel`, the href as written; for `incomplete`, none. See
+ * {@link resolveCorvusLink}.
  */
 export type CorvusLinkTarget =
-  | { kind: 'internal'; href: string }
-  | { kind: 'external' | 'mailto' | 'tel'; href: string | undefined }
+  | { kind: 'internal'; href: string; navigation: 'router' | 'document' }
+  | { kind: 'external'; href: string | undefined; host?: string }
+  | { kind: 'mailto' | 'tel'; href: string | undefined }
   | { kind: 'incomplete'; href: undefined }
 
 /**
  * Classify a link target in a Corvus reply, and name where it goes.
  *
- * @remarks Built ON the same resolution as {@link isInternalCorvusLink}:
- * that is the conservative "is this definitely this site" answer and stays
- * the only place the host rules live. This adds two things. It tells the
- * three flavours of "not this site" apart, so the confirmation can say
- * something true; anything it cannot positively identify as `mailto:`/`tel:`
- * is `external`. And for an internal link it returns the resolved,
- * normalized destination rather than the raw href (#626 review), so the
- * `<a href>`, the router call and the classification all name one URL.
+ * @remarks The one decision `CorvusReplyLink` acts on, and the one
+ * {@link isInternalCorvusLink} and {@link classifyCorvusLink} read their
+ * answers from, so the documented predicates are the production path. The
+ * host rules stay in the internal resolution above. This tells the three
+ * flavours of "not this site" apart, so the confirmation can say something
+ * true; anything it cannot positively identify as `mailto:`/`tel:` is
+ * `external`. For an internal link it returns the resolved, normalized
+ * destination rather than the raw href (#626 review), so the `<a href>`, the
+ * router call and the classification all name one URL, and it says whether
+ * the router or the browser makes the navigation: the router gets only a
+ * string that passes {@link isRouterPath}, and a same-origin target that
+ * would not is answered `external`. For an external `http(s)` link it
+ * returns the resolved URL and host the confirmation shows and opens.
  *
  * @param href - The link target.
  * @param options - See {@link InternalCorvusLinkOptions}.
@@ -293,7 +386,8 @@ export function resolveCorvusLink(
   }
 
   const internal = resolveInternal(href, options)
-  if (internal) return { kind: 'internal', href: navigationTarget(internal) }
+  const navigation = internal ? navigationTarget(internal) : null
+  if (navigation) return { kind: 'internal', ...navigation }
 
   const target = typeof href === 'string' ? href : undefined
 
@@ -304,13 +398,14 @@ export function resolveCorvusLink(
   if (scheme === 'mailto') return { kind: 'mailto', href: target }
   if (scheme === 'tel') return { kind: 'tel', href: target }
 
-  return { kind: 'external', href: target }
+  return externalTarget(target, options)
 }
 
 /**
  * Classify a link target in a Corvus reply.
  *
- * @remarks The kind alone, from {@link resolveCorvusLink}.
+ * @remarks The kind alone, read from {@link resolveCorvusLink} so it cannot
+ * disagree with what the reply renders.
  *
  * @param href - The link target.
  * @param options - See {@link InternalCorvusLinkOptions}.

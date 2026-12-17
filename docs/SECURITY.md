@@ -486,12 +486,19 @@ stay there.
 - **A reply's markup is sanitized, loads nothing, and links through our
   classifier (#626).** Model-written HTML passes Streamdown's sanitize
   schema, which drops scripts, frames, `style` and `on*` handlers.
-  `rehype-harden` is not in the pipeline: `classifyCorvusLink` decides every
+  `rehype-harden` is not in the pipeline: `resolveCorvusLink` decides every
   link, on the URL the browser resolves (`new URL(href, page URL)`), not on
   the raw string, since the parser strips tabs, newlines and leading
   controls that a prefix check cannot see. Anything not positively this
-  site keeps a confirmation, and an internal link renders and navigates to
-  that resolved URL, never the raw `href`. A reply
+  site keeps a confirmation, and so does a same-site URL whose normalized
+  pathname starts with `//` (Next's full-page fallback would load the bare
+  pathname as protocol-relative) or that carries a username or password.
+  An internal link renders and navigates to that resolved URL, never the raw
+  `href`, and `router.push` only ever receives a string that starts with
+  exactly one `/`, or with `?` or `#`; the call asserts it and falls back to
+  the confirmation. Tests follow every pushed string through Next's
+  fallback and assert it stays on the page's origin. The confirmation shows
+  the resolved host and URL and opens the resolved URL. A reply
   image, `data:` included, renders as its alt text, so a reply never makes
   the reader's browser fetch from any server. Mechanism: `docs/AI.md` § No
   `rehype-harden`, and images as alt text [source:
