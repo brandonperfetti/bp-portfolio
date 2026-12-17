@@ -47,10 +47,19 @@ Its route does not call Clerk or the provider.
 - bpOS shows a reply through a small renderer: paragraphs, bold, italic,
   simple lists and links. A bpOS request's system text ends with
   `BPOS_REPLY_FORMAT_INSTRUCTION` (`src/lib/ai/corvus.ts`, #622), which
-  rules out headings, tables, code blocks, Mermaid and charts and asks for a
-  shipping trend in a sentence or a short list. It is added with or without
-  the Build tools. A main-site request's system text does not carry it and
-  is unchanged; `route.test.ts` pins both. It is a prompt line, not a
+  rules out headings, tables, code blocks, Mermaid, charts, images, raw HTML
+  and nested lists, and asks for a shipping trend in a sentence or a short
+  list. Since #625 it also asks for every link as Markdown `[label](url)`,
+  with the path a retrieved source supplies for a page on this site: bpOS
+  turns this site's paths into its own documents and shows images and raw
+  HTML as text. Its example paths (`/about`, `/projects/<slug>`,
+  `/articles/<slug>`) illustrate the forms sources supply; the shared
+  prompt's "Never invent a link" rule still decides where a path may come
+  from, and `corvus.test.ts` checks that the line names only routed paths.
+  It is added with or without the Build tools. A main-site request's system
+  text does not carry it and is unchanged; `route.test.ts` pins both. The
+  Build activity eval's bpOS case fails any heading, table, code block, raw
+  HTML or image in the parsed reply. It is a prompt line, not a
   plain-text mode, so bpOS keeps its renderer for anything that slips through.
 
 ## The host page (#217 phase 2, 2026-11-25)
