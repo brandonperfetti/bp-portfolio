@@ -752,6 +752,41 @@ describe('SENTRY_IGNORE_ERRORS', () => {
     ).toBe(false)
   })
 
+  it("matches an email link scanner's rejection (BP-W, #576)", () => {
+    // The event's message as Sentry records it, then its type-prefixed
+    // form; the scanner also reports other method names.
+    expect(
+      matches(
+        'Non-Error promise rejection captured with value: Object Not Found Matching Id:1, MethodName:update, ParamCount:4',
+      ),
+    ).toBe(true)
+    expect(
+      matches(
+        'UnhandledRejection: Non-Error promise rejection captured with value: Object Not Found Matching Id:5, MethodName:simulateEvent, ParamCount:1',
+      ),
+    ).toBe(true)
+  })
+
+  it('keeps rejections outside the scanner shape (#576)', () => {
+    expect(
+      matches('Non-Error promise rejection captured with value: undefined'),
+    ).toBe(false)
+    expect(matches('Object Not Found Matching Id:1')).toBe(false)
+    expect(
+      matches(
+        'Object Not Found Matching Id:abc, MethodName:update, ParamCount:4',
+      ),
+    ).toBe(false)
+    expect(
+      matches('Object Not Found Matching Id:1, MethodName:update, ParamCount:'),
+    ).toBe(false)
+    expect(
+      matches(
+        'object not found matching id:1, methodname:update, paramcount:4',
+      ),
+    ).toBe(false)
+  })
+
   it('does not match unrelated errors', () => {
     expect(matches('TypeError: Cannot read properties of undefined')).toBe(
       false,
