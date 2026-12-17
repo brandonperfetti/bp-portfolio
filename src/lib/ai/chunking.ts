@@ -264,7 +264,7 @@ export function hashChunkContent(content: string): string {
  *   a citation Corvus is permitted to write. Its extra `github-repos`
  *   paragraph is what stops the model reading the existing "the site's own
  *   page is the citation" sentence as a ban on citing the repo.
- * - `isInternalCorvusLink` (#144) answers `false` for it, so a visitor
+ * - `resolveCorvusLink` (#144) answers `external` for it, so a visitor
  *   clicking it gets streamdown's external-link confirmation. That is correct:
  *   the link really does leave the site.
  * - The eval scorers' `citedPaths` ignores non-site absolute URLs entirely, so

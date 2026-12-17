@@ -495,15 +495,21 @@ stay there.
   pathname as protocol-relative) or that carries a username or password.
   An internal link renders and navigates to that resolved URL, never the raw
   `href`, and `router.push` only ever receives a string that starts with
-  exactly one `/`, or with `?` or `#`; the call asserts it and falls back to
-  the confirmation. Tests follow every pushed string through Next's
-  fallback and assert it stays on the page's origin. The confirmation shows
-  the resolved host and URL and opens the resolved URL. A reply
+  exactly one `/`, or with `?` or `#`, and that parses on a fixed origin to
+  the same origin with no `//` pathname (`isRouterPath`); the call asserts it
+  and falls back to the confirmation. What is tested is two things. The unit
+  tests run every string the router could get through a hand-written model
+  of Next's fallback, not Next itself. `e2e/corvus-reply-links.spec.ts`
+  clicks internal and hostile reply links on a production build, through
+  Next's real `router.push`, and fails on any request to the hostile host or
+  any top-level navigation off the app's origin. The confirmation shows the
+  resolved host and URL and opens the resolved URL. A reply
   image, `data:` included, renders as its alt text, so a reply never makes
   the reader's browser fetch from any server. Mechanism: `docs/AI.md` § No
   `rehype-harden`, and images as alt text [source:
   `src/components/corvus/replyMarkdown.tsx`; pinned in
-  `src/components/CorvusChat.linkSafety.test.tsx`].
+  `src/components/CorvusChat.linkSafety.test.tsx` and
+  `e2e/corvus-reply-links.spec.ts`].
 - **bpOS cross-origin contact form (#571).** `/api/contact` alone reads
   `BPOS_CONTACT_ALLOWED_ORIGINS`, a comma-separated subset of the approved
   bpOS `https:` origins, matched verbatim against the `Origin` header with

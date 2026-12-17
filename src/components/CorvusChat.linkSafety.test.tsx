@@ -55,14 +55,16 @@ vi.mock('ai', () => ({
 const push = vi.fn()
 
 /**
- * Where Next 16.4.6 really sends a `router.push` argument: resolved against
- * the page; another origin is a document load of `url.href`; on the same
- * origin, a fallback document load `location.assign`s
- * `pathname + search + hash`, which the browser parses AGAIN
- * (`app-router-instance.js`, `app-router-state.js`
+ * A hand-written model of where Next 16.4.6 sends a `router.push` argument,
+ * read from its source: resolved against the page; another origin is a
+ * document load of `url.href`; on the same origin, a fallback document load
+ * `location.assign`s `pathname + search + hash`, which the browser parses
+ * AGAIN (`app-router-instance.js`, `app-router-state.js`
  * `completeHardNavigation`, `app-router.js`). The second parse is the one a
  * `//` pathname escapes through. The test's own oracle; the same one
- * `src/lib/ai/linkSafety.test.ts` uses.
+ * `src/lib/ai/linkSafety.test.ts` uses. `next/navigation` is mocked here, so
+ * Next's real `push` never runs in this file; `e2e/corvus-reply-links.spec.ts`
+ * is where it does (#626 standards review).
  */
 function nextFallbackDestination(pushArg: string, page: string): URL {
   const url = new URL(pushArg, page)
@@ -103,7 +105,7 @@ beforeEach(() => {
 
 afterEach(() => {
   // #626 re-review: every string any test in this file handed the router,
-  // followed through what Next does with it, stays on the page's origin.
+  // followed through the model of Next above, stays on the page's origin.
   for (const [arg] of push.mock.calls) {
     expect(typeof arg).toBe('string')
     expect(String(arg)).toMatch(/^(?:\/(?![/\\])|[?#])/)
@@ -586,7 +588,7 @@ const replyBody = () => {
  * finished `javascript:` link became `this [blocked]`, `//host/path` lost its
  * host and became the internal `/path`, and every allowed link gained
  * `target="_blank"`. Brandon's decision (2026-12-17): drop harden, keep
- * sanitize, and let `classifyCorvusLink` decide every link.
+ * sanitize, and let `resolveCorvusLink` decide every link.
  */
 describe('CorvusChat reply links without rehype-harden (#626)', () => {
   it('shows an unfinished link as plain text while the reply streams', () => {
@@ -664,7 +666,7 @@ describe('CorvusChat reply links without rehype-harden (#626)', () => {
   it('keeps a markdown /\\host link on this site, as remark-rehype encodes it', () => {
     // remark-rehype percent-encodes the backslash when it builds the href
     // (`normalizeUri`), before any rehype plugin runs, so the link reaches
-    // `classifyCorvusLink` as `/%5Cexample.test/x`. An encoded backslash is
+    // `resolveCorvusLink` as `/%5Cexample.test/x`. An encoded backslash is
     // no path separator: browsers resolve it to a path on this site, so it
     // is internal, as it was under harden.
     renderReply('Not [slashed](/\\example.test/x).')
@@ -705,7 +707,7 @@ describe('CorvusChat reply links without rehype-harden (#626)', () => {
 
 /**
  * #626 review. With harden gone, raw HTML in a reply reaches
- * `classifyCorvusLink` with its `href` as written, and the browser's URL
+ * `resolveCorvusLink` with its `href` as written, and the browser's URL
  * parser strips ASCII tab and newline anywhere in it, plus leading and
  * trailing C0 controls and spaces, before it resolves. A raw-prefix check saw
  * `/<tab>/example.test/x` as a site path; the browser, and Next's router,

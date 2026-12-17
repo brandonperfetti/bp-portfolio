@@ -18,7 +18,7 @@ import { defaultRehypePlugins, type StreamdownProps } from 'streamdown'
  * - every allowed link gained `target="_blank"`, internal citations
  *   included.
  *
- * Without it, `classifyCorvusLink` (`src/lib/ai/linkSafety.ts`) decides every
+ * Without it, `resolveCorvusLink` (`src/lib/ai/linkSafety.ts`) decides every
  * link, and a link sanitize stripped reaches `CorvusReplyLink` with no
  * `href`, which renders plain text. Images are `CorvusReplyImage`'s.
  *

@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import {
-  classifyCorvusLink,
-  isInternalCorvusLink,
+  type InternalCorvusLinkOptions,
   isRouterPath,
   resolveCorvusLink,
   STREAMDOWN_INCOMPLETE_LINK,
 } from '@/lib/ai/linkSafety'
+
+/** The kind `resolveCorvusLink` gives an href: what most cases assert on. */
+function kindOf(
+  href: string | null | undefined,
+  options?: InternalCorvusLinkOptions,
+) {
+  return resolveCorvusLink(href, options).kind
+}
 
 /**
  * #144, then #158. The predicate that decides whether a link in a Corvus
@@ -33,7 +40,7 @@ afterEach(() => {
   }
 })
 
-describe('isInternalCorvusLink', () => {
+describe('resolveCorvusLink: what is this site', () => {
   it.each([
     ['/tech', 'the citation path from the ticket'],
     ['/articles/from-neon-to-supabase', 'a nested article route'],
@@ -41,24 +48,24 @@ describe('isInternalCorvusLink', () => {
     ['#top', 'a same-document fragment'],
     ['?q=corvus', 'a same-document query'],
   ])('treats %s as internal (%s)', (href) => {
-    expect(isInternalCorvusLink(href)).toBe(true)
+    expect(kindOf(href)).toBe('internal')
   })
 
   it('treats an absolute URL on the configured site host as internal', () => {
-    expect(isInternalCorvusLink('https://example-site.test/tech')).toBe(true)
+    expect(kindOf('https://example-site.test/tech')).toBe('internal')
   })
 
   it('follows NEXT_PUBLIC_SITE_URL rather than a hard-coded host', () => {
     process.env.NEXT_PUBLIC_SITE_URL = 'https://moved.test'
 
-    expect(isInternalCorvusLink('https://moved.test/tech')).toBe(true)
-    expect(isInternalCorvusLink('https://example-site.test/tech')).toBe(false)
+    expect(kindOf('https://moved.test/tech')).toBe('internal')
+    expect(kindOf('https://example-site.test/tech')).not.toBe('internal')
   })
 
   it('tolerates a trailing slash on the configured site URL', () => {
     process.env.NEXT_PUBLIC_SITE_URL = 'https://example-site.test/'
 
-    expect(isInternalCorvusLink('https://example-site.test/tech')).toBe(true)
+    expect(kindOf('https://example-site.test/tech')).toBe('internal')
   })
 
   it.each([
@@ -68,20 +75,20 @@ describe('isInternalCorvusLink', () => {
     // the shared host set in `link-utils.ts`.
     'http://127.0.0.1:6001/tech',
   ])('treats the dev/e2e host %s as internal', (href) => {
-    expect(isInternalCorvusLink(href)).toBe(true)
+    expect(kindOf(href)).toBe('internal')
   })
 
   it('treats the host currently being served as internal', () => {
     // The measured #144 report came from a staging deploy; naming staging
     // hosts is exactly what this avoids.
     expect(
-      isInternalCorvusLink('https://staging.example-site.test/tech', {
+      kindOf('https://staging.example-site.test/tech', {
         currentHost: 'staging.example-site.test',
       }),
-    ).toBe(true)
+    ).toBe('internal')
 
-    expect(isInternalCorvusLink('https://staging.example-site.test/tech')).toBe(
-      false,
+    expect(kindOf('https://staging.example-site.test/tech')).not.toBe(
+      'internal',
     )
   })
 
@@ -91,11 +98,11 @@ describe('isInternalCorvusLink', () => {
     ['https://example-site.test.evil.test/tech', 'a suffix-confusion host'],
     ['https://evil.test/?x=https://example-site.test', 'the host in a query'],
   ])('treats %s as external (%s)', (href) => {
-    expect(isInternalCorvusLink(href)).toBe(false)
+    expect(kindOf(href)).not.toBe('internal')
   })
 
   it('does not let a protocol-relative URL pass as a relative path', () => {
-    expect(isInternalCorvusLink('//evil.test/phish')).toBe(false)
+    expect(kindOf('//evil.test/phish')).not.toBe('internal')
   })
 
   it.each([
@@ -110,7 +117,7 @@ describe('isInternalCorvusLink', () => {
       new URL(href, 'https://brandonperfetti.com/corvus').host,
       'the disguise is real, not hypothetical',
     ).toBe('evil.test')
-    expect(isInternalCorvusLink(href)).toBe(false)
+    expect(kindOf(href)).not.toBe('internal')
   })
 
   it.each([
@@ -121,7 +128,7 @@ describe('isInternalCorvusLink', () => {
   ])('treats the %s scheme as external (%s)', (href) => {
     // Not "internal" — these are not this site, and a non-http(s) target has
     // no business skipping the confirmation.
-    expect(isInternalCorvusLink(href)).toBe(false)
+    expect(kindOf(href)).not.toBe('internal')
   })
 
   it.each([
@@ -129,20 +136,20 @@ describe('isInternalCorvusLink', () => {
     ['   ', 'whitespace'],
     ['tech', 'a bare word'],
   ])('treats %s as external (%s)', (href) => {
-    expect(isInternalCorvusLink(href)).toBe(false)
+    expect(kindOf(href)).not.toBe('internal')
   })
 
   it('treats a missing href as external', () => {
-    expect(isInternalCorvusLink(null)).toBe(false)
-    expect(isInternalCorvusLink(undefined)).toBe(false)
+    expect(kindOf(null)).not.toBe('internal')
+    expect(kindOf(undefined)).not.toBe('internal')
   })
 
   it('keeps local defaults when NEXT_PUBLIC_SITE_URL is malformed', () => {
     process.env.NEXT_PUBLIC_SITE_URL = 'not a url'
 
-    expect(isInternalCorvusLink('/tech')).toBe(true)
-    expect(isInternalCorvusLink('http://localhost:6002/tech')).toBe(true)
-    expect(isInternalCorvusLink('https://vercel.com/docs')).toBe(false)
+    expect(kindOf('/tech')).toBe('internal')
+    expect(kindOf('http://localhost:6002/tech')).toBe('internal')
+    expect(kindOf('https://vercel.com/docs')).not.toBe('internal')
   })
 })
 
@@ -153,7 +160,7 @@ describe('isInternalCorvusLink', () => {
  * so a raw-prefix check can be shown one string while the browser navigates
  * to another.
  */
-describe('isInternalCorvusLink decides on the resolved URL (#626 review)', () => {
+describe('resolveCorvusLink decides on the resolved URL (#626 review)', () => {
   const PAGE = 'https://example-site.test/corvus'
 
   it.each([
@@ -173,9 +180,9 @@ describe('isInternalCorvusLink decides on the resolved URL (#626 review)', () =>
       new URL(href, PAGE).host,
       'the browser really resolves it off-site',
     ).toBe('evil.test')
-    expect(isInternalCorvusLink(href)).toBe(false)
-    expect(isInternalCorvusLink(href, { currentUrl: PAGE })).toBe(false)
-    expect(classifyCorvusLink(href, { currentUrl: PAGE })).toBe('external')
+    expect(kindOf(href)).not.toBe('internal')
+    expect(kindOf(href, { currentUrl: PAGE })).not.toBe('internal')
+    expect(kindOf(href, { currentUrl: PAGE })).toBe('external')
   })
 
   it('keeps %09 on this site, as the parser does not strip an encoded tab', () => {
@@ -183,7 +190,7 @@ describe('isInternalCorvusLink decides on the resolved URL (#626 review)', () =>
     expect(new URL(href, PAGE).href).toBe(
       'https://example-site.test/%09/evil.test/x',
     )
-    expect(isInternalCorvusLink(href, { currentUrl: PAGE })).toBe(true)
+    expect(kindOf(href, { currentUrl: PAGE })).toBe('internal')
     expect(resolveCorvusLink(href, { currentUrl: PAGE })).toEqual({
       kind: 'internal',
       href: '/%09/evil.test/x',
@@ -194,24 +201,22 @@ describe('isInternalCorvusLink decides on the resolved URL (#626 review)', () =>
   it('still treats a bare word or a lone backslash form as external', () => {
     // Relative to a base these resolve on-site, but they are not a form Corvus
     // is asked to emit; the pre-#626 answer stands.
-    expect(isInternalCorvusLink('tech', { currentUrl: PAGE })).toBe(false)
-    expect(isInternalCorvusLink('   ', { currentUrl: PAGE })).toBe(false)
-    expect(isInternalCorvusLink('\\\\evil.test/x', { currentUrl: PAGE })).toBe(
-      false,
-    )
+    expect(kindOf('tech', { currentUrl: PAGE })).not.toBe('internal')
+    expect(kindOf('   ', { currentUrl: PAGE })).not.toBe('internal')
+    expect(kindOf('\\\\evil.test/x', { currentUrl: PAGE })).not.toBe('internal')
   })
 
   it('reads currentHost from currentUrl when it is not given', () => {
     expect(
-      isInternalCorvusLink('https://preview.test/tech', {
+      kindOf('https://preview.test/tech', {
         currentUrl: 'https://preview.test/corvus',
       }),
-    ).toBe(true)
+    ).toBe('internal')
     expect(
-      isInternalCorvusLink('/\t/preview.test/tech', {
+      kindOf('/\t/preview.test/tech', {
         currentUrl: 'https://other.test/corvus',
       }),
-    ).toBe(false)
+    ).not.toBe('internal')
   })
 })
 
@@ -220,7 +225,7 @@ describe('isInternalCorvusLink decides on the resolved URL (#626 review)', () =>
  * normalized destination, so the `<a href>`, the router call and the
  * classification all name the same URL.
  */
-describe('resolveCorvusLink', () => {
+describe('resolveCorvusLink: the destination', () => {
   const PAGE = 'https://example-site.test/articles/one?ref=x'
 
   it.each([
@@ -331,10 +336,10 @@ describe('resolveCorvusLink', () => {
 })
 
 /**
- * #158. `classifyCorvusLink` is what decides between a same-tab anchor and a
+ * #158. `resolveCorvusLink`'s kind is what decides between a same-tab anchor and a
  * confirmation, and — the new part — which confirmation.
  */
-describe('classifyCorvusLink', () => {
+describe('resolveCorvusLink: the kind of destination', () => {
   it.each([
     ['/tech', 'internal'],
     ['#top', 'internal'],
@@ -345,25 +350,23 @@ describe('classifyCorvusLink', () => {
     ['MAILTO:brandon@example-site.test', 'mailto'],
     ['tel:+15550100', 'tel'],
   ] as const)('classifies %s as %s', (href, kind) => {
-    expect(classifyCorvusLink(href)).toBe(kind)
+    expect(kindOf(href)).toBe(kind)
   })
 
   it('names streamdown’s mid-stream sentinel rather than guessing at it', () => {
     // A link whose closing paren has not streamed yet is not a destination.
     // Classified as a scheme it would become "external" and the visitor would
     // be offered a confirmation to open `streamdown:incomplete-link`.
-    expect(classifyCorvusLink(STREAMDOWN_INCOMPLETE_LINK)).toBe('incomplete')
+    expect(kindOf(STREAMDOWN_INCOMPLETE_LINK)).toBe('incomplete')
   })
 
   it('threads currentHost through to the internal predicate', () => {
     expect(
-      classifyCorvusLink('https://preview-abc.vercel.app/tech', {
+      kindOf('https://preview-abc.vercel.app/tech', {
         currentHost: 'preview-abc.vercel.app',
       }),
     ).toBe('internal')
-    expect(classifyCorvusLink('https://preview-abc.vercel.app/tech')).toBe(
-      'external',
-    )
+    expect(kindOf('https://preview-abc.vercel.app/tech')).toBe('external')
   })
 
   it.each<[string | null, string]>([
@@ -373,9 +376,9 @@ describe('classifyCorvusLink', () => {
     ['tech', 'a bare word'],
     [null, 'a missing href'],
   ])('falls through to external for %s (%s)', (href) => {
-    // Same direction as `isInternalCorvusLink`: anything unrecognised keeps
+    // Same direction as the internal decision: anything unrecognised keeps
     // its confirmation rather than being waved through.
-    expect(classifyCorvusLink(href)).toBe('external')
+    expect(kindOf(href)).toBe('external')
   })
 })
 
@@ -388,8 +391,9 @@ describe('classifyCorvusLink', () => {
  * `location.assign`, which parses it AGAIN against the page
  * (`app-router-state.js` `completeHardNavigation`, `app-router.js`
  * `pushRef.mpaNavigation`). The second parse is the one a `//` pathname
- * escapes through. This is the test's own oracle; it does not call the code
- * under test.
+ * escapes through. This is the test's own oracle, a hand-written model read
+ * from Next's source; it does not call the code under test, and it is not
+ * Next. Next's real `push` runs in `e2e/corvus-reply-links.spec.ts`.
  */
 function nextFallbackDestination(pushArg: string, page: string): URL {
   const url = new URL(pushArg, page)
@@ -449,8 +453,8 @@ describe('a same-site URL with a // pathname is not internal (#626 re-review)', 
       host: 'example-site.test',
     })
     expect(resolveCorvusLink(href)).toMatchObject({ kind: 'external' })
-    expect(isInternalCorvusLink(href, { currentUrl: PAGE })).toBe(false)
-    expect(classifyCorvusLink(href, { currentUrl: PAGE })).toBe('external')
+    expect(kindOf(href, { currentUrl: PAGE })).not.toBe('internal')
+    expect(kindOf(href, { currentUrl: PAGE })).toBe('external')
   })
 
   it('keeps an encoded slash a path on this site, as the parser does', () => {
@@ -589,5 +593,35 @@ describe('isRouterPath', () => {
     '\\/evil.test/x',
   ])('refuses %j', (value) => {
     expect(isRouterPath(value)).toBe(false)
+  })
+
+  // Standalone (#626 standards review): these pass the string-shape check,
+  // starting with exactly one `/`, and only gain a `//` pathname when the
+  // parser removes the dot segment. Next's fallback would then read that
+  // pathname as another host, so the guard refuses them on its own parse,
+  // without relying on `resolveCorvusLink` to have normalized them first.
+  it.each([
+    ['/.//x', 'a single-dot segment'],
+    ['/..//x', 'a double-dot segment'],
+    ['/a/..//x', 'a segment and a double-dot'],
+    ['/%2e//x', 'an encoded single dot'],
+    ['/%2E%2E//x', 'an encoded double dot'],
+    ['/.\\/x', 'a dot, then a backslash'],
+    ['/./\\x', 'a dot segment, then a backslash'],
+  ])('refuses %j, which parses to a // pathname (%s)', (value) => {
+    expect(value).toMatch(/^\/(?![/\\])/)
+    expect(new URL(value, 'https://example-site.test/').pathname).toMatch(
+      /^\/\//,
+    )
+    expect(isRouterPath(value)).toBe(false)
+  })
+
+  it('accepts /./%2F/x, which parses to a single-slash pathname', () => {
+    // An encoded slash is not a separator, so the dot segment goes and the
+    // pathname is `/%2F/x`: a path on this site through both of Next's parses.
+    expect(new URL('/./%2F/x', 'https://example-site.test/').pathname).toBe(
+      '/%2F/x',
+    )
+    expect(isRouterPath('/./%2F/x')).toBe(true)
   })
 })

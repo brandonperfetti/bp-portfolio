@@ -104,8 +104,8 @@ describe('isExternalHref', () => {
   })
 
   it('treats mailto: and tel: as internal — no target=_blank needed', () => {
-    // Deliberately DIFFERENT from `isInternalCorvusLink`, which answers a
-    // safety-confirmation question and rejects every non-http(s) scheme.
+    // Deliberately DIFFERENT from `resolveCorvusLink`, which answers a
+    // safety-confirmation question and never counts a non-http(s) scheme as internal.
     // The divergence is documented on that function.
     expect(isExternalHref('mailto:brandon@example-site.test')).toBe(false)
     expect(isExternalHref('tel:+15550100')).toBe(false)

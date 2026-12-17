@@ -16,7 +16,7 @@ const SCHEME = /^([a-z][a-z0-9+.-]*):/i
  */
 const FALLBACK_BASE = 'http://localhost/'
 
-/** Options for {@link isInternalCorvusLink}. */
+/** Options for {@link resolveCorvusLink}. */
 export interface InternalCorvusLinkOptions {
   /**
    * Host currently being served (`window.location.host`), when known.
@@ -141,25 +141,57 @@ function resolveInternal(
 }
 
 /**
+ * Fixed base {@link isRouterPath} parses a candidate against.
+ *
+ * @remarks `.invalid` never resolves, and the base has a path and a query so
+ * that a bare `?` or `#` resolves the way it does on a real page. Nothing is
+ * fetched from it; only the parse is read.
+ */
+const ROUTER_PATH_PROBE = new URL('https://router-path.invalid/probe/page?q')
+
+/**
  * Can this string be handed to `router.push` without leaving the page's
  * origin, however the router reads it? (#626 re-review)
  *
  * @remarks Next 16 resolves a push against `location.href` and, when it falls
  * back to a document load on the same origin, `location.assign`s
- * `pathname + search + hash`, which the browser parses again. A string that
- * starts with exactly one `/`, or with `?` or `#`, is the same path on the
- * same origin through both parses. `//` and `/\` read as protocol-relative,
- * and the parser strips ASCII tab, newline and leading C0 controls or spaces
- * before it looks, so any C0 control, space or DEL anywhere fails too. A URL
- * the parser serialized never contains one; this is the assertion that it
- * did, made at the call, not a second classifier.
+ * `pathname + search + hash`, which the browser parses again. This answers
+ * on its own, without trusting the caller to have normalized the string:
+ *
+ * - **No control characters or spaces.** The URL parser strips ASCII tab and
+ *   newline anywhere and leading C0 controls or spaces before it looks, so
+ *   any C0 control, space or DEL fails.
+ * - **The shape of a same-document reference.** It starts with exactly one
+ *   `/` (not `//` or `/\`, which read as protocol-relative), or with `?` or
+ *   `#`.
+ * - **The parse agrees.** Resolved against a fixed probe origin, it keeps
+ *   that origin, and its normalized pathname does not start with `//`. That
+ *   is what refuses an unnormalized string that only gains a `//` pathname
+ *   when the parser removes a dot segment (`/.//host/x`, `/..//host/x`,
+ *   `/%2e//host/x`, `/.\/host/x`), which the fallback's second parse would
+ *   read as another host. An encoded slash is not a separator, so
+ *   `/./%2F/host/x` parses to the single-slash `/%2F/host/x` and passes.
+ *
+ * `resolveCorvusLink` only returns strings the parser serialized, so this is
+ * the assertion `CorvusReplyLink` makes at the call; it is not a second
+ * classifier, and it does not decide what is this site.
  *
  * @param target - The string about to be pushed.
- * @returns True when it is a same-origin path, query or fragment.
+ * @returns True when it is a same-origin path, query or fragment through both
+ *   of Next's parses.
  */
 export function isRouterPath(target: string): boolean {
   if (/[\u0000-\u0020\u007f]/.test(target)) return false
-  return /^(?:\/(?![/\\])|[?#])/.test(target)
+  if (!/^(?:\/(?![/\\])|[?#])/.test(target)) return false
+  let url: URL
+  try {
+    url = new URL(target, ROUTER_PATH_PROBE)
+  } catch {
+    return false
+  }
+  return (
+    url.origin === ROUTER_PATH_PROBE.origin && !url.pathname.startsWith('//')
+  )
 }
 
 /**
@@ -214,105 +246,12 @@ function externalTarget(
 }
 
 /**
- * Does this href in a Corvus reply stay on this site? (#144)
- *
- * @remarks streamdown `^2.5.0` guards EVERY link by default — its
- * `Streamdown` defaults are `linkSafety = { enabled: true }` (verified in
- * `node_modules/streamdown/dist/chunk-BO2N2NFS.js`, 2026-09-02) — and the
- * modal it shows is hard-coded external framing: "Open external link?" /
- * "You're about to visit an external website." So the `/tech` citation that
- * grounding (#82) works hard to produce greeted the visitor with a warning
- * that it was leaving the site, to go to the site.
- *
- * The fix is NOT `enabled: false`. Corvus is a broad assistant
- * (`CORVUS_SYSTEM_PROMPT`) and legitimately names off-site URLs; those should
- * keep their confirmation. What was wrong is that the guard could not tell
- * the two apart, and this predicate is the definition that does.
- *
- * #144 fed it to streamdown's `linkSafety.onLinkCheck`, which removed the
- * modal from internal links but left them rendering as a `<button>` that
- * `window.open`s a new tab. #158 replaces streamdown's link component
- * outright (`components.a` in `CorvusChat.tsx`), so the same predicate now
- * decides between a real same-tab `<a href>` and our own confirmation — see
- * {@link classifyCorvusLink}.
- *
- * ## Decided on the resolved URL (#626 review)
- *
- * The href is resolved the way the browser and Next's router will resolve
- * it — `new URL(href, currentUrl)`, or against the configured site URL on the
- * server — and the answer is about THAT URL: internal only when its scheme is
- * `http(s)` and its host is this site's. It used to be decided on the raw
- * string's prefix (a leading `/`, but not `//` or `/\`), which was sound
- * only while `rehype-harden` rewrote slash-prefixed hrefs first. The WHATWG
- * parser removes ASCII tab and newline anywhere in a URL, and strips leading
- * and trailing C0 controls and spaces, so a raw HTML
- * `<a href="/&#9;/evil.example/x">` passed the prefix check and resolved to
- * `https://evil.example/x` `[measured, node 24]`. Resolving first closes
- * that class, along with `//host` and `/\host`, which resolve off-site
- * too. An encoded `%09` is not stripped and stays a path on this site.
- *
- * Two same-site URLs are still not internal (#626 re-review): one whose
- * normalized pathname starts with `//` (`/.//host/x`, `/..//host/x`,
- * `/%2e//host/x`), because Next's full-page fallback strips the origin and
- * loads the bare pathname, which reads as protocol-relative; and one with
- * userinfo (`https://user@this-site/x`), which is never a citation. Both keep
- * the confirmation. An encoded slash (`/./%2F/host`) is not a separator to the
- * parser and stays a single-slash path on this site.
- *
- * Only the forms Corvus is asked to write are candidates at all: after the
- * parser's own stripping, an href must start with `/`, `#` or `?`, or carry a
- * scheme. A bare word (`tech`) or leading backslash (`\\host`) is not
- * resolved and answers `false`.
- *
- * ## Where "this site" comes from
- *
- * {@link isInternalHost} in `src/lib/link-utils.ts` — the single shared
- * definition, so the site chrome and Corvus cannot drift apart. Nothing is
- * hard-coded here. `currentHost` is this module's one addition, and it is a
- * definition rather than a convenience: a link to the host the visitor is
- * already on cannot be "leaving the site", which is what makes preview and
- * staging deploys (where the measured #144 report came from) correct without
- * naming them. The caller passes it, or the page URL it is read from — this
- * module stays pure, and nothing here touches `window`.
- *
- * ## Where this deliberately DIFFERS from `isExternalHref`
- *
- * `isExternalHref` treats `mailto:` and `tel:` as internal, because its job
- * is deciding whether site chrome needs `target="_blank"` and a mail or
- * dialer link does not. This predicate answers a different question — may
- * this link skip a safety confirmation? — and answers `false` for every
- * non-`http(s)` scheme, so a `mailto:` Corvus emits keeps its prompt rather
- * than silently opening a mail client. {@link classifyCorvusLink} gives that
- * prompt honest copy.
- *
- * Conservative in the same direction throughout: it answers `true` only for
- * what it can positively identify as this site, so anything unparseable — a
- * `javascript:` URL, an empty string, a bare word — falls through to `false`
- * and keeps its confirmation. Guessing wrong toward `false` costs one extra
- * click; guessing wrong toward `true` silently removes the warning this guard
- * exists for.
- *
- * Answered by {@link resolveCorvusLink}, so it is exactly the `internal`
- * kind a reply renders as a same-tab anchor.
- *
- * @param href - The link target streamdown is about to open.
- * @param options - See {@link InternalCorvusLinkOptions}.
- * @returns True when the link stays on this site.
- */
-export function isInternalCorvusLink(
-  href: string | null | undefined,
-  options: InternalCorvusLinkOptions = {},
-): boolean {
-  return resolveCorvusLink(href, options).kind === 'internal'
-}
-
-/**
  * The href streamdown emits for a link whose markdown has not finished
  * streaming (`parseIncompleteMarkdown`).
  *
  * @remarks Not a URL and never navigable. streamdown's own link component
  * carries the same sentinel as `data-incomplete` and refuses to act on a
- * click; {@link classifyCorvusLink} names it so our replacement component
+ * click; {@link resolveCorvusLink} names it so our replacement component
  * (#158) can do the same instead of classifying `streamdown:` as a hostile
  * scheme and offering to open it.
  */
@@ -357,19 +296,91 @@ export type CorvusLinkTarget =
 /**
  * Classify a link target in a Corvus reply, and name where it goes.
  *
- * @remarks The one decision `CorvusReplyLink` acts on, and the one
- * {@link isInternalCorvusLink} and {@link classifyCorvusLink} read their
- * answers from, so the documented predicates are the production path. The
- * host rules stay in the internal resolution above. This tells the three
- * flavours of "not this site" apart, so the confirmation can say something
- * true; anything it cannot positively identify as `mailto:`/`tel:` is
- * `external`. For an internal link it returns the resolved, normalized
- * destination rather than the raw href (#626 review), so the `<a href>`, the
- * router call and the classification all name one URL, and it says whether
- * the router or the browser makes the navigation: the router gets only a
- * string that passes {@link isRouterPath}, and a same-origin target that
- * would not is answered `external`. For an external `http(s)` link it
- * returns the resolved URL and host the confirmation shows and opens.
+ * @remarks The one decision `CorvusReplyLink` acts on, and the module's one
+ * classifier. Every link Streamdown's sanitize schema keeps comes here.
+ *
+ * ## Why a classifier at all (#144, #158)
+ *
+ * streamdown `^2.5.0` guards EVERY link by default — its `Streamdown`
+ * defaults are `linkSafety = { enabled: true }` (verified in
+ * `node_modules/streamdown/dist/chunk-BO2N2NFS.js`, 2026-09-02) — and the
+ * modal it shows is hard-coded external framing: "Open external link?" /
+ * "You're about to visit an external website." So the `/tech` citation that
+ * grounding (#82) works hard to produce greeted the visitor with a warning
+ * that it was leaving the site, to go to the site. The fix is NOT
+ * `enabled: false`: Corvus is a broad assistant (`CORVUS_SYSTEM_PROMPT`) and
+ * legitimately names off-site URLs, which keep their confirmation. #158
+ * replaces streamdown's link component outright (`components.a` in
+ * `CorvusChat.tsx`), and this decides between a real same-tab `<a href>` and
+ * our own confirmation, and which confirmation.
+ *
+ * ## The kinds
+ *
+ * - `internal` — this site. Renders the resolved, normalized destination
+ *   rather than the raw href (#626 review), so the `<a href>`, the router
+ *   call and the classification all name one URL, and says whether the
+ *   router or the browser makes the navigation: `router` for a path on the
+ *   page's own origin, which always passes {@link isRouterPath}, and
+ *   `document` for an absolute URL on another internal origin. A same-origin
+ *   target that would not pass is answered `external`.
+ * - `external` — not positively this site. Confirmed; carries the resolved
+ *   URL and host the confirmation shows and opens when it is `http(s)`.
+ * - `mailto` / `tel` — a hand-off to another application. Confirmed, with
+ *   honest copy (#158 item c).
+ * - `incomplete` — streamdown's mid-stream sentinel, not a destination.
+ *
+ * ## Decided on the resolved URL (#626 review)
+ *
+ * The href is resolved the way the browser and Next's router will resolve
+ * it — `new URL(href, currentUrl)`, or against the configured site URL on the
+ * server — and the answer is about THAT URL: internal only when its scheme is
+ * `http(s)` and its host is this site's. It used to be decided on the raw
+ * string's prefix, which was sound only while `rehype-harden` rewrote
+ * slash-prefixed hrefs first. The WHATWG parser removes ASCII tab and newline
+ * anywhere in a URL, and strips leading and trailing C0 controls and spaces,
+ * so a raw HTML `<a href="/&#9;/evil.example/x">` passed the prefix check and
+ * resolved to `https://evil.example/x` `[measured, node 24]`. Resolving first
+ * closes that class, along with `//host` and `/\host`. An encoded `%09` is
+ * not stripped and stays a path on this site.
+ *
+ * Two same-site URLs are still not internal (#626 re-review): one whose
+ * normalized pathname starts with `//` (`/.//host/x`, `/..//host/x`,
+ * `/%2e//host/x`), because Next's full-page fallback strips the origin and
+ * loads the bare pathname, which reads as protocol-relative; and one with
+ * userinfo (`https://user@this-site/x`), which is never a citation. Both keep
+ * the confirmation. An encoded slash (`/./%2F/host`) is not a separator to
+ * the parser and stays a single-slash path on this site.
+ *
+ * Only the forms Corvus is asked to write are candidates at all: after the
+ * parser's own stripping, an href must start with `/`, `#` or `?`, or carry a
+ * scheme. A bare word (`tech`) or leading backslash (`\\host`) is not
+ * resolved and is `external`.
+ *
+ * ## Where "this site" comes from
+ *
+ * {@link isInternalHost} in `src/lib/link-utils.ts` — the single shared
+ * definition, so the site chrome and Corvus cannot drift apart. Nothing is
+ * hard-coded here. `currentHost` is this module's one addition, and it is a
+ * definition rather than a convenience: a link to the host the visitor is
+ * already on cannot be "leaving the site", which is what makes preview and
+ * staging deploys (where the measured #144 report came from) correct without
+ * naming them. The caller passes it, or the page URL it is read from — this
+ * module stays pure, and nothing here touches `window`.
+ *
+ * ## Where this deliberately DIFFERS from `isExternalHref`
+ *
+ * `isExternalHref` treats `mailto:` and `tel:` as internal, because its job
+ * is deciding whether site chrome needs `target="_blank"` and a mail or
+ * dialer link does not. This answers a different question — may this link
+ * skip a safety confirmation? — and the answer for every non-`http(s)`
+ * scheme is no.
+ *
+ * Conservative in the same direction throughout: `internal` only for what it
+ * can positively identify as this site, so anything unparseable — a
+ * `javascript:` URL, an empty string, a bare word — is `external` and keeps
+ * its confirmation. Guessing wrong toward `external` costs one extra click;
+ * guessing wrong toward `internal` silently removes the warning this guard
+ * exists for.
  *
  * @param href - The link target.
  * @param options - See {@link InternalCorvusLinkOptions}.
@@ -399,21 +410,4 @@ export function resolveCorvusLink(
   if (scheme === 'tel') return { kind: 'tel', href: target }
 
   return externalTarget(target, options)
-}
-
-/**
- * Classify a link target in a Corvus reply.
- *
- * @remarks The kind alone, read from {@link resolveCorvusLink} so it cannot
- * disagree with what the reply renders.
- *
- * @param href - The link target.
- * @param options - See {@link InternalCorvusLinkOptions}.
- * @returns The link's kind.
- */
-export function classifyCorvusLink(
-  href: string | null | undefined,
-  options: InternalCorvusLinkOptions = {},
-): CorvusLinkKind {
-  return resolveCorvusLink(href, options).kind
 }

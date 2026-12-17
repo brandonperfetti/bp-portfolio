@@ -245,17 +245,18 @@ recorded that as a deliberate, conservative lie; owning the dialog is what
 made telling the truth free. They hand off with `_self` rather than `_blank`
 so the browsers that do not close a hand-off tab do not strand an empty one.
 
-**Internal** (`src/lib/ai/linkSafety.ts`) is decided on the **resolved** URL,
-the one a click would visit: `new URL(href, window.location.href)` in the
-browser, or against `getSiteUrl()` on the server. A link is internal when that
-URL is `http(s)` and its host is the currently-served host (which is what makes
-preview and staging deploys correct without naming them) or passes the shared
-`isInternalHost()` in `src/lib/link-utils.ts` — `getSiteUrl()`'s host plus the
-local/e2e hosts. That helper is the ONE definition of "this site"; the site
-chrome's `isExternalHref` reads the same one, so the two cannot drift. Only
-the forms Corvus writes are resolved at all: after the URL parser's own
-stripping, a path, fragment or query (`/…`, `#…`, `?…`) or an href with a
-scheme. A bare word (`tech`) or a leading backslash stays external.
+**Internal** (`resolveCorvusLink` in `src/lib/ai/linkSafety.ts`, the module's
+one documented API) is decided on the **resolved** URL, the one a click would
+visit: `new URL(href, window.location.href)` in the browser, or against
+`getSiteUrl()` on the server. A link is internal when that URL is `http(s)` and
+its host is the currently-served host (which is what makes preview and staging
+deploys correct without naming them) or passes the shared `isInternalHost()` in
+`src/lib/link-utils.ts` — `getSiteUrl()`'s host plus the local/e2e hosts. That
+helper is the ONE definition of "this site"; the site chrome's `isExternalHref`
+reads the same one, so the two cannot drift. Only the forms Corvus writes are
+resolved at all: after the URL parser's own stripping, a path, fragment or query
+(`/…`, `#…`, `?…`) or an href with a scheme. A bare word (`tech`) or a leading
+backslash stays external.
 
 **Why the resolved URL, not the raw string (#626 review).** The WHATWG parser
 removes ASCII tab and newline anywhere in a URL, and strips leading and
@@ -288,20 +289,45 @@ destination. On the page's own origin the target is the resolved `href` with
 the origin sliced off (`url.href.slice(url.origin.length)`), so a bare `?` or
 `#` survives; a `#…` or `?…` link keeps its document-relative form from that
 same string. **`router.push` only ever receives a string that starts with
-exactly one `/`, or with `?` or `#`** (`isRouterPath`): `resolveCorvusLink`
+exactly one `/`, or with `?` or `#`, and that keeps its origin with no `//`
+pathname when parsed** (`isRouterPath`). That guard holds on its own: it
+parses the string against a fixed probe origin, so an unnormalized
+`/.//host/x`, which only gains its `//` pathname when the parser drops the dot
+segment, is refused even if nothing normalized it first. `resolveCorvusLink`
 returns nothing else for the router, and `CorvusReplyLink` asserts it again at
 the call, falling back to the confirmation if it ever fails. A link to another
 internal origin (the configured site, from a preview deploy) is not pushed at
 all: the anchor keeps the absolute URL and the browser loads it.
 
-**What is tested.** `src/lib/ai/linkSafety.test.ts` follows every router target
-through a model of what Next does with it (resolve against the page, then, on
-the same origin, parse `pathname + search + hash` again, as the fallback's
-`location.assign` does) and asserts it lands on the origin it was classified
-on, from three page URLs, over the internal cases and every `//`-pathname
-input. `CorvusChat.linkSafety.test.tsx` applies the same check to every
-`router.push` any test in the file makes, and asserts each `//`-pathname input
-renders no anchor, pushes nothing and opens only after confirmation.
+**What is tested.** Two tiers, and only the second runs Next.
+
+- **A model of Next, in the unit tier.** `src/lib/ai/linkSafety.test.ts`
+  follows every router target through a hand-written model of what Next does
+  with it (resolve against the page, then, on the same origin, parse
+  `pathname + search + hash` again, as the fallback's `location.assign`
+  does) and asserts it lands on the origin it was classified on, from three
+  page URLs, over the internal cases and every `//`-pathname input.
+  `CorvusChat.linkSafety.test.tsx` mocks `next/navigation`, applies the same
+  model to every `router.push` any test in the file makes, and asserts each
+  `//`-pathname input renders no anchor, pushes nothing and opens only after
+  confirmation. Neither runs Next's own `push`: base path, trailing-slash
+  handling and the hard navigation are the model's assumptions there.
+- **Next's real router, in the e2e tier.** `e2e/corvus-reply-links.spec.ts`
+  answers `/api/ai/chat` in the browser with one reply in the AI SDK's v1
+  UI-message-stream protocol, so the real `useChat` and Streamdown render it on
+  a production build. It clicks each internal link (`/tech`, `/tech/`, `?q=1`,
+  `#top`, `/tech?x=1#y`) and asserts the page lands on the app's origin, on the
+  path Next's push really produces, measured on Next 16.4.6 (2026-12-17):
+  `/tech` and `/tech/` land on `/tech`, `?q=1` on `/corvus?q=1`, `#top` on
+  `/corvus#top`, and `/tech?x=1#y` on itself. It clicks each hostile link (raw
+  HTML `/.//evil.example/x`, `/&#9;/evil.example/x`, `//evil.example/x` and
+  `/\evil.example/x`, and a Markdown `//evil.example/x`) and asserts the
+  confirmation opens, the page does not navigate, and the link is no anchor.
+  Every request to `evil.example` is aborted in the browser and fails the test,
+  and so does any top-level navigation off the app's origin after the reply
+  renders. It fails when `CorvusReplyLink` renders the raw `href` as an anchor,
+  and when a `//` path reaches `router.push`: there Next's real push sent the
+  browser to `http://evil.example/x`.
 
 **The confirmation names the resolved destination.** For an `http(s)` link the
 dialog shows the resolved host on its own line and the resolved URL under it,
@@ -360,12 +386,11 @@ CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
   `defaultRehypePlugins` without the `harden` entry, filtered rather than
   copied, so `raw` and the sanitize schema follow an upgrade.
   `replyMarkdown.test.ts` pins the export's keys, so a rename fails there
-  instead of letting harden back in. `resolveCorvusLink` now decides every
-  link sanitize keeps (`isInternalCorvusLink` and `classifyCorvusLink` are
-  thin views of it). A link sanitize stripped (a streaming link, a
-  `javascript:` link) reaches `CorvusReplyLink` with no `href` and renders
-  its text. `//host` keeps its host and gets the external confirmation.
-  Internal anchors carry no `target`.
+  instead of letting harden back in. `resolveCorvusLink` now decides every link
+  sanitize keeps, and it is the module's one classifier. A link sanitize
+  stripped (a streaming link, a `javascript:` link) reaches `CorvusReplyLink`
+  with no `href` and renders its text. `//host` keeps its host and gets the
+  external confirmation. Internal anchors carry no `target`.
 - **A markdown `/\host` link stays internal, and that is correct.**
   remark-rehype percent-encodes the backslash when it builds the `href`
   (`normalizeUri`), before any rehype plugin runs, so
