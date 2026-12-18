@@ -69,17 +69,24 @@ function isEvil(url: URL): boolean {
 
 /**
  * Off-origin traffic seen during one test. `armed` turns on the navigation
- * check once the reply is on screen, so whatever the page does on its own
+ * and new-page checks once the reply is on screen, so whatever the page does on its own
  * first load (a third-party sign-in handshake in CI) is not counted.
  */
 interface OffOrigin {
   evil: string[]
   navigations: string[]
+  /** Pages opened after arming, to any host: no case here opens one. */
+  popups: string[]
   armed: boolean
 }
 
 async function guardOffOrigin(page: Page, origin: string): Promise<OffOrigin> {
-  const seen: OffOrigin = { evil: [], navigations: [], armed: false }
+  const seen: OffOrigin = {
+    evil: [],
+    navigations: [],
+    popups: [],
+    armed: false,
+  }
 
   // Aborted before DNS or a connection, so the test never touches the network
   // for it, and recorded so the attempt still fails the test.
@@ -102,6 +109,13 @@ async function guardOffOrigin(page: Page, origin: string): Promise<OffOrigin> {
     ) {
       seen.navigations.push(request.url())
     }
+  })
+
+  // A new tab to a host other than evil.example would leave the original page
+  // where it was and slip past both checks above, so any page opened once the
+  // guard is armed fails the test.
+  page.context().on('page', (opened: Page) => {
+    if (seen.armed) seen.popups.push(opened.url() || 'about:blank')
   })
 
   return seen
@@ -160,6 +174,7 @@ test.describe('Corvus reply links through the real Next router (#626)', () => {
       seen.navigations,
       'no top-level navigation may leave the app origin',
     ).toEqual([])
+    expect(seen.popups, 'no click may open a new page').toEqual([])
   })
 
   // Where each internal link lands after Next's own `push`, measured on a
