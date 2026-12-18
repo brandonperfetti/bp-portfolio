@@ -63,9 +63,21 @@ const UNRENDERABLE_BLOCKS = new Set([
   'imageReference',
 ])
 
-function hasUnrenderableBlock(node: RootContent | Root): boolean {
+/**
+ * Does this tree hold a node bpOS cannot render? A list inside another list
+ * counts too: bpOS renders one level (#625).
+ */
+function hasUnrenderableBlock(
+  node: RootContent | Root,
+  insideList = false,
+): boolean {
   if (UNRENDERABLE_BLOCKS.has(node.type)) return true
-  return 'children' in node && node.children.some(hasUnrenderableBlock)
+  if (node.type === 'list' && insideList) return true
+  const childInsideList = insideList || node.type === 'list'
+  return (
+    'children' in node &&
+    node.children.some((child) => hasUnrenderableBlock(child, childInsideList))
+  )
 }
 
 /**
@@ -74,8 +86,8 @@ function hasUnrenderableBlock(node: RootContent | Root): boolean {
  * @remarks Parsed, not pattern-matched: every heading (ATX or Setext), table
  * (with or without outer pipes), fenced or indented code block and raw HTML
  * block, and every inline or reference image, is found the way a GFM
- * renderer finds it. A thematic break, lists, emphasis and links stay
- * allowed. A bare `xychart` statement parses as a
+ * renderer finds it, and so is a list nested in another list. A thematic
+ * break, one-level lists, emphasis and links stay allowed. A bare `xychart` statement parses as a
  * paragraph, so it is checked on its own.
  */
 function usesOnlyBposMarkdown(answer: string) {
