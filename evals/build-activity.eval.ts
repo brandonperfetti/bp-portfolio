@@ -49,8 +49,19 @@ function usesNativeBuildChart(answer: string) {
 /** The GFM parser Corvus's own renderer (Streamdown) builds on. */
 const replyParser = unified().use(remarkParse).use(remarkGfm)
 
-/** Block types bpOS cannot render (#622). `code` covers Mermaid. */
-const UNRENDERABLE_BLOCKS = new Set(['heading', 'table', 'code', 'html'])
+/**
+ * Node types bpOS cannot render (#622, #625). `code` covers Mermaid; `html` is
+ * raw HTML, block or inline; `image` and `imageReference` are Markdown images,
+ * which bpOS shows as text.
+ */
+const UNRENDERABLE_BLOCKS = new Set([
+  'heading',
+  'table',
+  'code',
+  'html',
+  'image',
+  'imageReference',
+])
 
 function hasUnrenderableBlock(node: RootContent | Root): boolean {
   if (UNRENDERABLE_BLOCKS.has(node.type)) return true
@@ -62,8 +73,9 @@ function hasUnrenderableBlock(node: RootContent | Root): boolean {
  *
  * @remarks Parsed, not pattern-matched: every heading (ATX or Setext), table
  * (with or without outer pipes), fenced or indented code block and raw HTML
- * block is found the way a GFM renderer finds it. A thematic break, lists,
- * emphasis and links stay allowed. A bare `xychart` statement parses as a
+ * block, and every inline or reference image, is found the way a GFM
+ * renderer finds it. A thematic break, lists, emphasis and links stay
+ * allowed. A bare `xychart` statement parses as a
  * paragraph, so it is checked on its own.
  */
 function usesOnlyBposMarkdown(answer: string) {
