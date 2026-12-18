@@ -105,6 +105,15 @@ describe('resolveCorvusLink: what is this site', () => {
     expect(kindOf('//evil.test/phish')).not.toBe('internal')
   })
 
+  it('keeps a protocol-relative link to this site internal, on its path', () => {
+    // The host decides, not the `//`: docs/AI.md § No `rehype-harden`.
+    expect(
+      resolveCorvusLink('//example-site.test/tech', {
+        currentUrl: 'https://example-site.test/corvus',
+      }),
+    ).toEqual({ kind: 'internal', href: '/tech', navigation: 'router' })
+  })
+
   it.each([
     ['/\\evil.test/phish', 'slash-backslash'],
     ['/\\\\evil.test/phish', 'slash and two backslashes'],

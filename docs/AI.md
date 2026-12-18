@@ -59,7 +59,7 @@ Its route does not call Clerk or the provider.
   It is added with or without the Build tools. A main-site request's system
   text does not carry it and is unchanged; `route.test.ts` pins both. The
   Build activity eval's bpOS case fails any heading, table, code block, raw
-  HTML or image in the parsed reply. It is a prompt line, not a
+  HTML, image or nested list in the parsed reply. It is a prompt line, not a
   plain-text mode, so bpOS keeps its renderer for anything that slips through.
 
 ## The host page (#217 phase 2, 2026-11-25)
@@ -416,8 +416,10 @@ CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
   instead of letting harden back in. `resolveCorvusLink` now decides every link
   sanitize keeps, and it is the module's one classifier. A link sanitize
   stripped (a streaming link, a `javascript:` link) reaches `CorvusReplyLink`
-  with no `href` and renders its text. `//host` keeps its host and gets the
-  external confirmation. Internal anchors carry no `target`.
+  with no `href` and renders its text. `//host` resolves against the page's
+  scheme and keeps its host: a host other than this site's gets the external
+  confirmation, and `//<this site's host>/tech` is the internal `/tech`.
+  Internal anchors carry no `target`.
 - **A markdown `/\host` link stays internal, and that is correct.**
   remark-rehype percent-encodes the backslash when it builds the `href`
   (`normalizeUri`), before any rehype plugin runs, so
