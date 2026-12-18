@@ -44,6 +44,23 @@ Its route does not call Clerk or the provider.
   an error part whose `errorText` is `corvus_resting`. Other transient
   provider errors use the normal retry UI. Provider diagnostics are
   kept out of the response.
+- bpOS shows a reply through a small renderer: paragraphs, bold, italic,
+  simple lists and links. A bpOS request's system text ends with
+  `BPOS_REPLY_FORMAT_INSTRUCTION` (`src/lib/ai/corvus.ts`, #622), which
+  rules out headings, tables, code blocks, Mermaid, charts, images, raw HTML
+  and nested lists, and asks for a shipping trend in a sentence or a short
+  list. Since #625 it also asks for every link as Markdown `[label](url)`,
+  with the path a retrieved source supplies for a page on this site: bpOS
+  turns this site's paths into its own documents and shows images and raw
+  HTML as text. Its example paths (`/about`, `/projects/<slug>`,
+  `/articles/<slug>`) illustrate the forms sources supply; the shared
+  prompt's "Never invent a link" rule still decides where a path may come
+  from, and `corvus.test.ts` checks that the line names only routed paths.
+  It is added with or without the Build tools. A main-site request's system
+  text does not carry it and is unchanged; `route.test.ts` pins both. The
+  Build activity eval's bpOS case fails any heading, table, code block, raw
+  HTML, image or nested list in the parsed reply. It is a prompt line, not a
+  plain-text mode, so bpOS keeps its renderer for anything that slips through.
 
 ## The host page (#217 phase 2, 2026-11-25)
 
@@ -226,12 +243,14 @@ rendered by streamdown), so the Storybook a11y addon gates it and the focus,
 trap and page-hiding behaviour — open **and close** — is asserted in a real
 browser rather than only in jsdom.
 
-| Kind                | Renders    | Plain click                              |
-| ------------------- | ---------- | ---------------------------------------- |
-| internal            | `<a href>` | `router.push` — same tab, in-app         |
-| external `http(s)`  | `<button>` | confirm, then `window.open(…, '_blank')` |
-| `mailto:` / `tel:`  | `<button>` | confirm, then `window.open(…, '_self')`  |
-| mid-stream sentinel | `<span>`   | nothing                                  |
+| Kind                            | Renders    | Plain click                                     |
+| ------------------------------- | ---------- | ----------------------------------------------- |
+| internal, this page's origin    | `<a href>` | `router.push(path)` — same tab, in-app          |
+| internal, another site origin   | `<a href>` | the browser loads the absolute URL, same tab    |
+| internal, undecodable `#…`      | `<a href>` | the browser follows the absolute URL, same tab  |
+| external `http(s)`              | `<button>` | confirm, then `window.open(resolved, '_blank')` |
+| `mailto:` / `tel:`              | `<button>` | confirm, then `window.open(…, '_self')`         |
+| no `href`, or unparsable (#626) | `<span>`   | nothing                                         |
 
 The internal `href` is **real**, not decorative, and modified clicks
 (⌘/Ctrl/Shift/Alt, or any non-primary button) are left to the browser — which
@@ -244,13 +263,104 @@ recorded that as a deliberate, conservative lie; owning the dialog is what
 made telling the truth free. They hand off with `_self` rather than `_blank`
 so the browsers that do not close a hand-off tab do not strand an empty one.
 
-**Internal** (`src/lib/ai/linkSafety.ts`) = path-relative (`/…`, `#…`, `?…`),
-**or** an `http(s)` URL whose host is the currently-served host
-(`window.location.host`, which is what makes preview and staging deploys
-correct without naming them) or passes the shared `isInternalHost()` in
+**Internal** (`resolveCorvusLink` in `src/lib/ai/linkSafety.ts`, the module's
+one documented API) is decided on the **resolved** URL, the one a click would
+visit: `new URL(href, window.location.href)` in the browser, or against
+`getSiteUrl()` on the server. A link is internal when that URL is `http(s)` and
+its host is the currently-served host (which is what makes preview and staging
+deploys correct without naming them) or passes the shared `isInternalHost()` in
 `src/lib/link-utils.ts` — `getSiteUrl()`'s host plus the local/e2e hosts. That
-helper is the ONE definition of "this site"; the site chrome's
-`isExternalHref` reads the same one, so the two cannot drift.
+helper is the ONE definition of "this site"; the site chrome's `isExternalHref`
+reads the same one, so the two cannot drift. Only the forms Corvus writes are
+resolved at all: after the URL parser's own stripping, a path, fragment or query
+(`/…`, `#…`, `?…`) or an href with a scheme. A bare word (`tech`) or a leading
+backslash stays external.
+
+**Why the resolved URL, not the raw string (#626 review).** The WHATWG parser
+removes ASCII tab and newline anywhere in a URL, and strips leading and
+trailing C0 controls and spaces, before it resolves. A raw HTML
+`<a href="/&#9;/evil.example/x">` starts with `/` and not `//`, which the old
+prefix check read as a site path; the browser and Next's router resolve it to
+`https://evil.example/x` `[measured, node 24 and jsdom, 2026-12-17]`.
+`rehype-harden` used to rewrite slash-prefixed hrefs first, which hid this.
+Deciding on the resolved URL closes the class: `//host`, `/\host`,
+`/<tab>/host`, `/<LF>/host` and a leading control all resolve off-site and get
+the confirmation. An encoded `%09` is not stripped, so `/%09/host` is a path on
+this site and stays internal.
+
+**Two same-site URLs are still not internal (#626 re-review).** A URL whose
+normalized pathname starts with `//` (`/.//host/x`, `/..//host/x`,
+`/%2e//host/x`, and the same with the tabs, newlines and backslashes the parser
+drops or turns into slashes) is a path on this site, but Next 16.4.6's
+full-page fallback strips the origin and `location.assign`s the bare pathname,
+which reads as protocol-relative and leaves the site
+(`next/dist/client/components/app-router-state.js` `completeHardNavigation`,
+`app-router.js` `pushRef.mpaNavigation`). Corvus never cites such a path, so it
+gets the external confirmation. A same-site URL with a username or password is
+never a citation either, and gets the same. An encoded slash is not a
+separator to the parser, so `/./%2F/host` is the single-slash path
+`/%2F/host` and stays internal.
+
+**An internal link renders and navigates to that resolved URL**, never the raw
+`href`, so the `<a href>`, the navigation and the classification all name one
+destination. On the page's own origin the target is the resolved `href` with
+the origin sliced off (`url.href.slice(url.origin.length)`), so a bare `?` or
+`#` survives; a `#…` or `?…` link keeps its document-relative form from that
+same string. **`router.push` only ever receives a string that starts with
+exactly one `/`, or with `?` or `#`, and that keeps its origin with no `//`
+pathname when parsed** (`isRouterPath`). That guard holds on its own: it
+parses the string against a fixed probe origin, so an unnormalized
+`/.//host/x`, which only gains its `//` pathname when the parser drops the dot
+segment, is refused even if nothing normalized it first. `resolveCorvusLink`
+returns nothing else for the router, and `CorvusReplyLink` asserts it again at
+the call, falling back to the confirmation if it ever fails. A link to another
+internal origin (the configured site, from a preview deploy) is not pushed at
+all: the anchor keeps the absolute URL and the browser loads it. Nor is a
+same-origin link whose fragment does not decode (`#100%`): Next 16.4.6 runs
+`decodeURIComponent` on every pushed fragment and does not catch it, so the
+browser follows that one. An `href` no URL parser accepts (`https://`) gets no
+destination and renders as text, since `window.open` would throw on it. Only
+an `http(s)` page URL or site URL is a base.
+
+**What is tested.** Two tiers, and only the second runs Next.
+
+- **A model of Next, in the unit tier.** `src/lib/ai/linkSafety.test.ts`
+  follows every router target through a hand-written model of what Next does
+  with it (resolve against the page, then, on the same origin, parse
+  `pathname + search + hash` again, as the fallback's `location.assign`
+  does) and asserts it lands on the origin it was classified on, from three
+  page URLs, over the internal cases and every `//`-pathname input.
+  `CorvusChat.linkSafety.test.tsx` mocks `next/navigation`, applies the same
+  model to every `router.push` any test in the file makes, and asserts each
+  `//`-pathname input renders no anchor, pushes nothing and opens only after
+  confirmation. Neither runs Next's own `push`: base path, trailing-slash
+  handling and the hard navigation are the model's assumptions there.
+- **Next's real router, in the e2e tier.** `e2e/corvus-reply-links.spec.ts`
+  answers `/api/ai/chat` in the browser with one reply in the AI SDK's v1
+  UI-message-stream protocol, so the real `useChat` and Streamdown render it on
+  a production build. It clicks each internal link (`/tech`, `/tech/`, `?q=1`,
+  `#top`, `/tech?x=1#y`) and asserts the page lands on the app's origin, on the
+  path Next's push really produces, measured on Next 16.4.6 (2026-12-17):
+  `/tech` and `/tech/` land on `/tech`, `?q=1` on `/corvus?q=1`, `#top` on
+  `/corvus#top`, and `/tech?x=1#y` on itself. A marker set on `window` before
+  each internal click must survive the landing, so the landing is a client-side
+  push, not a document load. It clicks each hostile link (raw
+  HTML `/.//evil.example/x`, `/&#9;/evil.example/x`, `//evil.example/x` and
+  `/\evil.example/x`, and a Markdown `//evil.example/x`) and asserts the
+  confirmation opens, the link is no anchor, and the page has not navigated
+  1.5 s after Cancel; a navigation that started later than that is outside the
+  test.
+  Every request to `evil.example` is aborted in the browser and fails the test,
+  and so does any top-level navigation off the app's origin after the reply
+  renders. It fails when `CorvusReplyLink` renders the raw `href` as an anchor,
+  and when a `//` path reaches `router.push`: there Next's real push sent the
+  browser to `http://evil.example/x`.
+
+**The confirmation names the resolved destination.** For an `http(s)` link the
+dialog shows the resolved host on its own line and the resolved URL under it,
+and Open link opens that resolved URL with `noopener,noreferrer`, never the
+`href` as written. Anything that does not resolve to `http(s)` with a host is
+shown and opened as written.
 
 Everything else is external, including every non-`http(s)` scheme. That is a
 deliberate divergence from `isExternalHref`, which counts `mailto:`/`tel:` as
@@ -273,6 +383,70 @@ did exactly that, and the paragraphs above are the result.
 No streamdown upgrade was needed or taken: the seam that fixed this
 (`components.a` overriding the default map) is present in the installed
 `2.5.0`, so `package.json` is untouched.
+
+### No `rehype-harden`, and images as alt text (#626)
+
+Streamdown 2.5.0's default rehype plugins are `raw`, `sanitize` and
+`harden`. Harden runs in rehype, before React components exist, so until #626
+it decided some links before `CorvusReplyLink` could
+`[measured, Chromium, 2026-12-17, #626]`:
+
+- remend closes a link that is still streaming as
+  `[text](streamdown:incomplete-link)`, sanitize strips that `href` (not an
+  allowed protocol), and harden replaced the href-less link with
+  `<text> [blocked]`. Every citation flashed `[blocked]` until its `)`
+  arrived.
+- A finished `javascript:` link became `this [blocked]`.
+- `//example.test/path` became the internal `/path`, so the link pointed
+  somewhere the reply never named.
+- Every allowed link gained `target="_blank" rel="noopener noreferrer"`,
+  internal citations included.
+- Images loaded from any host (`allowedImagePrefixes: ["*"]`), and a `data:`
+  image became `[Image blocked: …]`.
+
+**Brandon's decision (#626, 2026-12-17): drop harden, keep sanitize, and
+render a reply image as its alt text.** `CorvusChat` passes
+`rehypePlugins={CORVUS_REHYPE_PLUGINS}` and `components.img =
+CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
+
+- **Links.** `CORVUS_REHYPE_PLUGINS` is Streamdown's exported
+  `defaultRehypePlugins` without the `harden` entry, filtered rather than
+  copied, so `raw` and the sanitize schema follow an upgrade.
+  `replyMarkdown.test.ts` pins the export's keys, so a rename fails there
+  instead of letting harden back in. `resolveCorvusLink` now decides every link
+  sanitize keeps, and it is the module's one classifier. A link sanitize
+  stripped (a streaming link, a `javascript:` link) reaches `CorvusReplyLink`
+  with no `href` and renders its text. `//host` resolves against the page's
+  scheme and keeps its host: a host other than this site's gets the external
+  confirmation, and `//<this site's host>/tech` is the internal `/tech`.
+  Internal anchors carry no `target`.
+- **A markdown `/\host` link stays internal, and that is correct.**
+  remark-rehype percent-encodes the backslash when it builds the `href`
+  (`normalizeUri`), before any rehype plugin runs, so
+  `[x](/\example.test/x)` arrives as `/%5Cexample.test/x`. An encoded
+  backslash is no path separator, so browsers resolve it to a path on this
+  site. Raw HTML keeps the backslash as written, and there the URL resolves
+  to `example.test`, so it is external.
+- **Images.** A reply never makes the reader's browser fetch anything, from
+  this site or another. `CorvusReplyImage` renders an image's alt text and no
+  `<img>`, for markdown images, `data:` images and raw HTML `<img>` alike;
+  an image with no alt renders nothing. A linked image becomes a link
+  labelled with its alt text, and a link whose only content is an image with
+  no alt renders nothing at all (`hasReplyLabel`), so no focusable control is
+  left without a name. Text, an image's alt, and an `aria-label` or `title`
+  on the link or a non-image element inside it count as a name; an
+  `aria-label` or `title` on the image itself does not, since it is dropped
+  with the image. A confirmation button keeps the link's `aria-label` and
+  `title`.
+- **Raw HTML** stays as sanitize handles it: Streamdown's schema (GitHub's,
+  plus `tel:` links and code `metastring`) drops scripts, frames, `style`
+  and every `on*` handler. With harden gone, sanitize is the one plugin
+  between model-written HTML and the DOM;
+  `CorvusChat.linkSafety.test.tsx` pins what it removes.
+
+A memo note: Streamdown memoizes its rehype pipeline, and each block, on the
+`rehypePlugins` list's identity, so the list is module scope, like the
+`components` map and the Build `remarkPlugins` lists.
 
 ## The completion budget, and why a turn can come back empty (#138)
 
@@ -1262,6 +1436,8 @@ bar chart, or accessible table, all using the same validated values. A
 format-only request such as “show that as a table” after a successful
 activity reply reuses the original snapshot in the open chat. Its rows,
 source, and freshness stay the same, with no new model or Build request.
+bpOS renders text only, so a bpOS request is told to describe the trend in a
+sentence or a short list instead (§ bpOS Corvus, #622).
 In Portfolio chat, a successful activity lookup displays a native chart or
 table. The model is instructed to summarize it in prose and cite its source.
 The model is told not to redraw the same data, and the Build activity eval

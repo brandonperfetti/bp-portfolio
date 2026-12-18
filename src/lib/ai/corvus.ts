@@ -52,6 +52,29 @@ Rules:
 - Keep replies concise and conversational; reach for markdown when it genuinely helps.`
 
 /**
+ * The reply-format line a bpOS request adds to the system text (#622).
+ *
+ * bpOS shows Corvus replies through a small renderer that handles
+ * paragraphs, bold, italic, simple lists and links, and nothing else. The
+ * shared prompt's "reach for markdown when it genuinely helps" stays as it is
+ * for the main site, whose chat renders full Markdown and Build results
+ * natively, so this narrows bpOS only. It is not a plain-text mode: bpOS
+ * keeps its renderer for anything that slips through. The route appends it
+ * whether or not the Build tools are offered, because a heading or table can
+ * appear in any answer, not only a Build one.
+ *
+ * Links and images follow bpOS's Streamdown spike (#625): bpOS turns this
+ * site's paths into its own documents, so a link is Markdown `[label](url)`
+ * with the path a retrieved source supplies, and bpOS shows images and raw
+ * HTML as text, so neither is used. The example paths illustrate the forms
+ * sources supply; they are not a pattern to guess from, and the shared
+ * prompt's "Never invent a link" rule still governs where a path may come
+ * from.
+ */
+export const BPOS_REPLY_FORMAT_INSTRUCTION =
+  'Reply format: this chat window shows only plain paragraphs, bold, italic, one-level bulleted or numbered lists, and links. Write every link as Markdown [label](url). For a page on this site, use the path its retrieved source gives you, such as /about, /projects/<slug> or /articles/<slug>, and never build one yourself. Do not use headings, tables, code blocks, Mermaid, charts, images, raw HTML or nested lists. Describe a shipping trend in a sentence or a short list instead of charting or tabulating it.'
+
+/**
  * Env-selected chat model so Corvus runs on OpenAI or Anthropic without code
  * changes (`AI_CHAT_PROVIDER` + `AI_CHAT_MODEL`).
  */

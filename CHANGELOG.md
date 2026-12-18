@@ -12,6 +12,60 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.18
+
+Corvus citations no longer flash `[blocked]` while a reply streams, and every
+reply link is decided by the site's own check on the URL the browser will
+load. A reply image shows as its alt text. Corvus answers asked from bpOS keep
+to the Markdown bpOS can render. Sentry stops recording an email link
+scanner's rejection.
+
+Release PR [#629](https://github.com/brandonperfetti/bp-portfolio/pull/629) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.18).
+
+**Visitors**
+
+- **No `[blocked]` beside a citation.** Corvus replies no longer run
+  `rehype-harden`, which decided some links before Corvus's own link component
+  saw them. A link still streaming renders as plain text until it is
+  complete (#627).
+- **Reply links are decided on the resolved URL.** A link counts as this
+  site's only when the URL the browser would load is `http(s)` on this site's
+  host. Links that look internal but resolve elsewhere, such as
+  `//example.test/x` or a path with a tab or `/.//` in it, now get the
+  external-link confirmation, which names the host the link goes to. An
+  internal link moves within the site as before (#627).
+- **Images in a reply show as their alt text.** A reply can no longer make
+  the reader's browser load an image from any server. A link whose only
+  content is an image with no alt text renders nothing (#627).
+
+**External clients**
+
+- **Corvus answers asked from bpOS stay within what bpOS renders:**
+  paragraphs, bold, italic, one-level lists and links. A bpOS request tells
+  the model to avoid headings, tables, code blocks, Mermaid, charts, images,
+  raw HTML and nested lists, and to describe a shipping trend in words. Links
+  are written as `[label](url)`, using the path the retrieved source gives.
+  Main-site replies are unchanged (#623, #628).
+
+**Developers**
+
+- `CORVUS_REHYPE_PLUGINS` is Streamdown's default rehype list without
+  `harden`. `raw` and `sanitize` stay, so sanitize is the one plugin between
+  model-written HTML and the DOM, and a test pins what it removes.
+  `resolveCorvusLink` is the one link classifier; `isInternalCorvusLink` and
+  `classifyCorvusLink` are removed. `router.push` only ever receives a string
+  that starts with exactly one `/`, or with `?` or `#` (#627).
+- New `e2e/corvus-reply-links.spec.ts` clicks reply links through Next's
+  real router on the production build, with a stubbed chat stream, so no
+  model or key is involved (#627).
+- The Build activity eval's bpOS scorer parses the answer and fails headings,
+  tables, code, raw HTML and images (#623, #628).
+- Sentry drops one more noise event: the rejection
+  `Object Not Found Matching Id:<n>, MethodName:update, ParamCount:4`, which
+  an email link scanner raises in its own browser. The filter matches only
+  that value (#624).
+
 ## v2026.12.16
 
 Corvus finds a passage by its exact words as well as by its meaning. A

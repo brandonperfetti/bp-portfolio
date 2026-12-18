@@ -49,6 +49,7 @@ vi.mock('@ai-sdk/react', () => ({
 }))
 vi.mock('ai', () => ({ DefaultChatTransport: vi.fn() }))
 vi.mock('streamdown', () => ({
+  defaultRehypePlugins: {},
   Streamdown: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),

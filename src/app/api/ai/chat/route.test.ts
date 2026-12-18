@@ -22,6 +22,8 @@ vi.mock('@/lib/ai/corvus', async (importOriginal) => {
     // whatever the stub was told to say — including for the reasoning-model
     // gate, whose whole job is to return `{}` sometimes.
     corvusProviderOptions: actual.corvusProviderOptions,
+    // NOT stubbed (#622): the tests pin the real line bpOS requests carry.
+    BPOS_REPLY_FORMAT_INSTRUCTION: actual.BPOS_REPLY_FORMAT_INSTRUCTION,
   }
 })
 
@@ -244,6 +246,8 @@ vi.mock('payload', () => ({
 }))
 
 import { OPTIONS, POST } from '@/app/api/ai/chat/route'
+import { buildToolInstructions } from '@/lib/ai/build/tools'
+import { BPOS_REPLY_FORMAT_INSTRUCTION } from '@/lib/ai/corvus'
 
 const ANON_IP = '203.0.113.42'
 
@@ -492,6 +496,19 @@ describe('bpOS chat (#573)', () => {
     expect(call.system).not.toContain(
       'already shown as a native chart or table',
     )
+    // A Build-tool question is told to describe the trend, not chart it (#622).
+    expect(call.system.endsWith(`\n\n${BPOS_REPLY_FORMAT_INSTRUCTION}`)).toBe(
+      true,
+    )
+  })
+
+  it('adds the reply-format line to a bpOS request without Build tools (#622)', async () => {
+    expect((await POST(request())).status).toBe(200)
+    const call = streamTextMock.mock.calls[0]?.[0]
+    expect(call).not.toHaveProperty('tools')
+    expect(call.system).toBe(
+      `You are Corvus.\n\n${BPOS_REPLY_FORMAT_INSTRUCTION}`,
+    )
   })
 
   it('uses the verified identity and skips the anonymous quota', async () => {
@@ -590,6 +607,14 @@ describe('POST /api/ai/chat — Build showcase tools', () => {
     expect(streamTextMock.mock.calls[0]?.[0]).not.toHaveProperty('tools')
   })
 
+  it('keeps the main-site system text byte-identical with Build tools (#622)', async () => {
+    vi.stubEnv('BUILD_CORVUS_TOKEN', 'fixture-service-token')
+    expect((await POST(makeRequest(validBody))).status).toBe(200)
+    expect(streamTextMock.mock.calls[0]?.[0].system).toBe(
+      `You are Corvus.\n\n${buildToolInstructions(true)}`,
+    )
+  })
+
   it.each([
     ['production', 'BUILD_CORVUS_TOKEN'],
     ['staging', 'BUILD_CORVUS_STAGING_TOKEN'],
@@ -611,6 +636,7 @@ describe('POST /api/ai/chat — Build showcase tools', () => {
       expect(call.system).toContain('Treat tool results as evidence')
       expect(call.system).toContain('already shown as a native chart or table')
       expect(call.system).not.toContain('fixture-service-token')
+      expect(call.system).not.toContain(BPOS_REPLY_FORMAT_INSTRUCTION)
     },
   )
 

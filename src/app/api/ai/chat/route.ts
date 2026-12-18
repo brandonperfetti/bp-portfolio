@@ -19,6 +19,7 @@ import { getBposSession } from '@/lib/ai/bpos/session'
 import { getConfiguredBuildReader } from '@/lib/ai/build/client'
 import { buildToolInstructions, createBuildTools } from '@/lib/ai/build/tools'
 import {
+  BPOS_REPLY_FORMAT_INSTRUCTION,
   corvusProviderOptions,
   getCorvusModel,
   getCorvusModelId,
@@ -439,7 +440,13 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
   const buildTools = buildReader ? createBuildTools(buildReader) : undefined
   // bpOS currently renders text only. The Portfolio chat renders tool results.
   const rendersNativeBuildActivity = !bpos
-  const groundedSystem = buildGroundedSystem(snippets, hostDocument)
+  // The main-site system text is the same bytes as before #622: the
+  // reply-format line is added for a bpOS origin only.
+  const system = [
+    buildGroundedSystem(snippets, hostDocument),
+    ...(buildTools ? [buildToolInstructions(rendersNativeBuildActivity)] : []),
+    ...(bpos ? [BPOS_REPLY_FORMAT_INSTRUCTION] : []),
+  ].join('\n\n')
   const result = streamText({
     model: bpos ? bpos.provider(getCorvusModelId()) : getCorvusModel(),
     ...(bpos && {
@@ -448,9 +455,7 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
       // failures through its own public error handler below.
       onError: () => {},
     }),
-    system: buildTools
-      ? `${groundedSystem}\n\n${buildToolInstructions(rendersNativeBuildActivity)}`
-      : groundedSystem,
+    system,
     messages: await convertToModelMessages(windowed),
     ...(buildTools && {
       tools: buildTools,

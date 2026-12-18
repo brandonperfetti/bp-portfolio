@@ -21,7 +21,12 @@ import {
   createCorvusChatFetch,
   SIGN_IN_REQUIRED_CODE,
 } from '@/lib/ai/corvusChatFetch'
-import { classifyCorvusLink, type CorvusLinkKind } from '@/lib/ai/linkSafety'
+import {
+  isRouterPath,
+  resolveCorvusLink,
+  type CorvusLinkKind,
+  type CorvusLinkTarget,
+} from '@/lib/ai/linkSafety'
 import { getCorvusGreeting } from '@/lib/corvus/greeting'
 import { useSpeechInput } from '@/lib/corvus/useSpeechInput'
 import { reportSpeechRecognitionError } from '@/lib/observability/clientTelemetry'
@@ -37,6 +42,11 @@ import {
   type BuildPresentation,
 } from '@/components/corvus/buildPresentation'
 import { buildReplyView } from '@/components/corvus/duplicateBuildChart'
+import {
+  CORVUS_REHYPE_PLUGINS,
+  CorvusReplyImage,
+  hasReplyLabel,
+} from '@/components/corvus/replyMarkdown'
 import { RavenMark } from '@/components/corvus/RavenMark'
 import {
   REPLY_ATTRIBUTE,
@@ -173,7 +183,9 @@ const LINK_CONFIRMATION_COPY: Record<
  *
  * So an internal citation is a real anchor with a real `href` — inspectable,
  * hoverable, middle-clickable, copyable — and its plain-click handler is a
- * `router.push`, i.e. an in-app navigation rather than a document load.
+ * `router.push`, i.e. an in-app navigation rather than a document load. The
+ * router gets only a path on the page's own origin; a link to another
+ * internal origin is left to the browser as a same-tab document load.
  * Modified clicks (⌘/Ctrl/Shift/Alt, or any non-primary button) are left
  * alone so "open in a new tab" still means what the visitor expects; that is
  * the browser's job and the reason the `href` is real rather than decorative.
@@ -187,20 +199,37 @@ function CorvusReplyLink({
   children,
   href,
   className,
-  node: _node,
+  node,
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
   const router = useRouter()
   const [confirming, setConfirming] = useState(false)
   const confirmRef = useRef<HTMLButtonElement>(null)
 
-  // `window.location.host` is read here rather than inside `linkSafety.ts` so
+  // `window.location.href` is read here rather than inside `linkSafety.ts` so
   // that module stays pure. Assistant messages only ever exist after a client
   // round trip, so there is no server render of this component to mismatch.
-  const kind = classifyCorvusLink(href, {
-    currentHost:
-      typeof window === 'undefined' ? undefined : window.location.host,
+  //
+  // The page URL is the base the browser and the router resolve `href`
+  // against, so the decision is made on the URL a click would visit, and an
+  // internal link renders and navigates to that resolved destination
+  // (`target`), never the raw `href` (#626 review).
+  const resolved = resolveCorvusLink(href, {
+    currentUrl:
+      typeof window === 'undefined' ? undefined : window.location.href,
   })
+  // The router invariant, asserted at the call (#626 re-review): `router.push`
+  // only ever gets a string that starts with exactly one `/`, or with `?` or
+  // `#`. Next's same-origin fallback `location.assign`s the bare pathname, so
+  // anything else could be read again as another origin. `resolveCorvusLink`
+  // already guarantees it; if that ever stops being true, the link falls back
+  // to the confirmation rather than to the router.
+  const link: CorvusLinkTarget =
+    resolved.kind === 'internal' &&
+    resolved.navigation === 'router' &&
+    !isRouterPath(resolved.href)
+      ? { kind: 'external', href: resolved.href }
+      : resolved
 
   // Closing is state only. Cancel and Confirm route through here; Radix's
   // Escape and outside-click arrive as `onOpenChange(false)` and set the same
@@ -245,9 +274,25 @@ function CorvusReplyLink({
     .filter(Boolean)
     .join(' ')
 
-  if (kind === 'incomplete' || !href) {
-    // Mid-stream markdown: streamdown emits a sentinel href for a link whose
-    // closing paren has not arrived. Render the text, not a target.
+  // A link whose only content renders nothing (an image with no alt text,
+  // which `CorvusReplyImage` drops) would be a focusable control with no
+  // name, so it renders nothing either (#626 review). Without a hast node
+  // there is nothing to read, and the link renders as before.
+  if (
+    node &&
+    typeof node === 'object' &&
+    !hasReplyLabel(node as Parameters<typeof hasReplyLabel>[0])
+  ) {
+    return null
+  }
+
+  if (link.kind === 'incomplete' || !href) {
+    // Mid-stream markdown: streamdown closes a link whose closing paren has
+    // not arrived with a sentinel href, which sanitize strips because
+    // `streamdown:` is not an allowed protocol, so the link arrives here with
+    // no href. A `javascript:` link arrives the same way. Render the text,
+    // not a target. With `rehype-harden` gone (#626), nothing replaces this
+    // node with a `[blocked]` indicator before it reaches this component.
     return (
       <span className={linkClassName} data-incomplete data-streamdown="link">
         {children}
@@ -255,15 +300,20 @@ function CorvusReplyLink({
     )
   }
 
-  if (kind === 'internal') {
+  if (link.kind === 'internal') {
     return (
       <a
         {...rest}
         className={linkClassName}
         data-corvus-link="internal"
         data-streamdown="link"
-        href={href}
+        href={link.href}
         onClick={(event) => {
+          // Another internal origin (the configured site, linked from a
+          // preview deploy), or a fragment Next's router cannot decode
+          // (`#100%`), is left to the browser with the absolute `href`; the
+          // router never sees it.
+          if (link.navigation === 'document') return
           if (
             event.defaultPrevented ||
             event.button !== 0 ||
@@ -275,7 +325,7 @@ function CorvusReplyLink({
             return
           }
           event.preventDefault()
-          router.push(href)
+          router.push(link.href)
         }}
       >
         {children}
@@ -283,6 +333,7 @@ function CorvusReplyLink({
     )
   }
 
+  const { kind, href: target } = link
   const copy = LINK_CONFIRMATION_COPY[kind]
 
   return (
@@ -302,6 +353,11 @@ function CorvusReplyLink({
     <Dialog open={confirming} onOpenChange={setConfirming}>
       <DialogTrigger asChild>
         <button
+          // The naming attributes the anchor would have carried: a link
+          // named only by its `aria-label` or `title` keeps that name as a
+          // button (#626 review).
+          aria-label={rest['aria-label']}
+          title={rest.title}
           className={`${linkClassName} appearance-none text-left`}
           data-corvus-link={kind}
           data-streamdown="link"
@@ -343,8 +399,21 @@ function CorvusReplyLink({
           <DialogTitle>{copy.title}</DialogTitle>
           <DialogDescription>{copy.body}</DialogDescription>
         </DialogHeader>
+        {link.kind === 'external' && link.host ? (
+          // The resolved host, named on its own, so the visitor reads where
+          // the link really goes before the rest of the URL (#626 re-review).
+          <p className="text-sm text-muted-foreground">
+            Goes to{' '}
+            <span
+              className="text-base font-semibold break-all text-foreground"
+              data-corvus-link-host
+            >
+              {link.host}
+            </span>
+          </p>
+        ) : null}
         <p className="rounded-md bg-muted p-3 font-mono text-sm break-all">
-          {href}
+          {target}
         </p>
         <DialogFooter className="sm:justify-stretch">
           <Button
@@ -380,9 +449,12 @@ function CorvusReplyLink({
                 // opened page gets no `window.opener` handle back — should
                 // be stated by the call, not inherited from a side effect
                 // of the referrer rule.
-                window.open(href, '_blank', 'noopener,noreferrer')
+                //
+                // `target`, the resolved URL the dialog shows, never the raw
+                // `href` the reply was written with (#626 re-review).
+                window.open(target, '_blank', 'noopener,noreferrer')
               } else {
-                window.open(href, '_self')
+                window.open(target, '_self')
               }
               close()
             }}
@@ -403,7 +475,10 @@ function CorvusReplyLink({
  * `Streamdown` memoises its merged component map on the `components` prop's
  * identity, and a fresh object per render would rebuild it every token.
  */
-const CORVUS_MARKDOWN_COMPONENTS = { a: CorvusReplyLink }
+const CORVUS_MARKDOWN_COMPONENTS = {
+  a: CorvusReplyLink,
+  img: CorvusReplyImage,
+}
 
 /**
  * Heading levels the agent header's name may render at.
@@ -909,6 +984,7 @@ export default function CorvusChat({
                           <Streamdown
                             className={reply.className}
                             components={CORVUS_MARKDOWN_COMPONENTS}
+                            rehypePlugins={CORVUS_REHYPE_PLUGINS}
                             remarkPlugins={reply.remarkPlugins}
                           >
                             {text}
