@@ -601,9 +601,19 @@ const RELATED_POST_SELECT = {
   meta: { description: true },
   publishedAt: true,
   createdAt: true,
-  updatedAt: true,
   access: true,
 } as const
+
+/**
+ * A related article as its card needs it (#219): no byline, topics or image,
+ * because {@link RELATED_POST_SELECT} reads none of them, and a summary that
+ * carried them would carry the fallbacks `toSummary` fills in for missing
+ * fields, not the post's own.
+ */
+export type RelatedArticleSummary = Pick<
+  CmsArticleSummary,
+  'slug' | 'path' | 'title' | 'date' | 'description'
+>
 
 /**
  * The related articles an editor picked for one article, as card summaries in
@@ -632,7 +642,7 @@ const RELATED_POST_SELECT = {
 export async function getRelatedArticleSummaries(
   ids: readonly number[],
   viewer: { isAuthenticated: boolean },
-): Promise<CmsArticleSummary[]> {
+): Promise<RelatedArticleSummary[]> {
   'use cache: remote'
   cacheTag(CMS_TAGS.articles)
   cacheLife('cmsContent')
@@ -651,7 +661,10 @@ export async function getRelatedArticleSummaries(
       (a, b) =>
         (order.get(a.id) ?? ids.length) - (order.get(b.id) ?? ids.length),
     )
-    .map((post) => toSummary(post))
+    .map((post) => {
+      const { slug, path, title, date, description } = toSummary(post)
+      return { slug, path, title, date, description }
+    })
 }
 
 /**

@@ -746,9 +746,11 @@ describe('post rollup readers (#152)', () => {
 
     expect(findArgs()).toMatchObject({
       collection: 'posts',
+      depth: 1,
       draft: false,
       limit: 6,
       overrideAccess: false,
+      pagination: false,
       sort: '-publishedAt',
       where: {
         categories: { in: [7] },
@@ -940,7 +942,6 @@ describe('related articles (#219)', () => {
       meta: { description: true },
       publishedAt: true,
       createdAt: true,
-      updatedAt: true,
       access: true,
     })
   })
@@ -993,7 +994,7 @@ describe('related articles (#219)', () => {
     const rows = await getRelatedArticleSummaries([4, 6], signedOut)
 
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({
+    expect(rows[0]).toEqual({
       slug: 'northwind',
       path: 'work/northwind',
       title: 'Testing React without tears',

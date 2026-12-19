@@ -17,9 +17,9 @@ executed steps, source/input identity and a verdict that refuses required
 skips or retries. It adds no proof for the other rows.
 
 **Content-dependent paths.** The CI seed (`scripts/seed-e2e.ts`) creates three
-named public posts with no topics (one of them relating the other two, #219), filler posts, tech, uses and project rows
-past each list's page size (#446) — so anything needing a topic, a gated post
-or an empty corpus **skips** in CI.
+named public posts with no topics (one of them relating the other two, #219),
+filler posts, tech, uses and project rows past each list's page size (#446) —
+so anything needing a topic, a gated post or an empty corpus **skips** in CI.
 A skip proves nothing. Those paths are marked _unproven in a browser_ below.
 
 ## Reader
