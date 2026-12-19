@@ -26,6 +26,11 @@ vi.mock('@/components/cms/CmsPostBlocks', () => ({
 // plugin at import → needs window.matchMedia, absent in jsdom). generateStaticParams
 // never renders it, so stub it and the other presentational imports.
 vi.mock('@/components/ArticleLayout', () => ({ ArticleLayout: () => null }))
+// #219: the article view now imports the related section, whose GSAP
+// wrappers need matchMedia (absent in jsdom) at import time.
+vi.mock('@/components/articles/RelatedArticles', () => ({
+  RelatedArticles: () => null,
+}))
 vi.mock('@/components/cms/ArticleMeta', () => ({ ArticleMeta: () => null }))
 vi.mock('@/components/cms/CopyPageButton', () => ({
   CopyPageButton: () => null,

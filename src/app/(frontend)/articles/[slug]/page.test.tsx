@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // #76 B2 signed-out shell: ArticlePage prerenders from a signed-out article
@@ -32,14 +33,50 @@ vi.mock('@/components/ArticleLayout', () => ({
     <div>{children}</div>
   ),
 }))
+// The repo's next/link stub (see `PostRollup/Component.test.tsx`): outside a
+// Next router the real Link appends a trailing slash. The e2e spec reads the
+// real component's href from a production build instead.
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}))
+// #219: the related section renders the archive's cards, whose GSAP wrappers
+// need matchMedia (absent in jsdom); render their children directly.
+vi.mock('@/components/motion/ScrollReveal', () => ({
+  ScrollReveal: ({ children }: { children: React.ReactNode }) => (
+    <>{children}</>
+  ),
+}))
+vi.mock('@/components/motion/HoverMotionCard', () => ({
+  HoverMotionCard: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+}))
 vi.mock('@/components/cms/ArticleMeta', () => ({ ArticleMeta: () => null }))
 vi.mock('@/components/cms/CmsPostBlocks', () => ({ CmsPostBlocks: () => null }))
 vi.mock('@/components/cms/CopyPageButton', () => ({
   CopyPageButton: () => null,
 }))
 vi.mock('@/components/cms/ShareButton', () => ({ ShareButton: () => null }))
+// #219: the related-articles read. A spy, so a test can say which picks the
+// repo let through and what the route asked it for.
+const getRelatedArticleSummaries = vi.fn(
+  async (_ids: number[], _viewer: { isAuthenticated: boolean }) =>
+    [] as unknown[],
+)
 vi.mock('@/lib/cms/articlesRepo', () => ({
   resolveArticleShareTargetIds: () => [],
+  getRelatedArticleSummaries: (
+    ids: number[],
+    viewer: { isAuthenticated: boolean },
+  ) => getRelatedArticleSummaries(ids, viewer),
 }))
 vi.mock('@/lib/cms/pageMetadata', () => ({
   resolveArticleSocialImage: () => undefined,
@@ -215,5 +252,85 @@ describe('ArticlePage · placed articles (#153)', () => {
 describe('articles/[slug] render mode (#172)', () => {
   it('is [block]: an unlisted slug may block, so 404/redirect keep real statuses', () => {
     expect(instant).toBe(false)
+  })
+})
+
+describe('ArticlePage · related articles (#219)', () => {
+  const related = (over: Record<string, unknown> = {}) => ({
+    slug: 'next-read',
+    title: 'The next read',
+    description: 'Where to go after this one.',
+    date: '2025-02-01',
+    ...over,
+  })
+
+  /** The page as server HTML: what a crawler that runs no JavaScript gets. */
+  const serverHtml = async () =>
+    renderToStaticMarkup(
+      await ArticlePage({ params: Promise.resolve({ slug: 'a-post' }) }),
+    )
+
+  beforeEach(() => {
+    getRelatedArticleSummaries.mockReset()
+    getRelatedArticleSummaries.mockResolvedValue([])
+  })
+
+  it('puts each related article in the server HTML as a real anchor', async () => {
+    getArticleBySlug.mockResolvedValue(article({ relatedPostIds: [4, 2] }))
+    getRelatedArticleSummaries.mockResolvedValue([
+      related(),
+      related({ slug: 'second-read', title: 'A second read' }),
+    ])
+
+    const html = await serverHtml()
+
+    expect(html).toContain('Related articles')
+    expect(html).toContain('href="/articles/next-read"')
+    expect(html).toContain('href="/articles/second-read"')
+    expect(html.indexOf('next-read')).toBeLessThan(html.indexOf('second-read'))
+  })
+
+  it('links a placed related article at its placed path, not the 308', async () => {
+    getArticleBySlug.mockResolvedValue(article({ relatedPostIds: [4] }))
+    getRelatedArticleSummaries.mockResolvedValue([
+      related({ slug: 'northwind', path: 'work/northwind' }),
+    ])
+
+    const html = await serverHtml()
+
+    expect(html).toContain('href="/work/northwind"')
+    expect(html).not.toContain('href="/articles/northwind"')
+  })
+
+  it('asks for the picks as the signed-out viewer the shell is built for', async () => {
+    getArticleBySlug.mockResolvedValue(article({ relatedPostIds: [4, 2] }))
+
+    await serverHtml()
+
+    expect(getRelatedArticleSummaries).toHaveBeenCalledWith([4, 2], {
+      isAuthenticated: false,
+    })
+    expect(getViewer).not.toHaveBeenCalled()
+  })
+
+  it('renders nothing, and reads nothing, when no related post is picked', async () => {
+    getArticleBySlug.mockResolvedValue(article())
+
+    const html = await serverHtml()
+
+    expect(html).not.toContain('Related articles')
+    expect(html).not.toContain('data-related-articles')
+    expect(getRelatedArticleSummaries).not.toHaveBeenCalled()
+  })
+
+  it('renders no heading and no empty list when every pick is filtered out', async () => {
+    // The repo dropped them all: unpublished, scheduled or gated.
+    getArticleBySlug.mockResolvedValue(article({ relatedPostIds: [4, 2] }))
+    getRelatedArticleSummaries.mockResolvedValue([])
+
+    const html = await serverHtml()
+
+    expect(html).not.toContain('Related articles')
+    expect(html).not.toContain('data-related-articles')
   })
 })
