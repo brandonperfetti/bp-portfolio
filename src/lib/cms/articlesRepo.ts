@@ -212,6 +212,48 @@ const rollupLimit = (limit: number): number =>
   Math.min(Math.max(Math.trunc(limit) || 1, 1), POST_ROLLUP_MAX_LIMIT)
 
 /**
+ * The one published-posts read the list readers share: `draft: false`,
+ * `_status: published`, the publish-date gate (#511) and access enforced,
+ * under a caller-supplied `where`, projection and order.
+ *
+ * @remarks Not a cache scope, so each exported reader keeps its own key. The
+ * rollup readers (#152) and the related-articles reader (#219) differ only in
+ * which posts they ask for and which fields they need, so the rules that make
+ * a post public live here once rather than in each copy.
+ */
+async function findPublishedPosts<TSelect extends Record<string, unknown>>({
+  where,
+  select,
+  depth,
+  limit,
+  sort,
+}: {
+  where: Record<string, unknown>
+  select: TSelect
+  depth: number
+  limit: number
+  sort?: string
+}) {
+  const payload = await getPayload({ config: configPromise })
+  const { docs } = await payload.find({
+    collection: 'posts',
+    depth,
+    draft: false,
+    limit,
+    overrideAccess: false,
+    pagination: false,
+    select,
+    ...(sort ? { sort } : {}),
+    where: {
+      ...where,
+      _status: { equals: 'published' },
+      and: [publishedByNowWhere()],
+    },
+  })
+  return docs
+}
+
+/**
  * Shared body of the two rollup readers: one summary-projected, published-only
  * `posts` read under a caller-supplied `where`.
  *
@@ -226,21 +268,12 @@ async function findRollupPosts(
   sort: PostRollupSort,
   limit: number,
 ): Promise<CmsArticleSummary[]> {
-  const payload = await getPayload({ config: configPromise })
-  const { docs } = await payload.find({
-    collection: 'posts',
-    depth: 1,
-    draft: false,
-    limit: rollupLimit(limit),
-    overrideAccess: false,
-    pagination: false,
+  const docs = await findPublishedPosts({
+    where,
     select: PUBLISHED_POST_SUMMARY_SELECT,
+    depth: 1,
+    limit: rollupLimit(limit),
     sort: ROLLUP_SORT_EXPRESSIONS[sort] ?? ROLLUP_SORT_EXPRESSIONS.newest,
-    where: {
-      ...where,
-      _status: { equals: 'published' },
-      and: [publishedByNowWhere()],
-    },
   })
   return (docs as PublishedPostSummary[])
     .filter((post) => Boolean(post.slug))
@@ -517,7 +550,7 @@ async function toDetail(
     disableSharing: post.disableSharing ?? false,
     shareTargetsAdd: post.shareTargetsAdd ?? [],
     shareTargetsRemove: post.shareTargetsRemove ?? [],
-    relatedPostIds: relatedPostIds(post.relatedPosts, post.id),
+    relatedPostIds: toRelatedPostIds(post.relatedPosts, post.id),
   }
 }
 
@@ -532,7 +565,7 @@ async function toDetail(
  * that filter.
  * @returns Unique ids, first occurrence wins.
  */
-export function relatedPostIds(
+export function toRelatedPostIds(
   value: Post['relatedPosts'],
   selfId: number,
 ): number[] {
@@ -551,16 +584,24 @@ export function relatedPostIds(
 }
 
 /**
- * The summary projection plus the `access` group, for the related-articles
- * read (#219).
+ * What a related-article card reads, plus the `access` group (#219).
  *
- * @remarks A copy with one key added, never a change to
- * {@link PUBLISHED_POST_SUMMARY_SELECT}: that allowlist sizes the whole-corpus
- * list entry (#76 Phase 0), and the list surfaces have no use for `access`.
- * This read needs it so {@link canAccess} can run on each related post.
+ * @remarks Narrower than {@link PUBLISHED_POST_SUMMARY_SELECT} on purpose, and
+ * a separate constant so that allowlist, which sizes the whole-corpus list
+ * entry (#76 Phase 0), is untouched. The card shows a title, a date and a
+ * description and links through `publicPathFor`; `access` is there so
+ * {@link canAccess} can run on each post. Read at depth 0: no field here needs
+ * a relation populated.
  */
 const RELATED_POST_SELECT = {
-  ...PUBLISHED_POST_SUMMARY_SELECT,
+  title: true,
+  slug: true,
+  path: true,
+  excerpt: true,
+  meta: { description: true },
+  publishedAt: true,
+  createdAt: true,
+  updatedAt: true,
   access: true,
 } as const
 
@@ -578,11 +619,10 @@ const RELATED_POST_SELECT = {
  *
  * @remarks One scoped read by id, not a filter over
  * {@link getPublishedPostSummaries}, so the whole-corpus list stays exactly as
- * #76 Phase 0 sized it. It reuses the rollup readers' rules: the summary
- * projection, `draft: false`, `_status: published`, the publish-date gate
- * (#511) and `overrideAccess: false`. The publish filters are the server-side
- * check, the same `where` every public list uses, and a related post that is
- * unpublished, deleted or scheduled simply does not come back.
+ * #76 Phase 0 sized it. It goes through {@link findPublishedPosts}, the read
+ * the rollups use, so a related post that is unpublished, deleted or
+ * scheduled simply does not come back; only the projection is its own
+ * ({@link RELATED_POST_SELECT}).
  *
  * Cached under the `posts` tag on the remote tier (#118). Publishing,
  * unpublishing or deleting a related post purges `posts`, and so does editing
@@ -597,20 +637,11 @@ export async function getRelatedArticleSummaries(
   cacheTag(CMS_TAGS.articles)
   cacheLife('cmsContent')
   if (!ids.length) return []
-  const payload = await getPayload({ config: configPromise })
-  const { docs } = await payload.find({
-    collection: 'posts',
-    depth: 1,
-    draft: false,
-    limit: ids.length,
-    overrideAccess: false,
-    pagination: false,
+  const docs = await findPublishedPosts({
+    where: { id: { in: [...ids] } },
     select: RELATED_POST_SELECT,
-    where: {
-      id: { in: [...ids] },
-      _status: { equals: 'published' },
-      and: [publishedByNowWhere()],
-    },
+    depth: 0,
+    limit: ids.length,
   })
   const order = new Map(ids.map((id, index) => [id, index]))
   return (docs as Array<PublishedPostSummary & Pick<Post, 'access'>>)

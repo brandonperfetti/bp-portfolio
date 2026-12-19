@@ -482,6 +482,7 @@ const EXPECTED_DIRECTIVE_KINDS: Record<string, DirectiveKind> = {
   'src/lib/bpos/snapshot.ts#getSnapshotWithoutBodies': 'remote',
   'src/lib/cms/articlesRepo.ts#getPostRollupByCategory': 'remote',
   'src/lib/cms/articlesRepo.ts#getPostRollupByPlacement': 'remote',
+  'src/lib/cms/articlesRepo.ts#getRelatedArticleSummaries': 'remote',
   'src/lib/cms/articlesRepo.ts#getTopicSectionPaths': 'remote',
   'src/lib/cms/articlesRepo.ts#isArticleScheduledFuture': 'remote',
   'src/lib/cms/authorsRepo.ts#getCmsAuthors': 'remote',

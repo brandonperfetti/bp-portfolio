@@ -8,7 +8,7 @@ import {
   getPostRollupByPlacement,
   getRelatedArticleSummaries,
   getTopicSectionPaths,
-  relatedPostIds,
+  toRelatedPostIds,
   resolveArticleShareTargetIds,
   resolveTopicHref,
 } from '@/lib/cms/articlesRepo'
@@ -844,16 +844,19 @@ describe('related articles (#219)', () => {
     find.mockReset()
   })
 
-  describe('relatedPostIds', () => {
+  describe('toRelatedPostIds', () => {
     it('reads bare ids and populated documents alike, in the editor’s order', () => {
       expect(
-        relatedPostIds([5, makePost({ id: 3 }), 9] as Post['relatedPosts'], 1),
+        toRelatedPostIds(
+          [5, makePost({ id: 3 }), 9] as Post['relatedPosts'],
+          1,
+        ),
       ).toEqual([5, 3, 9])
     })
 
     it('drops the post itself, duplicates and unreadable entries', () => {
       expect(
-        relatedPostIds(
+        toRelatedPostIds(
           [1, 4, makePost({ id: 4 }), null, {} as never, 6] as never,
           1,
         ),
@@ -861,9 +864,9 @@ describe('related articles (#219)', () => {
     })
 
     it('is empty for an unset field', () => {
-      expect(relatedPostIds(undefined, 1)).toEqual([])
-      expect(relatedPostIds(null, 1)).toEqual([])
-      expect(relatedPostIds([], 1)).toEqual([])
+      expect(toRelatedPostIds(undefined, 1)).toEqual([])
+      expect(toRelatedPostIds(null, 1)).toEqual([])
+      expect(toRelatedPostIds([], 1)).toEqual([])
     })
   })
 
@@ -921,16 +924,23 @@ describe('related articles (#219)', () => {
     }
   })
 
-  it('projects the summary fields plus `access`, and never the body', async () => {
+  it('projects only the card fields plus `access`, at depth 0', async () => {
     find.mockResolvedValue({ docs: [] })
 
     await getRelatedArticleSummaries([4], signedOut)
 
-    // The mocked summary projection, plus the one key canAccess reads.
+    // Its own narrow projection, never the list allowlist: no body, no layout,
+    // no relations to populate.
+    expect(findArgs().depth).toBe(0)
     expect(findArgs().select).toEqual({
       title: true,
       slug: true,
       path: true,
+      excerpt: true,
+      meta: { description: true },
+      publishedAt: true,
+      createdAt: true,
+      updatedAt: true,
       access: true,
     })
   })
