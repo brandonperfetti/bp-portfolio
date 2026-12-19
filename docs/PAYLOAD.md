@@ -593,7 +593,10 @@ its id: Corvus composes `/work/<slug>` for the row's citation
 
 **Two titles at one employer share one role Page (#552).** Each title is its
 own row, and the slug stays unique, so the second row gets a spelling of its
-own (`brytecore-frontend-developer`) that no Page carries. Its optional
+own (`brytecore-frontend-developer`) that no Page carries. Type it into the
+slug field when creating the row: the slug derives from `company`, so a second
+Brytecore row left to derive it would read `brytecore` and fail the unique
+check. Its optional
 `rolePage` field names the Page it is told on (`brytecore`), and the citation
 is `/work/<rolePage ?? slug>`: a row with `rolePage` empty cites its own slug
 exactly as before. `rolePage` is one lowercase slug segment, never a path —

@@ -1197,9 +1197,10 @@ export function chunkFlatRecord(
       content,
       contentHash: hashChunkContent(content),
       // The document, not nothing: `work-history` composes
-      // `/work/<rolePage ?? slug>` from it (#137, #552), and a project with a case study cites `/projects/<slug>`
-      // (#582). `uses` and `tech-stack` cite a fixed index page and ignore
-      // the argument entirely, so passing it is free.
+      // `/work/<rolePage ?? slug>` from it (#137, #552), and a project with a
+      // case study cites `/projects/<slug>` (#582). `uses` and `tech-stack`
+      // cite a fixed index page and ignore the argument entirely, so passing
+      // it is free.
       sourceUrl,
       // These four collections carry no access group — they render on public
       // pages, so they are public by construction. Reading through
