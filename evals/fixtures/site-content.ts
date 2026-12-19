@@ -509,7 +509,8 @@ const PAGES: SiteFixtureDoc[] = [
 
 /**
  * Work-history records as production serves them — `/api/work-history`,
- * captured 2026-12-02 for #236.
+ * captured 2026-12-02 for #236; descriptions re-captured 2026-12-19 for #630,
+ * after #551 reworded the unsourced outcome figures out of production.
  *
  * @remarks Opt-in, NOT in {@link SITE_FIXTURE_DOCS}. The default corpus keeps
  * the 2026-08-28 capture, which predates the role slugs (#137) and the
@@ -544,7 +545,7 @@ export const CURRENT_WORK_HISTORY_FIXTURE_DOCS: SiteFixtureDoc[] = [
       endDate: '2024-09-01T12:00:00.000Z',
       current: false,
       description:
-        'Fourteen months independent as sole engineer and client contact. Rebuilt client sites on Next.js, React, and TypeScript with measurable performance, SEO, and traffic gains, running each engagement end to end — scoping, build, launch, and post-launch support — with API and integration work managed in Agile/Scrum.',
+        'Fourteen months independent as sole engineer and client contact. Rebuilt client sites on Next.js, React, and TypeScript, running each engagement end to end — scoping, build, launch, and post-launch support — with API and integration work managed in Agile/Scrum.',
     },
   },
   {
@@ -558,7 +559,7 @@ export const CURRENT_WORK_HISTORY_FIXTURE_DOCS: SiteFixtureDoc[] = [
       endDate: '2023-07-31T12:00:00.000Z',
       current: false,
       description:
-        'Led the architectural overhaul of MLS data-ingestion tooling in React, TypeScript, and GraphQL, cutting data-source integration time by 80% and making same-day discrepancy resolution routine. Extended the SAML/JWT SSO architecture across products and MLS partner integrations, and authored the administrator and API documentation that moved adoption to self-service.',
+        'Led the architectural overhaul of MLS data-ingestion tooling in React, TypeScript, and GraphQL to streamline data-source integration. Extended the SAML/JWT SSO architecture across products and MLS partner integrations, and authored administrator and API documentation to support onboarding and self-service.',
     },
   },
   {
@@ -572,7 +573,7 @@ export const CURRENT_WORK_HISTORY_FIXTURE_DOCS: SiteFixtureDoc[] = [
       endDate: '2020-12-31T12:00:00.000Z',
       current: false,
       description:
-        'Eight years and four roles, from Manager of Product Support to Senior Data Integrations Engineer. Halved support inquiries and lifted CSAT from 63% to 92%, then moved into the data: MLS integrations over RETS and the RESO Web API, SSO across 100+ third-party MLS platforms, and the React/GraphQL ingestion platform administering 250+ feeds and 10M+ records.',
+        'Eight years and four roles, from Manager of Product Support to Senior Data Integrations Engineer. Started in product support, then moved into the data: MLS integrations over RETS and the RESO Web API, SSO across 100+ third-party MLS platforms, and the React/GraphQL ingestion platform administering 250+ feeds and 10M+ records.',
     },
   },
 ]
