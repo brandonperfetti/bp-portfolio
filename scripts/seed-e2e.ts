@@ -338,6 +338,10 @@ const run = async () => {
       content: lexicalParagraph(post.excerpt),
       publishedAt: post.publishedAt,
       access: { visibility: 'public' as const },
+      // Cleared on every run; the pass below sets the seeded picks. Without
+      // this, a re-seed on a reused database keeps relations an earlier run or
+      // a CMS edit left on posts that now have none (#219).
+      relatedPosts: [],
       _status: 'published' as const,
     }
     if (found.docs[0]) {
@@ -359,7 +363,8 @@ const run = async () => {
   }
 
   // 4b. Related posts (#219), after every post exists so each slug has an id.
-  //     Written on every run, so a re-seed resets an edited relation too.
+  //     The upsert above cleared every post's relation, so a re-seed leaves
+  //     exactly these picks, whatever an earlier run or an edit set.
   for (const post of E2E_POSTS) {
     if (!post.relatedSlugs?.length) continue
     const { docs } = await payload.find({
