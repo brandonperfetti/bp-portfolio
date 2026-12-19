@@ -358,6 +358,36 @@ const run = async () => {
     report.postsUpserted += 1
   }
 
+  // 4b. Related posts (#219), after every post exists so each slug has an id.
+  //     Written on every run, so a re-seed resets an edited relation too.
+  for (const post of E2E_POSTS) {
+    if (!post.relatedSlugs?.length) continue
+    const { docs } = await payload.find({
+      collection: 'posts',
+      where: { slug: { in: [post.slug, ...post.relatedSlugs] } },
+      limit: 0,
+      pagination: false,
+      draft: true,
+    })
+    const idOf = (slug: string) => docs.find((doc) => doc.slug === slug)?.id
+    const self = idOf(post.slug)
+    const related = post.relatedSlugs.map(idOf)
+    if (self === undefined || related.some((id) => id === undefined)) {
+      throw new Error(
+        `seed-e2e: related posts for ${post.slug} did not resolve`,
+      )
+    }
+    await payload.update({
+      collection: 'posts',
+      id: self,
+      data: {
+        relatedPosts: related as number[],
+        _status: 'published' as const,
+      },
+      context: { disableRevalidate: true },
+    })
+  }
+
   // 5. Tech-stack, uses and project rows so `/tech`, `/uses` and `/projects`
   //    render the real visualization (filter chips, cards, grouped sections)
   //    instead of the empty `NotFoundState` — `tech-viz.spec.ts` depends on
