@@ -285,7 +285,8 @@ export function hashChunkContent(content: string): string {
  * @param ref - For `posts`, the document (or any projection carrying `slug` and,
  * when placed, `path`); a bare slug string is accepted and read as unplaced. For
  * `work-history`, the document or slug naming the role's Page under `/work`
- * (#137) — a row without one still cites `/`. For `github-repos`, the repo's
+ * (#137): the document's `rolePage` when set (#552), else its `slug`; a row
+ * with neither still cites `/`. For `github-repos`, the repo's
  * `owner/name` full name. For `projects`, the document carrying `slug` and
  * `caseStudy`: one with a case study cites `/projects/<slug>` (#582), any
  * other the index. Unused by `uses` and `tech-stack`, which cite the single
@@ -294,9 +295,10 @@ export function hashChunkContent(content: string): string {
  */
 export function sourceUrlFor(
   collection: CorvusChunkCollection,
-  ref?: string | (PathableDoc & { caseStudy?: unknown }) | null,
+  ref?:
+    string | (PathableDoc & { caseStudy?: unknown; rolePage?: unknown }) | null,
 ): string | null {
-  const doc: PathableDoc & { caseStudy?: unknown } =
+  const doc: PathableDoc & { caseStudy?: unknown; rolePage?: unknown } =
     typeof ref === 'string' ? { slug: ref } : (ref ?? {})
   switch (collection) {
     case 'posts':
@@ -345,8 +347,16 @@ export function sourceUrlFor(
       // kept: a row seeded before the slug field existed has no slug, and a
       // citation of `/work/` — a URL that 404s — would be strictly worse than
       // the homepage it used to cite.
+      //
+      // `rolePage` comes first (#552): a second title at one employer is its
+      // own row with its own unique slug, but its story is told on the first
+      // row's Page, so the row names that Page and is cited there. A blank one
+      // falls through to the slug, never to `/work/`.
+      const rolePage =
+        typeof doc.rolePage === 'string' ? doc.rolePage.trim() : ''
       const slug = typeof doc.slug === 'string' ? doc.slug.trim() : ''
-      return slug ? `${WORK_SECTION_PREFIX}/${slug}` : '/'
+      const segment = rolePage || slug
+      return segment ? `${WORK_SECTION_PREFIX}/${segment}` : '/'
     }
     case CORVUS_TECH_STACK_SUMMARY_COLLECTION:
       // The SAME citation the per-row chunks carry (#165). The summary is a
@@ -1174,6 +1184,7 @@ export function chunkFlatRecord(
   const sourceUrl = sourceUrlFor(collection, {
     slug: typeof doc.slug === 'string' ? doc.slug : undefined,
     caseStudy: doc.caseStudy,
+    rolePage: doc.rolePage,
   })
   const visibility = visibilityOf(doc)
 
@@ -1185,8 +1196,8 @@ export function chunkFlatRecord(
       title,
       content,
       contentHash: hashChunkContent(content),
-      // The document, not nothing: `work-history` composes `/work/<slug>` from
-      // it (#137), and a project with a case study cites `/projects/<slug>`
+      // The document, not nothing: `work-history` composes
+      // `/work/<rolePage ?? slug>` from it (#137, #552), and a project with a case study cites `/projects/<slug>`
       // (#582). `uses` and `tech-stack` cite a fixed index page and ignore
       // the argument entirely, so passing it is free.
       sourceUrl,
