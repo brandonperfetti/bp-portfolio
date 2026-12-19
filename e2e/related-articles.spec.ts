@@ -34,11 +34,21 @@ const skipUnlessSeeded = (seeded: boolean) => {
   test.skip(true, SKIP_REASON)
 }
 
+/**
+ * A 404 means the fixture is not seeded; any other failed status is a broken
+ * page and fails here, so a 500 can never turn into a skip (`docs/TESTING.md`,
+ * #205).
+ */
+const assertLoadedUnlessAbsent = (status: number) => {
+  skipUnlessSeeded(status !== 404)
+  expect(status, 'article response status').toBe(200)
+}
+
 test('the server HTML carries each related article as an anchor, in order', async ({
   request,
 }) => {
   const response = await request.get(SOURCE)
-  skipUnlessSeeded(response.ok())
+  assertLoadedUnlessAbsent(response.status())
   const html = await response.text()
   skipUnlessSeeded(html.includes('Related articles'))
 
@@ -51,7 +61,7 @@ test('an article with nothing picked has no related section', async ({
   request,
 }) => {
   const response = await request.get(UNRELATED)
-  skipUnlessSeeded(response.ok())
+  assertLoadedUnlessAbsent(response.status())
   expect(await response.text()).not.toContain('Related articles')
 })
 
@@ -60,7 +70,7 @@ test.describe('with JavaScript off', () => {
 
   test('a related card is a link a reader can follow', async ({ page }) => {
     const response = await page.goto(SOURCE)
-    skipUnlessSeeded(Boolean(response?.ok()))
+    assertLoadedUnlessAbsent(response?.status() ?? 0)
     const section = page.locator('[data-related-articles]')
     skipUnlessSeeded((await section.count()) > 0)
 
