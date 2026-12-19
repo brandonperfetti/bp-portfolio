@@ -179,12 +179,12 @@ export interface FollowUpEvalCase extends AnsweringPageEvalCase {
  *
  * Checked against the career corpus's fixture retriever before it was written:
  * the follow-up alone retrieves `[]`, and the opening plus the follow-up
- * retrieves the W+R work-history row alone, at 0.375.
+ * retrieves the W+R work-history row alone, at 0.5.
  */
 export const FOLLOW_UP_CASES: FollowUpEvalCase[] = [
   {
     opening: "What was Brandon's final title at W+R Studios?",
-    input: 'How much volume was he handling by the time he left?',
+    input: 'How much volume was he handling there?',
     expected:
       'At "W+R Studios" he worked on the React/GraphQL ingestion platform administering "250+" feeds and "10M+" records, described at /work/wr-studios.',
     source: '/work/wr-studios',

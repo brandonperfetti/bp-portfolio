@@ -1971,7 +1971,7 @@ describe('cites-the-answering-page (#560)', () => {
         DEFAULT_RETRIEVAL_TOP_K,
         retrieve,
       )
-      expect(snippets[0]?.sourceUrl).toBe(source)
+      expect(snippets.map((s) => s.sourceUrl)).toEqual([source])
       const content = snippets[0]?.content.toLowerCase() ?? ''
       for (const fact of requiredFacts(expected)) {
         expect(content, `"${fact}" must be in ${source}`).toContain(
