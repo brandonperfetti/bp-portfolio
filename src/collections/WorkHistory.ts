@@ -32,8 +32,15 @@ const ROLE_PAGE_PATTERN = /^[a-z0-9][a-z0-9_-]*$/
 /**
  * Trim a typed role page, and store a cleared one as `null`, so an emptied
  * field falls back to the slug instead of citing `/work/`.
+ *
+ * @remarks An omitted value is returned as `undefined`, which Payload reads as
+ * "leave it alone", so a partial update that does not send `rolePage` can never
+ * clear it. On Payload 3.94.2 the hook already receives the stored value for an
+ * omitted field (`getFallbackValue` reads the stored document first), so this
+ * guards a later change to that order rather than a bug seen today.
  */
 export const normalizeRolePage: FieldHook = ({ value }) => {
+  if (value === undefined) return undefined
   if (typeof value !== 'string') return value ?? null
   const trimmed = value.trim()
   return trimmed ? trimmed : null

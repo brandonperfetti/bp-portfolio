@@ -124,7 +124,14 @@ describe('WorkHistory rolePage (#552)', () => {
     expect(normalize(' brytecore ')).toBe('brytecore')
     expect(normalize('   ')).toBeNull()
     expect(normalize('')).toBeNull()
-    expect(normalize(undefined)).toBeNull()
+    expect(normalize(null)).toBeNull()
+  })
+
+  it('leaves an omitted value alone, so a partial update keeps the stored role page', () => {
+    // `undefined` is Payload's "no change" from a field hook. Payload 3.94.2
+    // already hands the hook the stored value for an omitted field; this pins
+    // that the hook itself never turns an omission into a clear.
+    expect(normalize(undefined)).toBeUndefined()
   })
 
   it('tells an agent on /api/mcp what the field is for', () => {
