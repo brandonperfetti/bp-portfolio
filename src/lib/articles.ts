@@ -74,6 +74,9 @@ export interface ArticleDetailWithSlug extends ArticleWithSlug {
   shareTargetsAdd?: string[]
   /** Share-target ids subtracted from the global set for this article. */
   shareTargetsRemove?: string[]
+  /** The post ids an editor picked as related, in order (#219); see
+   * `CmsArticleDetailResult.relatedPostIds`. */
+  relatedPostIds?: number[]
 }
 
 export async function getAllArticles(): Promise<ArticleWithSlug[]> {

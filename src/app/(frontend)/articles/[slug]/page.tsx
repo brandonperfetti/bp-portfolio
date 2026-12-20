@@ -9,6 +9,7 @@ import { getCmsSiteSettings } from '@/lib/cms/siteSettingsRepo'
 import {
   ArticleView,
   articleAncestors,
+  articleRelatedArticles,
   buildArticleMetadata,
 } from './ArticleView'
 
@@ -162,11 +163,16 @@ export default async function ArticlePage({ params }: PageProps) {
     permanentRedirect(placedPath)
   }
 
+  const [ancestors, relatedArticles] = await Promise.all([
+    articleAncestors(article),
+    articleRelatedArticles(article),
+  ])
   return (
     <ArticleView
       article={article}
       settings={settings}
-      ancestors={await articleAncestors(article)}
+      ancestors={ancestors}
+      relatedArticles={relatedArticles}
     />
   )
 }

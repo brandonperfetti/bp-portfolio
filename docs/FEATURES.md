@@ -10,6 +10,10 @@
 - Gated posts (`access.visibility = 'gated'`) serve teaser-only to anonymous
   visitors — enforcement in the RSC via `canAccess`, not the client.
 - Per-article "Use with AI" menu + JSON-LD + canonical URLs.
+- Related articles (#219): the editor's `relatedPosts` picks render beneath
+  the body as the stacked article cards, in the editor's order. Only published,
+  public picks whose date has arrived show; nothing picked, or nothing
+  showable, renders no section. There is no automatic fallback.
 - Filter chips never navigate; when exactly one filter is active and it names a
   category with a published section home, the filter row offers a separate
   "View the ⟨X⟩ section →" link to it (#154). The lookup is by name, so a _tag_

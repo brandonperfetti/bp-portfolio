@@ -12,6 +12,52 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.20
+
+Articles show the related articles their editor picked, as plain links a
+crawler can follow. Work History can point two rows at one role page, so a
+company with two titles cites one `/work/` page. Corvus's eval fixtures match
+the work copy now live.
+
+Release PR [#635](https://github.com/brandonperfetti/bp-portfolio/pull/635) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.20).
+
+**Visitors**
+
+- **Related articles under an article.** An article whose editor picked
+  related posts shows them after its body, in the editor's order, as links in
+  the page's HTML. Only published, public posts are shown: a members-only pick
+  is hidden from everyone, members included. An article with nothing to show
+  has no section (#633, #219).
+
+**CMS admin**
+
+- **Work History has an optional Role page field.** It names the `/work/` page
+  a row's citations point to, as one lowercase segment such as `brytecore`.
+  Left blank, citations use the row's slug as before. Two rows for one company
+  can share a role page while their slugs stay unique. A new row's slug is
+  locked to the company name until you click Unlock, so unlock it before
+  typing a second row's slug (#632, #552).
+
+**External clients**
+
+- Work History documents read or written over MCP carry the optional
+  `rolePage` field (#632).
+
+**Developers**
+
+- Migration `20261219_185307_issue_552_work_history_role_page` adds a nullable
+  `work_history.role_page`. Its `down` drops the column and keeps every row;
+  any `rolePage` value entered by then is lost (#632).
+- The Corvus chunker cites `/work/<rolePage ?? slug>`, and `/` when both are
+  blank (#632).
+- `getRelatedArticleSummaries` is one cached, published-only read of the
+  picked ids, sharing `findPublishedPosts` with the rollup readers. New
+  `e2e/related-articles.spec.ts` reads the raw server HTML and follows a link
+  with JavaScript off (#633).
+- Corvus eval fixtures carry the #551 work copy, and the W+R follow-up asks
+  about volume. Scorers and thresholds are unchanged (#631, #630).
+
 ## v2026.12.18
 
 Corvus citations no longer flash `[blocked]` while a reply streams, and every

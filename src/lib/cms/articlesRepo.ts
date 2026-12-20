@@ -46,6 +46,17 @@ export type CmsArticleDetailResult = CmsArticleDetail & {
    * calling `Date.now()` at the metadata layer (which blocks prerender). */
   isScheduledFuture?: boolean
   sourceType: CmsProvider
+  /**
+   * The ids an editor picked in the post's `relatedPosts` field, in their
+   * order, the post itself and duplicates removed (#219).
+   *
+   * @remarks Ids only, never the populated documents: whether each one may be
+   * shown is answered by {@link getRelatedArticleSummaries}, at render, from
+   * its own published-only read. The detail read cannot answer it, because a
+   * draft or an unreadable related post comes back as a bare id or not at all
+   * depending on access, and a gated one comes back populated either way.
+   */
+  relatedPostIds?: number[]
 }
 
 /**
@@ -201,6 +212,48 @@ const rollupLimit = (limit: number): number =>
   Math.min(Math.max(Math.trunc(limit) || 1, 1), POST_ROLLUP_MAX_LIMIT)
 
 /**
+ * The one published-posts read the list readers share: `draft: false`,
+ * `_status: published`, the publish-date gate (#511) and access enforced,
+ * under a caller-supplied `where`, projection and order.
+ *
+ * @remarks Not a cache scope, so each exported reader keeps its own key. The
+ * rollup readers (#152) and the related-articles reader (#219) differ only in
+ * which posts they ask for and which fields they need, so the rules that make
+ * a post public live here once rather than in each copy.
+ */
+async function findPublishedPosts<TSelect extends Record<string, unknown>>({
+  where,
+  select,
+  depth,
+  limit,
+  sort,
+}: {
+  where: Record<string, unknown>
+  select: TSelect
+  depth: number
+  limit: number
+  sort?: string
+}) {
+  const payload = await getPayload({ config: configPromise })
+  const { docs } = await payload.find({
+    collection: 'posts',
+    depth,
+    draft: false,
+    limit,
+    overrideAccess: false,
+    pagination: false,
+    select,
+    ...(sort ? { sort } : {}),
+    where: {
+      ...where,
+      _status: { equals: 'published' },
+      and: [publishedByNowWhere()],
+    },
+  })
+  return docs
+}
+
+/**
  * Shared body of the two rollup readers: one summary-projected, published-only
  * `posts` read under a caller-supplied `where`.
  *
@@ -215,21 +268,12 @@ async function findRollupPosts(
   sort: PostRollupSort,
   limit: number,
 ): Promise<CmsArticleSummary[]> {
-  const payload = await getPayload({ config: configPromise })
-  const { docs } = await payload.find({
-    collection: 'posts',
-    depth: 1,
-    draft: false,
-    limit: rollupLimit(limit),
-    overrideAccess: false,
-    pagination: false,
+  const docs = await findPublishedPosts({
+    where,
     select: PUBLISHED_POST_SUMMARY_SELECT,
+    depth: 1,
+    limit: rollupLimit(limit),
     sort: ROLLUP_SORT_EXPRESSIONS[sort] ?? ROLLUP_SORT_EXPRESSIONS.newest,
-    where: {
-      ...where,
-      _status: { equals: 'published' },
-      and: [publishedByNowWhere()],
-    },
   })
   return (docs as PublishedPostSummary[])
     .filter((post) => Boolean(post.slug))
@@ -506,7 +550,121 @@ async function toDetail(
     disableSharing: post.disableSharing ?? false,
     shareTargetsAdd: post.shareTargetsAdd ?? [],
     shareTargetsRemove: post.shareTargetsRemove ?? [],
+    relatedPostIds: toRelatedPostIds(post.relatedPosts, post.id),
   }
+}
+
+/**
+ * The ids behind a post's `relatedPosts` value, in the editor's order (#219).
+ *
+ * @param value - The stored relationship. Payload hands each entry back as a
+ * bare id or as the populated document, depending on depth and on whether the
+ * reader could see it.
+ * @param selfId - The post's own id. The field's `filterOptions` already keeps
+ * an editor from picking it; this guards the rows written before, or around,
+ * that filter.
+ * @returns Unique ids, first occurrence wins.
+ */
+export function toRelatedPostIds(
+  value: Post['relatedPosts'],
+  selfId: number,
+): number[] {
+  const ids: number[] = []
+  for (const entry of value ?? []) {
+    const id =
+      typeof entry === 'number'
+        ? entry
+        : entry && typeof entry === 'object' && typeof entry.id === 'number'
+          ? entry.id
+          : null
+    if (id === null || id === selfId || ids.includes(id)) continue
+    ids.push(id)
+  }
+  return ids
+}
+
+/**
+ * What a related-article card reads, plus the `access` group (#219).
+ *
+ * @remarks Narrower than {@link PUBLISHED_POST_SUMMARY_SELECT} on purpose, and
+ * a separate constant so that allowlist, which sizes the whole-corpus list
+ * entry (#76 Phase 0), is untouched. The card shows a title, a date and a
+ * description and links through `publicPathFor`; `access` is there so
+ * {@link canAccess} can run on each post. Read at depth 0: no field here needs
+ * a relation populated.
+ */
+const RELATED_POST_SELECT = {
+  title: true,
+  slug: true,
+  path: true,
+  excerpt: true,
+  meta: { description: true },
+  publishedAt: true,
+  createdAt: true,
+  access: true,
+} as const
+
+/**
+ * A related article as its card needs it (#219): no byline, topics or image,
+ * because {@link RELATED_POST_SELECT} reads none of them, and a summary that
+ * carried them would carry the fallbacks `toSummary` fills in for missing
+ * fields, not the post's own.
+ */
+export type RelatedArticleSummary = Pick<
+  CmsArticleSummary,
+  'slug' | 'path' | 'title' | 'date' | 'description'
+>
+
+/**
+ * The related articles an editor picked for one article, as card summaries in
+ * the editor's order (#219).
+ *
+ * @param ids - The article's {@link CmsArticleDetailResult.relatedPostIds}.
+ * @param viewer - Who the page is rendering for. Both article routes pass the
+ * signed-out viewer, the one their prerendered shell is built for, so a gated
+ * related post is left out for everyone rather than streamed in per request.
+ * @returns Only posts that are published, whose publish date has arrived, and
+ * that {@link canAccess} lets this viewer read. An empty list when none are,
+ * which the page renders as nothing at all.
+ *
+ * @remarks One scoped read by id, not a filter over
+ * {@link getPublishedPostSummaries}, so the whole-corpus list stays exactly as
+ * #76 Phase 0 sized it. It goes through {@link findPublishedPosts}, the read
+ * the rollups use, so a related post that is unpublished, deleted or
+ * scheduled simply does not come back; only the projection is its own
+ * ({@link RELATED_POST_SELECT}).
+ *
+ * Cached under the `posts` tag on the remote tier (#118). Publishing,
+ * unpublishing or deleting a related post purges `posts`, and so does editing
+ * the article that picks it, so neither half of the answer goes stale past a
+ * purge. The entry holds one summary row per picked post.
+ */
+export async function getRelatedArticleSummaries(
+  ids: readonly number[],
+  viewer: { isAuthenticated: boolean },
+): Promise<RelatedArticleSummary[]> {
+  'use cache: remote'
+  cacheTag(CMS_TAGS.articles)
+  cacheLife('cmsContent')
+  if (!ids.length) return []
+  const docs = await findPublishedPosts({
+    where: { id: { in: [...ids] } },
+    select: RELATED_POST_SELECT,
+    depth: 0,
+    limit: ids.length,
+  })
+  const order = new Map(ids.map((id, index) => [id, index]))
+  return (docs as Array<PublishedPostSummary & Pick<Post, 'access'>>)
+    .filter((post) => Boolean(post.slug))
+    .filter((post) => canAccess(viewer.isAuthenticated, post))
+    .sort(
+      (a, b) =>
+        (order.get(a.id) ?? ids.length) - (order.get(b.id) ?? ids.length),
+    )
+    .map((post) => {
+      const { slug, path, title, date, description } = toSummary(post)
+      return { slug, path, title, date, description }
+    })
 }
 
 /**

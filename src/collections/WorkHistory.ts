@@ -1,4 +1,8 @@
-import type { CollectionConfig } from 'payload'
+import type {
+  CollectionConfig,
+  FieldHook,
+  TextFieldSingleValidation,
+} from 'payload'
 
 import { anyone } from '@/access/anyone'
 import { authenticated } from '@/access/authenticated'
@@ -16,6 +20,43 @@ import {
   readCapturedWorkHistorySurfaces,
   workHistoryCardPaths,
 } from '@/hooks/workHistorySurfaces'
+
+/**
+ * The shape a role-page slug must take: one lowercase path segment, as
+ * `formatSlug` writes a Page slug. Not a path: `/work/` is composed by the
+ * consumer, so `work/brytecore` or `/work/brytecore` here would cite
+ * `/work/work/brytecore`.
+ */
+const ROLE_PAGE_PATTERN = /^[a-z0-9][a-z0-9_-]*$/
+
+/**
+ * Trim a typed role page, and store a cleared one as `null`, so an emptied
+ * field falls back to the slug instead of citing `/work/`.
+ *
+ * @remarks An omitted value is returned as `undefined`, which Payload reads as
+ * "leave it alone", so a partial update that does not send `rolePage` can never
+ * clear it. On Payload 3.94.2 the hook already receives the stored value for an
+ * omitted field (`getFallbackValue` reads the stored document first), so this
+ * guards a later change to that order rather than a bug seen today.
+ */
+export const normalizeRolePage: FieldHook = ({ value }) => {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string') return value ?? null
+  const trimmed = value.trim()
+  return trimmed ? trimmed : null
+}
+
+/**
+ * Accept an empty role page, or a single lowercase slug segment.
+ *
+ * @returns `true`, or the message the admin shows beside the field.
+ */
+export const validateRolePage: TextFieldSingleValidation = (value) => {
+  if (value === null || value === undefined || value === '') return true
+  return ROLE_PAGE_PATTERN.test(value)
+    ? true
+    : 'Use the Page’s slug alone, in lowercase — brytecore, not /work/brytecore.'
+}
 
 /**
  * Résumé entries for the home-page Work block.
@@ -45,6 +86,18 @@ import {
  * spelling themselves `northwind` would make the composed citation ambiguous.
  * Derived from `company` rather than `title`, since the company is what the
  * URL segment reads as.
+ *
+ * ## Two rows can share one role page (#552)
+ *
+ * One employer can hold two titles in a row (Brytecore: Frontend Developer,
+ * then Senior Frontend Engineer), and the site tells both stories on one Page,
+ * `/work/brytecore`. The slug cannot carry that: it is unique, so the second
+ * row needs a spelling of its own, and `/work/<that spelling>` would cite a
+ * page that does not exist. `rolePage` names the Page instead, and every
+ * consumer that composes a role URL reads `rolePage ?? slug` (today only
+ * `sourceUrlFor`). The slug keeps its meaning and its uniqueness; `rolePage` is
+ * empty for a row whose slug already names its Page, which is every row but
+ * the second one at an employer.
  */
 export const WorkHistory: CollectionConfig = {
   slug: 'work-history',
@@ -124,10 +177,22 @@ export const WorkHistory: CollectionConfig = {
         unique: true,
         admin: {
           description:
-            'Addressing key, not a URL: Corvus cites this role at /work/<slug>, and the role’s Page under /work should use the same spelling. Derived from the company name.',
+            'Addressing key, not a URL: Corvus cites this role at /work/<slug>, or at /work/<role page> when Role page is set, and the role’s Page under /work should use the same spelling. Derived from the company name.',
         },
       },
     }),
+    {
+      name: 'rolePage',
+      type: 'text',
+      label: 'Role page',
+      hooks: { beforeValidate: [normalizeRolePage] },
+      validate: validateRolePage,
+      admin: {
+        description:
+          'Optional. The slug of the role’s Page under /work when it is not this row’s own slug, e.g. brytecore for a second title held at Brytecore. Corvus cites /work/<role page>, or /work/<slug> when this is empty.',
+        position: 'sidebar',
+      },
+    },
     {
       name: 'sortOrder',
       type: 'number',

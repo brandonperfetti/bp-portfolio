@@ -295,7 +295,9 @@ them:
   block, one mode field — not a second near-identical block in the picker.
 - **`work-history` rows carry a `unique` slug**, and Corvus composes
   `/work/<slug>` from it (`sourceUrlFor`), so a work-history answer cites a page
-  a visitor can actually open instead of the homepage. The slug routes nothing
+  a visitor can actually open instead of the homepage. A second title at the
+  same employer names the shared Page in its optional `rolePage` instead, and
+  is cited at `/work/<rolePage>` (#552). The slug routes nothing
   by itself — `work-history` is deliberately absent from
   `SLUG_ROUTED_COLLECTIONS`.
 

@@ -28,6 +28,10 @@ import { CAREER_FIXTURE_DOCS, SITE_FIXTURE_DOCS } from './fixtures/site-content'
 import { SITE_CHROME_URLS } from './fixtures/site-routes'
 import { ABOUT_CORVUS_SOURCE_URL } from '../src/lib/ai/aboutCorvus'
 import {
+  DEFAULT_RETRIEVAL_TOP_K,
+  searchWithFollowUp,
+} from '../src/lib/ai/retrieval'
+import {
   coverage,
   createFixtureRetriever,
   fixtureChunks,
@@ -1950,6 +1954,32 @@ describe('cites-the-answering-page (#560)', () => {
     const urls = fixtureSourceUrls(CAREER_FIXTURE_DOCS)
     for (const entry of FOLLOW_UP_CASES) expect(urls).toContain(entry.source)
   })
+
+  it.each(FOLLOW_UP_CASES)(
+    'retrieves nothing alone and every fact from $source with its opening: $input',
+    async ({ opening, input, expected, source }) => {
+      // The career block's retriever, so this pins the window the eval sees.
+      const retrieve = createFixtureRetriever({
+        docs: CAREER_FIXTURE_DOCS,
+        repos: [...GITHUB_REPO_FIXTURES, GITHUB_PROFILE_REPO_FIXTURE],
+      })
+      // The follow-up names no employer: what #560 measures is the fill.
+      expect(retrieve(input)).toEqual([])
+      const snippets = await searchWithFollowUp(
+        input,
+        `${opening}\n${input}`,
+        DEFAULT_RETRIEVAL_TOP_K,
+        retrieve,
+      )
+      expect(snippets.map((s) => s.sourceUrl)).toEqual([source])
+      const content = snippets[0]?.content.toLowerCase() ?? ''
+      for (const fact of requiredFacts(expected)) {
+        expect(content, `"${fact}" must be in ${source}`).toContain(
+          fact.toLowerCase(),
+        )
+      }
+    },
+  )
 })
 
 describe('exact names lead their own window (hybrid retrieval)', () => {

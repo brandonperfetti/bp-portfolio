@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
 import { ArticleLayout } from '@/components/ArticleLayout'
+import { RelatedArticles } from '@/components/articles/RelatedArticles'
+import type { ArticleCardItem } from '@/blocks/ArticlesArchive/ArticlesArchiveView'
 import { ArticleMeta } from '@/components/cms/ArticleMeta'
 import { CmsPostBlocks } from '@/components/cms/CmsPostBlocks'
 import {
@@ -13,7 +15,10 @@ import { ArticleCopyMarkdownProvider } from '@/components/cms/ArticleCopyMarkdow
 import { ShareButton } from '@/components/cms/ShareButton'
 import { publicPathFor } from '@/fields/slug/slugPaths'
 import type { ArticleDetailWithSlug } from '@/lib/articles'
-import { resolveArticleShareTargetIds } from '@/lib/cms/articlesRepo'
+import {
+  getRelatedArticleSummaries,
+  resolveArticleShareTargetIds,
+} from '@/lib/cms/articlesRepo'
 import { articleBlocksToMarkdown } from '@/lib/cms/markdown'
 import { resolveArticleSocialImage } from '@/lib/cms/pageMetadata'
 import { getAncestorPages } from '@/lib/cms/pagesRepo'
@@ -88,6 +93,39 @@ export async function articleAncestors(
   article: ArticleDetailWithSlug,
 ): Promise<Array<{ path: string; title: string }>> {
   return article.path ? getAncestorPages(article.path) : []
+}
+
+/**
+ * The related articles to show beneath one article (#219), as card items.
+ *
+ * @param article - The resolved article, placed or not.
+ * @returns The editor's picks that are published, past their publish date and
+ *   readable by a signed-out viewer, in the editor's order; `[]` when the field
+ *   is empty, which never reaches the database.
+ *
+ * @remarks Hoisted out of {@link ArticleView} for the reason
+ * {@link articleAncestors} is: the view stays synchronous. The viewer is
+ * pinned signed-out because both routes prerender the signed-out shell and
+ * only the gated body streams per request; a members-only related card would
+ * need its own Suspense boundary to appear, and a link to a teaser is not what
+ * an editor's pick promises a reader.
+ */
+export async function articleRelatedArticles(
+  article: ArticleDetailWithSlug,
+): Promise<ArticleCardItem[]> {
+  const ids = article.relatedPostIds ?? []
+  if (!ids.length) return []
+  const related = await getRelatedArticleSummaries(ids, {
+    isAuthenticated: false,
+  })
+  return related.map((post) => ({
+    slug: post.slug,
+    // Placement (#153): the card's href is built from it.
+    path: post.path,
+    title: post.title,
+    date: post.date,
+    description: post.description,
+  }))
 }
 
 /**
@@ -182,6 +220,8 @@ export function buildArticleMetadata(
  *   the copy-page toggle.
  * @param ancestors - The placed article's ancestor pages, for the breadcrumb
  *   trail; `[]` for an unplaced article, which keeps the archive trail.
+ * @param relatedArticles - The editor's related picks that may be shown, from
+ *   {@link articleRelatedArticles}; `[]` renders no section.
  * @returns The rendered article.
  *
  * @remarks Synchronous on purpose (see the module note): an async component
@@ -193,6 +233,7 @@ export function ArticleView({
   article,
   settings,
   ancestors = [],
+  relatedArticles = [],
 }: {
   article: ArticleDetailWithSlug
   settings: CmsSiteSettings
@@ -204,6 +245,11 @@ export function ArticleView({
    * which would have made both routes untestable at once.
    */
   ancestors?: Array<{ path: string; title: string }>
+  /**
+   * The related articles beneath the body (#219), resolved by the route (see
+   * {@link articleRelatedArticles}) for the same reason `ancestors` is.
+   */
+  relatedArticles?: ArticleCardItem[]
 }) {
   const slug = article.slug
   // `bodyBlocks` here is the signed-out body — feeds the copy-to-markdown action
@@ -404,6 +450,9 @@ export function ArticleView({
           </>
         )}
       </ArticleLayout>
+      {/* #219: after the body and before the below-article blocks, so the
+          editor's onward links sit next to what the reader just finished. */}
+      <RelatedArticles articles={relatedArticles} />
       <CmsPostBlocks slug={article.slug} />
     </>
   )
