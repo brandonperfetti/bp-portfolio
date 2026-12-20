@@ -344,7 +344,8 @@ checks on the existing local installation layout instead of switching its
 virtual-store default. The application and tests still receive `CI=1` and
 `NODE_ENV=production`; this does not disable their CI behavior. A different
 installation layout must satisfy admission or stop, not reinstall.
-It refuses occupied loopback ports 6001/55432, missing dependencies,
+It refuses occupied loopback ports 6001 (the app) and 55432 (its Postgres),
+missing dependencies,
 pre-existing `media/`, and another lab's checkout lock. It preserves an
 existing `.next/` by moving it to `original.next` in the run directory and
 restores it during cleanup. Do not edit source, change environment files,
@@ -353,6 +354,15 @@ locks the checkout and serializes prepare/doctor/drive/cleanup operations,
 including automatic failure cleanup; that lock
 is a coordination control, not protection against another shell ignoring it.
 Existing `test-results/` and `playwright-report/` are not used or replaced.
+
+When something else already holds 55432, such as another project's Postgres,
+set `BP_READER_DB_PORT` on `prepare` only, for example
+`BP_READER_DB_PORT=55433`: a decimal port from 1024 to 65535 other than 6001
+(#634). The lab never borrows or stops the listener on the default port.
+`prepare` records the port in the run's `state.json`, and `doctor`, `drive`
+and `cleanup` read it from there, ignoring the variable, so the later
+commands need no override. `cleanup` stops only the container the run
+created, by its ID and label. The app port stays 6001.
 
 The lab pins a local Unix-socket Docker endpoint and daemon identity before
 creating resources. Remote/ambiguous endpoint selection fails; later context

@@ -31,6 +31,10 @@ import {
   failureDetails,
   withOperationLock,
   readLoopback,
+  readerDbPort,
+  isReaderDbPort,
+  DB_PORT_VARIABLE,
+  DEFAULT_DB_PORT,
 } from './verify-reader-journeys'
 
 const temporary: string[] = []
@@ -514,6 +518,40 @@ describe('resource boundaries', () => {
     expect(env.CI).toBe('1')
     expect(env.NODE_ENV).toBe('production')
   })
+  it('points the lab database URI at the port the run was prepared with (#634)', () => {
+    const env = labEnvironment(
+      '',
+      '/browser',
+      { HOME: '/home', PATH: '/bin' },
+      55433,
+    )
+    expect(env.DATABASE_URI).toBe(
+      'postgres://postgres:postgres@127.0.0.1:55433/bp_journey',
+    )
+  })
+  it('defaults the database port to 55432 and accepts only a safe override (#634)', () => {
+    expect(DEFAULT_DB_PORT).toBe(55432)
+    expect(DB_PORT_VARIABLE).toBe('BP_READER_DB_PORT')
+    expect(readerDbPort({})).toBe(55432)
+    expect(readerDbPort({ BP_READER_DB_PORT: '' })).toBe(55432)
+    expect(readerDbPort({ BP_READER_DB_PORT: '55433' })).toBe(55433)
+    for (const value of [
+      'abc',
+      '5543.3',
+      '-1',
+      '80',
+      '1023',
+      '65536',
+      '6001',
+      ' 55433',
+    ])
+      expect(() => readerDbPort({ BP_READER_DB_PORT: value })).toThrow(
+        'BP_READER_DB_PORT',
+      )
+    expect(isReaderDbPort(55433)).toBe(true)
+    for (const value of [6001, 1023, 65536, 55432.5, '55432', undefined])
+      expect(isReaderDbPort(value)).toBe(false)
+  })
   it('accepts its labeled database and refuses wrong identity, mounts or public binding', () => {
     const info = {
       Id: 'owned',
@@ -551,8 +589,17 @@ describe('resource boundaries', () => {
     expect(() =>
       assertContainer({ ...info, Mounts: [{}] }, 'owned', 'token'),
     ).toThrow('mounts')
-    info.HostConfig.PortBindings['5432/tcp'][0].HostIp = '0.0.0.0'
+    // A run prepared on another port accepts only that port (#634).
+    expect(() => assertContainer(info, 'owned', 'token', 55433)).toThrow(
+      'binding',
+    )
+    info.HostConfig.PortBindings['5432/tcp'][0].HostPort = '55433'
+    expect(() => assertContainer(info, 'owned', 'token', 55433)).not.toThrow()
     expect(() => assertContainer(info, 'owned', 'token')).toThrow('binding')
+    info.HostConfig.PortBindings['5432/tcp'][0].HostIp = '0.0.0.0'
+    expect(() => assertContainer(info, 'owned', 'token', 55433)).toThrow(
+      'binding',
+    )
   })
   it('keeps neighboring evidence and refuses cleanup of a substituted symlink', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'bp-lab-test-'))
