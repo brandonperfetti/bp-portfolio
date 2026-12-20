@@ -166,10 +166,12 @@ export const GITHUB_REPO_FIXTURES: GithubRepoSource[] = [
  * "What kind of engineering work has Brandon done recently?" and "What has
  * Brandon done in his career?" (2026-12-02), above every work-history row.
  *
- * The README is the real one's prose, verbatim and trimmed (captured
- * 2026-12-02 through the GitHub API): its opening paragraph, "How I work"
- * without the numbered steps, and "What it produced". Badges, images and the
- * featured-work table are left out.
+ * The README is the real one's prose, verbatim and trimmed (re-captured
+ * 2026-12-19 through the GitHub API for #630, after the README was rewritten
+ * and #551 took the unsourced figures off the site): its tagline, its opening
+ * paragraphs, "How I work" and "Engineering foundation". Badges, images,
+ * featured work, skills, certificates, articles and activity are left out;
+ * the tagline's `&amp;` entities are written as `&`.
  */
 export const GITHUB_PROFILE_REPO_FIXTURE: GithubRepoSource = {
   id: 283578608,
@@ -182,36 +184,40 @@ export const GITHUB_PROFILE_REPO_FIXTURE: GithubRepoSource = {
     'AI-augmented software and product engineer — agent pipelines run under a written harness, and the Next.js / TypeScript products they ship.',
   homepage: 'https://brandonperfetti.com',
   topics: [
+    'agentic-ai',
+    'ai-agents',
     'ai-augmented-engineering',
+    'claude-code',
     'frontend',
     'github-profile',
+    'model-context-protocol',
     'nextjs',
     'portfolio',
+    'profile-readme',
+    'prompt-engineering',
     'react',
     'typescript',
   ],
   language: 'JavaScript',
   languages: { JavaScript: 47_983, Shell: 4_578 },
-  pushedAt: '2026-12-02T06:44:26.000Z',
+  pushedAt: '2026-12-19T06:27:33.000Z',
   createdAt: '2020-07-29T18:55:04.000Z',
   readme: [
     '# Brandon Perfetti',
     '',
-    'AI-augmented software and product engineer · agent pipelines run under a written harness · the Next.js and TypeScript products they ship',
+    'Senior Software Engineer · Agentic Development & AI-Augmented Delivery · React & TypeScript',
     '',
-    'I lead the frontend of a multi-tenant real-estate platform: Next.js and TypeScript sites on one shared component package, each with its own headless CMS. Most of that work is delivered through AI agents running under a written harness. The agents write code; the deciding happens first, and it happens on paper.',
+    'I’m a senior software engineer with a frontend foundation and full-stack experience across SaaS platforms, data integrations, and developer tooling. I lead frontend engineering for a multi-tenant real-estate platform and build agentic development workflows with Claude Code, Codex, and MCP integrations.',
+    '',
+    'My work combines React and TypeScript architecture with scoped implementation, reusable skills, independent review, and CI checks. I’m interested in agent-enabled products, developer tools, and systems that make software delivery more dependable.',
     '',
     '## How I work',
     '',
-    'Five stages. The first four are specification; only the fifth is code.',
+    'I define the problem and scope before implementation, give coding agents clear ownership and context, and verify the result through independent review and testing. Larger efforts may use parallel agents; smaller tasks stay small. I retain responsibility for integration and release decisions.',
     '',
-    'Four invariants keep it safe: two-axis review before acceptance (standards and spec) · a capability guard decides whether a lane runs attended or autonomously · evidence labels on every claim (measured, source, inferred) · agents never merge.',
+    '## Engineering foundation',
     '',
-    '## What it produced',
-    '',
-    'One program is the clearest illustration: a fleet-hardening initiative around incremental static regeneration. Roughly 150 tickets and 426 files across a shared component package, the CMS, the portal and the tenant sites, first commit to fleet promotion in four weeks, in ten reviewed waves, with the fleet end-to-end suite green at every wave.',
-    '',
-    'Before that, a decade of data integrations built the depth: helping build a React and GraphQL ingestion platform for 250+ MLS feeds and 10M+ records, SAML/JWT SSO across 100+ platforms, and a re-architecture that cut data-source integration time by 80%.',
+    'My background spans product support, data integrations, and frontend platform engineering. That experience connects user needs with the systems behind them—from ingestion and single sign-on integrations to shared component libraries and multi-tenant applications.',
   ].join('\n'),
 }
 

@@ -1204,9 +1204,14 @@ staging after the merge, recorded on #560.
 queries, routing on the latest turn) and `route.test.ts` (a two-turn request
 through the real route, anonymous and signed in). The eval block "a follow-up
 refers back to an earlier turn" runs two live turns and scores the second; with
-the context lookup forced empty, the same case declined without a citation in
-three of three keyed trials, and with the fill it stated the figures and cited
-`/work/wr-studios` in three of three. The block requires that page
+the context lookup forced empty, its first case (W+R's CSAT figures) declined
+without a citation in three of three keyed trials, and with the fill it stated
+the figures and cited `/work/wr-studios` in three of three. #630 replaced that
+case after #551 took the CSAT figures off the site (2026-12-19): the follow-up
+now asks for the ingestion platform's scale, which the current copy states, and
+`scorers.test.ts` pins its window at no cost (nothing alone, the W+R row alone
+with its opening). The three-trial comparison was not repeated for the new
+case; it is scored in every keyed run. The block requires that page
 (`cites-the-answering-page`), not just any role.
 
 ### Hybrid retrieval: keyword search beside the vector (#615, 2026-12-15)
