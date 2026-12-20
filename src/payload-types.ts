@@ -1324,10 +1324,14 @@ export interface WorkHistory {
   endDate?: string | null;
   current?: boolean | null;
   /**
-   * Addressing key, not a URL: Corvus cites this role at /work/<slug>, and the role’s Page under /work should use the same spelling. Derived from the company name.
+   * Addressing key, not a URL: Corvus cites this role at /work/<slug>, or at /work/<role page> when Role page is set, and the role’s Page under /work should use the same spelling. Derived from the company name.
    */
   slug?: string | null;
   slugLock?: boolean | null;
+  /**
+   * Optional. The slug of the role’s Page under /work when it is not this row’s own slug, e.g. brytecore for a second title held at Brytecore. Corvus cites /work/<role page>, or /work/<slug> when this is empty.
+   */
+  rolePage?: string | null;
   /**
    * Lower numbers sort first (most recent role on top).
    */
@@ -2908,6 +2912,7 @@ export interface WorkHistorySelect<T extends boolean = true> {
   current?: T;
   slug?: T;
   slugLock?: T;
+  rolePage?: T;
   sortOrder?: T;
   updatedAt?: T;
   createdAt?: T;

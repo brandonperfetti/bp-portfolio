@@ -122,6 +122,40 @@ describe('sourceUrlFor', () => {
     expect(sourceUrlFor('work-history', null)).toBe('/')
     expect(sourceUrlFor('work-history', { slug: '   ' })).toBe('/')
   })
+
+  /**
+   * #552: two titles at one employer are two rows, and the slug is unique, so
+   * the second row names the Page it is told on. The citation reads that name
+   * first and the slug only when it is blank.
+   */
+  it('cites a work-history row at its rolePage when it names one (#552)', () => {
+    expect(
+      sourceUrlFor('work-history', {
+        slug: 'brytecore-frontend-developer',
+        rolePage: 'brytecore',
+      }),
+    ).toBe('/work/brytecore')
+    expect(
+      sourceUrlFor('work-history', { slug: null, rolePage: ' brytecore ' }),
+    ).toBe('/work/brytecore')
+  })
+
+  it('falls back to the slug when rolePage is blank, and to / when both are (#552)', () => {
+    expect(
+      sourceUrlFor('work-history', { slug: 'brytecore', rolePage: null }),
+    ).toBe('/work/brytecore')
+    expect(
+      sourceUrlFor('work-history', { slug: 'brytecore', rolePage: '   ' }),
+    ).toBe('/work/brytecore')
+    expect(sourceUrlFor('work-history', { slug: '', rolePage: '' })).toBe('/')
+  })
+
+  it('ignores rolePage on every other collection (#552)', () => {
+    expect(
+      sourceUrlFor('projects', { slug: 'portfolio', rolePage: 'brytecore' }),
+    ).toBe('/projects')
+    expect(sourceUrlFor('uses', { rolePage: 'brytecore' })).toBe('/uses')
+  })
 })
 
 describe('visibilityOf', () => {
@@ -415,6 +449,26 @@ describe('chunkFlatRecord', () => {
     })
 
     expect(chunk.sourceUrl).toBe('/work/northwind')
+  })
+
+  /**
+   * The same hand-off for `rolePage` (#552): `sourceUrlFor` reading it does
+   * nothing unless the chunker passes it, and the stored chunk is what Corvus
+   * cites.
+   */
+  it('carries the rolePage into a work-history chunk’s sourceUrl (#552)', () => {
+    const [chunk] = chunkFlatRecord('work-history', {
+      id: 7,
+      slug: 'brytecore-frontend-developer',
+      rolePage: 'brytecore',
+      company: 'Brytecore',
+      title: 'Frontend Developer',
+      startDate: '2024-09-02T00:00:00.000Z',
+      endDate: '2025-04-30T00:00:00.000Z',
+      current: false,
+    })
+
+    expect(chunk.sourceUrl).toBe('/work/brytecore')
   })
 
   it('leaves the other flat collections’ citations untouched by the slug (#137)', () => {

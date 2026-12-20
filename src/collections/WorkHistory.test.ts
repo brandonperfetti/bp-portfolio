@@ -23,7 +23,11 @@ vi.mock('@/hooks/revalidateCollection', () => ({
   },
 }))
 
-import { WorkHistory } from '@/collections/WorkHistory'
+import {
+  normalizeRolePage,
+  validateRolePage,
+  WorkHistory,
+} from '@/collections/WorkHistory'
 import { WorkHistoryCard } from '@/blocks/WorkHistoryCard/config'
 import {
   captureWorkHistorySurfaces,
@@ -79,6 +83,60 @@ describe('WorkHistory slug (#137)', () => {
     // extend the #120 slug freeze and the auto-redirect writer to a collection
     // with no public URL to protect.
     expect(isSlugRoutedCollection('work-history')).toBe(false)
+  })
+})
+
+describe('WorkHistory rolePage (#552)', () => {
+  const rolePage = findField(WorkHistory.fields, 'rolePage')
+  const validate = (value: unknown) =>
+    (validateRolePage as (v: unknown, o: unknown) => true | string)(value, {})
+  const normalize = (value: unknown) =>
+    (normalizeRolePage as (args: { value: unknown }) => unknown)({ value })
+
+  it('is an optional, non-unique text field — two rows may name one Page', () => {
+    expect(rolePage).toMatchObject({ name: 'rolePage', type: 'text' })
+    expect((rolePage as { required?: boolean }).required).toBeFalsy()
+    expect((rolePage as { unique?: boolean }).unique).toBeFalsy()
+  })
+
+  it('leaves the slug unique and its meaning unchanged', () => {
+    expect(findField(WorkHistory.fields, 'slug')).toMatchObject({
+      unique: true,
+    })
+  })
+
+  it('accepts an empty value or one lowercase slug segment', () => {
+    expect(validate(undefined)).toBe(true)
+    expect(validate(null)).toBe(true)
+    expect(validate('')).toBe(true)
+    expect(validate('brytecore')).toBe(true)
+    expect(validate('lone-wolf-technologies')).toBe(true)
+  })
+
+  it('refuses a path or a mixed-case value, which would cite a page that does not exist', () => {
+    expect(validate('/work/brytecore')).toMatch(/brytecore, not \/work\//)
+    expect(validate('work/brytecore')).toEqual(expect.any(String))
+    expect(validate('Brytecore')).toEqual(expect.any(String))
+    expect(validate('bryte core')).toEqual(expect.any(String))
+  })
+
+  it('trims a typed value and stores a cleared one as null', () => {
+    expect(normalize(' brytecore ')).toBe('brytecore')
+    expect(normalize('   ')).toBeNull()
+    expect(normalize('')).toBeNull()
+    expect(normalize(null)).toBeNull()
+  })
+
+  it('leaves an omitted value alone, so a partial update keeps the stored role page', () => {
+    // `undefined` is Payload's "no change" from a field hook. Payload 3.94.2
+    // already hands the hook the stored value for an omitted field; this pins
+    // that the hook itself never turns an omission into a clear.
+    expect(normalize(undefined)).toBeUndefined()
+  })
+
+  it('tells an agent on /api/mcp what the field is for', () => {
+    const admin = (rolePage as { admin?: { description?: string } }).admin
+    expect(admin?.description).toMatch(/\/work\/<role page>/)
   })
 })
 

@@ -126,7 +126,8 @@ Payload is the single source of truth for site content. Admin at `/admin`
   this collection: that one **does** create `categories_rels` and **does** owe
   the line in its own migration — see §"New-table RLS convention (#72)".
 - **WorkHistory** carries a `unique` slug (#137) — an addressing key, not a
-  route; see §"Slug freeze" below.
+  route — and an optional `rolePage` (#552) for a row told on another row's
+  Page; see §"Slug freeze" below.
 
 **Cleared hero text is stored as `NULL`, never as an empty Lexical root
 (#164).** A rich-text value whose `root.children` is `[]` is the one shape
@@ -590,6 +591,25 @@ structured facts behind it. Two consumers need to name a role without holding
 its id: Corvus composes `/work/<slug>` for the row's citation
 (`sourceUrlFor`, `src/lib/ai/chunking.ts`), and the `workHistoryCard` block's
 `entry` relationship and the role Page agree by convention on one spelling.
+
+**Two titles at one employer share one role Page (#552).** Each title is its
+own row, and the slug stays unique, so the second row gets a spelling of its
+own (`brytecore-frontend-developer`) that no Page carries. Set that spelling
+when creating the row: the slug derives from `company`, so a second Brytecore
+row left to derive it would read `brytecore` and fail the unique check. In the
+admin, click Unlock on the slug field first (`slugLock` defaults to `true`, and
+a locked new row keeps re-deriving from `company`); an API or MCP write passes
+`slug` explicitly. Its optional
+`rolePage` field names the Page it is told on (`brytecore`), and the citation
+is `/work/<rolePage ?? slug>`: a row with `rolePage` empty cites its own slug
+exactly as before. `rolePage` is one lowercase slug segment, never a path —
+the field refuses `/work/brytecore`, and a cleared value is stored as `NULL`
+so it falls back to the slug rather than citing `/work/`. `sourceUrlFor` is
+the only consumer that composes a role URL: the home résumé list, the
+`workHistoryCard` block and the bpOS snapshot's `workHistory` entries carry no
+role URL. To show both titles on the Page, add one `workHistoryCard` block per
+row; the block renders one row, and each block's `entry` is what purges the
+Page when its row changes (#207).
 
 **Who purges which path (#132).** Two hooks call `revalidatePath` on a rename
 and the split between them is a cross-file contract, so it is stated here
