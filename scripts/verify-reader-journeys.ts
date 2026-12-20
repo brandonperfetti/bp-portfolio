@@ -677,15 +677,7 @@ async function doctor(s: State) {
     '-Atc',
     "SELECT slug FROM posts WHERE _status = 'published' ORDER BY slug",
   ]).split('\n')
-  must(
-    JSON.stringify(slugs) ===
-      JSON.stringify([
-        'product-minded-engineering',
-        'react-server-components-in-practice',
-        'shipping-reliable-software',
-      ]),
-    'Owned seed is missing or has unexpected articles',
-  )
+  assertSeedSlugs(slugs)
   must(
     Array.isArray(items) &&
       [
@@ -707,6 +699,38 @@ async function doctor(s: State) {
     origin: ORIGIN,
     slugs,
   }
+}
+
+/** The named articles the reader journeys search for and open. */
+const SEED_ARTICLES = [
+  'product-minded-engineering',
+  'react-server-components-in-practice',
+  'shipping-reliable-software',
+]
+/** The e2e seed's pagination fillers (`scripts/lib/e2e-seed-content.ts`, #446). */
+const SEED_FILLER = /^e2e-pagination-\d{2}$/
+
+/**
+ * Refuse a database that is not the lab's own e2e seed.
+ *
+ * @remarks Every named article must be published, and nothing else may be:
+ * only the seed's pagination fillers are allowed beside them. Before #634
+ * this demanded exactly the three named slugs, which every lab run has
+ * failed since #446 (2026-12-02) made the seed write 21 fillers so the
+ * pagination specs run. The fillers are matched by pattern, not imported:
+ * this script runs under plain `node`, which cannot resolve the seed
+ * module's extensionless imports.
+ *
+ * @param slugs - Published post slugs read from the lab's database.
+ */
+export function assertSeedSlugs(slugs: string[]) {
+  must(
+    SEED_ARTICLES.every((slug) => slugs.includes(slug)) &&
+      slugs.every(
+        (slug) => SEED_ARTICLES.includes(slug) || SEED_FILLER.test(slug),
+      ),
+    'Owned seed is missing or has unexpected articles',
+  )
 }
 
 /** Require the exact three executed cases, never just a successful process or total. */

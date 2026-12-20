@@ -33,6 +33,7 @@ import {
   readLoopback,
   readerDbPort,
   isReaderDbPort,
+  assertSeedSlugs,
   DB_PORT_VARIABLE,
   DEFAULT_DB_PORT,
 } from './verify-reader-journeys'
@@ -551,6 +552,28 @@ describe('resource boundaries', () => {
     expect(isReaderDbPort(55433)).toBe(true)
     for (const value of [6001, 1023, 65536, 55432.5, '55432', undefined])
       expect(isReaderDbPort(value)).toBe(false)
+  })
+  it('accepts the e2e seed with its pagination fillers and refuses anything else (#634)', () => {
+    const named = [
+      'product-minded-engineering',
+      'react-server-components-in-practice',
+      'shipping-reliable-software',
+    ]
+    const fillers = Array.from(
+      { length: 21 },
+      (_, i) => `e2e-pagination-${String(i + 1).padStart(2, '0')}`,
+    )
+    expect(() => assertSeedSlugs([...named, ...fillers].sort())).not.toThrow()
+    expect(() => assertSeedSlugs(named)).not.toThrow()
+    expect(() => assertSeedSlugs([...named.slice(1), ...fillers])).toThrow(
+      'unexpected articles',
+    )
+    expect(() => assertSeedSlugs([...named, 'from-neon-to-supabase'])).toThrow(
+      'unexpected articles',
+    )
+    expect(() => assertSeedSlugs([...named, 'e2e-pagination-1'])).toThrow(
+      'unexpected articles',
+    )
   })
   it('accepts its labeled database and refuses wrong identity, mounts or public binding', () => {
     const info = {
