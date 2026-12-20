@@ -13,7 +13,8 @@ Payload is the single source of truth for site content. Admin at `/admin`
   `/[...segments]` catch-all once an article is _placed_ under a parent page —
   see `docs/NAVIGATION.md`, #153). Drafts + versions + autosave
   (100ms) + scheduled publish. Tabs: Content (excerpt, heroImage, Lexical
-  content), Meta (relatedPosts, categories, tags), SEO (plugin-seo fields).
+  content), Meta (relatedPosts, rendered beneath the article body since #219;
+  categories, tags), SEO (plugin-seo fields).
   `access` group carries the gating model (`visibility`, dormant
   `requiredPlan`/`requiredFeature`). Hooks: `publishedAt` autofill,
   `populateAuthors`, `revalidatePost`.

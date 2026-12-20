@@ -6,7 +6,9 @@ import {
   getCmsSearchArticles,
   getPostRollupByCategory,
   getPostRollupByPlacement,
+  getRelatedArticleSummaries,
   getTopicSectionPaths,
+  toRelatedPostIds,
   resolveArticleShareTargetIds,
   resolveTopicHref,
 } from '@/lib/cms/articlesRepo'
@@ -744,9 +746,11 @@ describe('post rollup readers (#152)', () => {
 
     expect(findArgs()).toMatchObject({
       collection: 'posts',
+      depth: 1,
       draft: false,
       limit: 6,
       overrideAccess: false,
+      pagination: false,
       sort: '-publishedAt',
       where: {
         categories: { in: [7] },
@@ -831,5 +835,172 @@ describe('post rollup readers (#152)', () => {
   it('emits no topicLinks — a rollup card renders no linked chips', async () => {
     const [row] = await getPostRollupByCategory(7)
     expect(row).not.toHaveProperty('topicLinks')
+  })
+})
+
+describe('related articles (#219)', () => {
+  const findArgs = () => find.mock.calls.at(-1)?.[0] as Record<string, any>
+  const signedOut = { isAuthenticated: false }
+
+  beforeEach(() => {
+    find.mockReset()
+  })
+
+  describe('toRelatedPostIds', () => {
+    it('reads bare ids and populated documents alike, in the editor’s order', () => {
+      expect(
+        toRelatedPostIds(
+          [5, makePost({ id: 3 }), 9] as Post['relatedPosts'],
+          1,
+        ),
+      ).toEqual([5, 3, 9])
+    })
+
+    it('drops the post itself, duplicates and unreadable entries', () => {
+      expect(
+        toRelatedPostIds(
+          [1, 4, makePost({ id: 4 }), null, {} as never, 6] as never,
+          1,
+        ),
+      ).toEqual([4, 6])
+    })
+
+    it('is empty for an unset field', () => {
+      expect(toRelatedPostIds(undefined, 1)).toEqual([])
+      expect(toRelatedPostIds(null, 1)).toEqual([])
+      expect(toRelatedPostIds([], 1)).toEqual([])
+    })
+  })
+
+  it('carries the picked ids on the article detail', async () => {
+    mockSectionPageReads([], [])
+    getPostBySlug.mockResolvedValue(
+      makePost({ id: 1, relatedPosts: [makePost({ id: 7 }), 8, 1] }),
+    )
+
+    const article = await getCmsArticleBySlug('testing-react-without-tears', {
+      isAuthenticated: false,
+    })
+
+    expect(article?.relatedPostIds).toEqual([7, 8])
+  })
+
+  it('never reaches the database when nothing is picked', async () => {
+    await expect(getRelatedArticleSummaries([], signedOut)).resolves.toEqual([])
+    expect(find).not.toHaveBeenCalled()
+  })
+
+  it('reads only the picked posts that are published and past their date', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-06-01T00:00:00.000Z'))
+      find.mockResolvedValue({ docs: [] })
+
+      await getRelatedArticleSummaries([4, 2], signedOut)
+
+      expect(findArgs()).toMatchObject({
+        collection: 'posts',
+        draft: false,
+        limit: 2,
+        overrideAccess: false,
+        pagination: false,
+        where: {
+          id: { in: [4, 2] },
+          _status: { equals: 'published' },
+          and: [
+            {
+              or: [
+                { publishedAt: { exists: false } },
+                {
+                  publishedAt: {
+                    less_than_equal: '2026-06-01T00:00:00.000Z',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('projects only the card fields plus `access`, at depth 0', async () => {
+    find.mockResolvedValue({ docs: [] })
+
+    await getRelatedArticleSummaries([4], signedOut)
+
+    // Its own narrow projection, never the list allowlist: no body, no layout,
+    // no relations to populate.
+    expect(findArgs().depth).toBe(0)
+    expect(findArgs().select).toEqual({
+      title: true,
+      slug: true,
+      path: true,
+      excerpt: true,
+      meta: { description: true },
+      publishedAt: true,
+      createdAt: true,
+      access: true,
+    })
+  })
+
+  it('keeps the editor’s order, not the database’s', async () => {
+    find.mockResolvedValue({
+      docs: [
+        makePost({ id: 2, slug: 'second-pick' }),
+        makePost({ id: 4, slug: 'first-pick' }),
+      ],
+    })
+
+    const rows = await getRelatedArticleSummaries([4, 2], signedOut)
+
+    expect(rows.map((row) => row.slug)).toEqual(['first-pick', 'second-pick'])
+  })
+
+  it('leaves a gated post out for a signed-out viewer, through canAccess', async () => {
+    find.mockResolvedValue({
+      docs: [
+        makePost({ id: 4, slug: 'public-pick' }),
+        makePost({
+          id: 5,
+          slug: 'gated-pick',
+          access: { visibility: 'gated' },
+        }),
+      ],
+    })
+
+    const signedOutRows = await getRelatedArticleSummaries([4, 5], signedOut)
+    expect(signedOutRows.map((row) => row.slug)).toEqual(['public-pick'])
+
+    const memberRows = await getRelatedArticleSummaries([4, 5], {
+      isAuthenticated: true,
+    })
+    expect(memberRows.map((row) => row.slug)).toEqual([
+      'public-pick',
+      'gated-pick',
+    ])
+  })
+
+  it('maps each row to a card summary that keeps the placed path', async () => {
+    find.mockResolvedValue({
+      docs: [
+        makePost({ id: 4, slug: 'northwind', path: 'work/northwind' }),
+        makePost({ id: 6, slug: null }),
+      ],
+    })
+
+    const rows = await getRelatedArticleSummaries([4, 6], signedOut)
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toEqual({
+      slug: 'northwind',
+      path: 'work/northwind',
+      title: 'Testing React without tears',
+      description: 'A testing strategy that sticks.',
+      date: '2026-01-05T00:00:00.000Z',
+    })
+    expect(JSON.stringify(rows)).not.toContain('Full article body text.')
   })
 })

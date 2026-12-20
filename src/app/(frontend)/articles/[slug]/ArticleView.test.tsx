@@ -20,6 +20,32 @@ vi.mock('@/components/ArticleLayout', () => ({
     <div>{children}</div>
   ),
 }))
+// The repo's next/link stub (see `PostRollup/Component.test.tsx`): outside a
+// Next router the real Link appends a trailing slash. The e2e spec reads the
+// real component's href from a production build instead.
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}))
+// #219: the related section renders the archive's cards, whose GSAP wrappers
+// need matchMedia (absent in jsdom); render their children directly.
+vi.mock('@/components/motion/ScrollReveal', () => ({
+  ScrollReveal: ({ children }: { children: React.ReactNode }) => (
+    <>{children}</>
+  ),
+}))
+vi.mock('@/components/motion/HoverMotionCard', () => ({
+  HoverMotionCard: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+}))
 vi.mock('@/components/cms/ArticleMeta', () => ({ ArticleMeta: () => null }))
 vi.mock('@/components/cms/CmsPostBlocks', () => ({ CmsPostBlocks: () => null }))
 vi.mock('@/components/cms/CopyPageButton', () => ({
@@ -29,8 +55,10 @@ vi.mock('@/components/cms/ShareButton', () => ({ ShareButton: () => null }))
 vi.mock('@/lib/auth/getViewer', () => ({
   getViewer: vi.fn(async () => ({ isAuthenticated: false, userId: null })),
 }))
+const getRelatedArticleSummaries = vi.fn(async () => [] as unknown[])
 vi.mock('@/lib/cms/articlesRepo', () => ({
   resolveArticleShareTargetIds: () => [],
+  getRelatedArticleSummaries: () => getRelatedArticleSummaries(),
 }))
 vi.mock('@/lib/cms/pageMetadata', () => ({
   resolveArticleSocialImage: () => undefined,
@@ -46,6 +74,7 @@ vi.mock('@/lib/site', () => ({ getSiteUrl: () => 'https://example.com' }))
 import {
   ArticleView,
   articleAncestors,
+  articleRelatedArticles,
   buildArticleMetadata,
 } from './ArticleView'
 
@@ -176,5 +205,83 @@ describe('buildArticleMetadata', () => {
     expect(meta.alternates?.canonical).toBe(
       'https://example.com/articles/northwind',
     )
+  })
+})
+
+describe('ArticleView · related articles (#219)', () => {
+  beforeEach(() => {
+    getRelatedArticleSummaries.mockReset()
+    getRelatedArticleSummaries.mockResolvedValue([])
+  })
+
+  it('reduces each related summary to the card fields, nothing more', async () => {
+    getRelatedArticleSummaries.mockResolvedValue([
+      {
+        slug: 'next-read',
+        path: 'work/next-read',
+        title: 'Next read',
+        date: '2025-02-01',
+        description: 'desc',
+        author: 'Brandon',
+        topics: ['Engineering'],
+        sourceType: 'local',
+      },
+    ])
+
+    await expect(
+      articleRelatedArticles(article({ relatedPostIds: [4] })),
+    ).resolves.toEqual([
+      {
+        slug: 'next-read',
+        path: 'work/next-read',
+        title: 'Next read',
+        date: '2025-02-01',
+        description: 'desc',
+      },
+    ])
+  })
+
+  it('does not read when the field is empty', async () => {
+    await expect(articleRelatedArticles(article())).resolves.toEqual([])
+    await expect(
+      articleRelatedArticles(article({ relatedPostIds: [] })),
+    ).resolves.toEqual([])
+    expect(getRelatedArticleSummaries).not.toHaveBeenCalled()
+  })
+
+  it('renders the section after the article body', () => {
+    const { container } = render(
+      <ArticleView
+        article={article()}
+        settings={settings}
+        relatedArticles={[
+          {
+            slug: 'next-read',
+            title: 'Next read',
+            date: '2025-02-01',
+            description: 'desc',
+          },
+        ]}
+      />,
+    )
+    const body = container.querySelector('[data-testid="article-body"]')
+    const section = container.querySelector('[data-related-articles]')
+    expect(body).not.toBeNull()
+    expect(section).not.toBeNull()
+    expect(
+      body!.compareDocumentPosition(section!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(section!.querySelector('a')?.getAttribute('href')).toBe(
+      '/articles/next-read',
+    )
+  })
+
+  it('renders no section when there are no related articles', () => {
+    const { container } = render(
+      <ArticleView article={article()} settings={settings} />,
+    )
+    expect(container.querySelector('[data-related-articles]')).toBeNull()
+    expect(container.textContent).not.toContain('Related articles')
   })
 })

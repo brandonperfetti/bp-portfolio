@@ -41,15 +41,27 @@ vi.mock('@/lib/content/posts', () => ({
 const buildArticleMetadata = vi.fn((_article: unknown, _settings: unknown) => ({
   title: 'article',
 }))
+// #219: what the route resolved for the related section, reported back.
+const articleRelatedArticles = vi.fn(
+  async (_article: unknown) => [] as unknown[],
+)
 vi.mock('@/app/(frontend)/articles/[slug]/ArticleView', () => ({
-  ArticleView: ({ article }: { article: { title: string; path?: string } }) => (
+  ArticleView: ({
+    article,
+    relatedArticles = [],
+  }: {
+    article: { title: string; path?: string }
+    relatedArticles?: Array<{ slug: string }>
+  }) => (
     <div
       data-testid="article-view"
       data-title={article.title}
       data-path={article.path}
+      data-related={relatedArticles.map((item) => item.slug).join(',')}
     />
   ),
   articleAncestors: vi.fn(async () => []),
+  articleRelatedArticles: (article: unknown) => articleRelatedArticles(article),
   buildArticleMetadata: (article: unknown, settings: unknown) =>
     buildArticleMetadata(article, settings),
 }))
@@ -379,6 +391,30 @@ describe('CmsPage · placed articles (#153)', () => {
     const view = screen.getByTestId('article-view')
     expect(view).toHaveAttribute('data-title', 'Northwind')
     expect(view).toHaveAttribute('data-path', 'work/northwind')
+  })
+
+  it('hands a placed article its related articles, as the archive route does (#219)', async () => {
+    getPageByPathDraftAware.mockResolvedValue(null)
+    const placed = {
+      slug: 'northwind',
+      path: 'work/northwind',
+      title: 'Northwind',
+      relatedPostIds: [4],
+    }
+    getArticleByPath.mockResolvedValue(placed)
+    articleRelatedArticles.mockResolvedValueOnce([{ slug: 'next-read' }])
+
+    render(
+      await CmsPage({
+        params: Promise.resolve({ segments: ['work', 'northwind'] }),
+      }),
+    )
+
+    expect(articleRelatedArticles).toHaveBeenCalledWith(placed)
+    expect(screen.getByTestId('article-view')).toHaveAttribute(
+      'data-related',
+      'next-read',
+    )
   })
 
   it('never consults posts when a page serves the path — pages win the tie', async () => {

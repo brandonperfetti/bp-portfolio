@@ -243,6 +243,9 @@ The calls that follow from option (b):
   ItemList JSON-LD still carries the first 50 articles' titles and canonical
   URLs in the HTML, and because every article stays independently reachable
   through its detail route, the feed and `llms.txt`.
+  An article's editor-picked related articles (`relatedPosts`, #219) are a
+  server-rendered link surface: each published, public pick is an `<a href>`
+  in the article's static HTML, at the URL `publicPathFor` gives it.
 
 ## Rules
 

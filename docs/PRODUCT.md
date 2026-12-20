@@ -60,7 +60,8 @@ The public [runbooks-to-agent-skills article](https://brandonperfetti.com/articl
 had an inline link to another article, copy/share controls, an appended
 archive and an actionable closing exercise. Source still confirms #219's
 narrower gap: Posts has `relatedPosts`, but no component consumes it
-(`src/collections/Posts/index.ts`, `ArticleView.tsx`). That field's existence
+(`src/collections/Posts/index.ts`, `ArticleView.tsx`). (Corrected 2026-12-19:
+Brandon chose to build #219, so the article page now renders the field.) That field's existence
 does not establish demand for another section, and one article does not
 establish corpus-wide quality.
 

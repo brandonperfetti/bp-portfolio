@@ -34,6 +34,20 @@ describe('e2e seed content', () => {
     expect(rows).toBeGreaterThan(pageSize)
   })
 
+  // #219: the related pass resolves slugs to ids after the upserts; a slug
+  // that names no seeded post, or the post itself, would throw mid-seed.
+  it('relates posts only to other seeded posts', () => {
+    const slugs = new Set(E2E_POSTS.map((post) => post.slug))
+    const withRelated = E2E_POSTS.filter((post) => post.relatedSlugs?.length)
+    expect(withRelated.length).toBeGreaterThan(0)
+    for (const post of withRelated) {
+      for (const slug of post.relatedSlugs ?? []) {
+        expect(slugs.has(slug)).toBe(true)
+        expect(slug).not.toBe(post.slug)
+      }
+    }
+  })
+
   it('keeps every slug and name unique, so the upserts stay idempotent', () => {
     const unique = (values: string[]) => new Set(values).size === values.length
     expect(unique(E2E_POSTS.map((post) => post.slug))).toBe(true)

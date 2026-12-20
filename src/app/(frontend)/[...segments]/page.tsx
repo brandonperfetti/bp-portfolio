@@ -217,13 +217,19 @@ export default async function CmsPage({
       // whole article render tree (layout, motion, gsap). A static import would
       // put that graph on the module path of every page request this route
       // serves — the common case, which needs none of it.
-      const { ArticleView, articleAncestors } =
+      const { ArticleView, articleAncestors, articleRelatedArticles } =
         await import('@/app/(frontend)/articles/[slug]/ArticleView')
+      const [settings, ancestors, relatedArticles] = await Promise.all([
+        getCmsSiteSettings(),
+        articleAncestors(article),
+        articleRelatedArticles(article),
+      ])
       return (
         <ArticleView
           article={article}
-          settings={await getCmsSiteSettings()}
-          ancestors={await articleAncestors(article)}
+          settings={settings}
+          ancestors={ancestors}
+          relatedArticles={relatedArticles}
         />
       )
     }

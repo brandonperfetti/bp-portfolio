@@ -338,6 +338,10 @@ const run = async () => {
       content: lexicalParagraph(post.excerpt),
       publishedAt: post.publishedAt,
       access: { visibility: 'public' as const },
+      // Cleared on every run; the pass below sets the seeded picks. Without
+      // this, a re-seed on a reused database keeps relations an earlier run or
+      // a CMS edit left on posts that now have none (#219).
+      relatedPosts: [],
       _status: 'published' as const,
     }
     if (found.docs[0]) {
@@ -356,6 +360,37 @@ const run = async () => {
       })
     }
     report.postsUpserted += 1
+  }
+
+  // 4b. Related posts (#219), after every post exists so each slug has an id.
+  //     The upsert above cleared every post's relation, so a re-seed leaves
+  //     exactly these picks, whatever an earlier run or an edit set.
+  for (const post of E2E_POSTS) {
+    if (!post.relatedSlugs?.length) continue
+    const { docs } = await payload.find({
+      collection: 'posts',
+      where: { slug: { in: [post.slug, ...post.relatedSlugs] } },
+      limit: 0,
+      pagination: false,
+      draft: true,
+    })
+    const idOf = (slug: string) => docs.find((doc) => doc.slug === slug)?.id
+    const self = idOf(post.slug)
+    const related = post.relatedSlugs.map(idOf)
+    if (self === undefined || related.some((id) => id === undefined)) {
+      throw new Error(
+        `seed-e2e: related posts for ${post.slug} did not resolve`,
+      )
+    }
+    await payload.update({
+      collection: 'posts',
+      id: self,
+      data: {
+        relatedPosts: related as number[],
+        _status: 'published' as const,
+      },
+      context: { disableRevalidate: true },
+    })
   }
 
   // 5. Tech-stack, uses and project rows so `/tech`, `/uses` and `/projects`

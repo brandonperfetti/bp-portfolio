@@ -21,6 +21,11 @@ export type E2ePost = {
   title: string
   excerpt: string
   publishedAt: string
+  /**
+   * Slugs of other seeded posts to set as this post's `relatedPosts`, in
+   * order (#219). Written in a second pass, once every post has an id.
+   */
+  relatedSlugs?: string[]
 }
 
 /** Two-digit, so filler titles sort and read in order. */
@@ -43,6 +48,8 @@ export const NAMED_POSTS: E2ePost[] = [
     title: 'React Server Components in practice',
     excerpt:
       'Notes from building a content platform on the App Router — where server components pay off and where they get in the way.',
+    // `related-articles.spec.ts` reads these two, in this order (#219).
+    relatedSlugs: ['product-minded-engineering', 'shipping-reliable-software'],
   },
   {
     slug: 'product-minded-engineering',
