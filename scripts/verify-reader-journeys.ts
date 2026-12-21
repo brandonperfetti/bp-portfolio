@@ -38,6 +38,51 @@ const ROOT = realpathSync(
  */
 const PORT: number = LOCAL_SERVICES.e2e.port
 const ORIGIN = `http://127.0.0.1:${PORT}`
+/** The loopback port the lab's Postgres is published on unless overridden. */
+export const DEFAULT_DB_PORT = 55432
+/** The variable `prepare` reads a different Postgres port from (#634). */
+export const DB_PORT_VARIABLE = 'BP_READER_DB_PORT'
+
+/**
+ * The loopback port `prepare` publishes the lab's Postgres on.
+ *
+ * @remarks Unlike the app port, this one may be overridden: another
+ * project's Postgres can hold 55432 for weeks, and the lab refuses to borrow
+ * an occupied port rather than share a database (#634). Only `prepare` reads
+ * the variable; it records the result in the run's state, and `doctor`,
+ * `drive` and `cleanup` read it from there, so an override set (or forgotten)
+ * on a later command cannot point it at someone else's listener. The value
+ * must be a decimal port from 1024 to 65535 that is not the lab's app port.
+ *
+ * @param env - The environment to read {@link DB_PORT_VARIABLE} from.
+ * @returns The validated port; {@link DEFAULT_DB_PORT} when unset or empty.
+ */
+export function readerDbPort(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const value = env[DB_PORT_VARIABLE]
+  if (value === undefined || value === '') return DEFAULT_DB_PORT
+  const port = Number(value)
+  must(
+    /^\d+$/.test(value) && isReaderDbPort(port),
+    `${DB_PORT_VARIABLE} must be a decimal port from 1024 to 65535 other than ${PORT}`,
+  )
+  return port
+}
+/** Whether `port` may carry the lab's Postgres; see {@link readerDbPort}. */
+export function isReaderDbPort(port: unknown): port is number {
+  return (
+    typeof port === 'number' &&
+    Number.isInteger(port) &&
+    port >= 1024 &&
+    port <= 65535 &&
+    port !== PORT
+  )
+}
+/** The run's Postgres port; a state written before #634 used the default. */
+function dbPortOf(s: State) {
+  return s.dbPort ?? DEFAULT_DB_PORT
+}
 const IMAGE = 'pgvector/pgvector:pg16'
 const LABEL = 'bp.reader-lab'
 // pnpm otherwise installs stale dependencies before both run and exec
@@ -69,6 +114,8 @@ type State = {
   envHash: string
   dockerHost: string
   daemon: string
+  /** Set by `prepare` since #634; absent means {@link DEFAULT_DB_PORT}. */
+  dbPort?: number
   container?: string
   pid?: number
   started?: string
@@ -255,6 +302,7 @@ export function labEnvironment(
   example: string,
   browser: string,
   ambient: Record<string, string | undefined> = process.env,
+  dbPort: number = DEFAULT_DB_PORT,
 ) {
   const env: NodeJS.ProcessEnv = { NODE_ENV: 'production' }
   for (const match of example.matchAll(/^(?:# ?)?([A-Z_][A-Z0-9_]*)=/gm))
@@ -273,7 +321,7 @@ export function labEnvironment(
     LANG: 'en_US.UTF-8',
     CI: '1',
     NODE_ENV: 'production',
-    DATABASE_URI: 'postgres://postgres:postgres@127.0.0.1:55432/bp_journey',
+    DATABASE_URI: `postgres://postgres:postgres@127.0.0.1:${dbPort}/bp_journey`,
     PAYLOAD_SECRET: 'ci-not-a-real-secret',
     NEXT_PUBLIC_SITE_URL: ORIGIN,
     // The Playwright child re-reads its port from this; pin it to the one
@@ -293,6 +341,8 @@ function environment(s: State) {
   return labEnvironment(
     readFileSync(path.join(ROOT, '.env.example'), 'utf8'),
     s.browser,
+    process.env,
+    dbPortOf(s),
   )
 }
 function envFiles() {
@@ -429,7 +479,12 @@ type Container = {
 }
 
 /** Refuse a familiar name that now points at somebody else's database. */
-export function assertContainer(info: Container, id: string, token: string) {
+export function assertContainer(
+  info: Container,
+  id: string,
+  token: string,
+  dbPort: number = DEFAULT_DB_PORT,
+) {
   must(
     info.Id === id && info.Config.Labels[LABEL] === token,
     'Database ownership mismatch',
@@ -449,7 +504,7 @@ export function assertContainer(info: Container, id: string, token: string) {
   must(
     JSON.stringify(info.HostConfig.PortBindings) ===
       JSON.stringify({
-        '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: '55432' }],
+        '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: String(dbPort) }],
       }),
     'Database port binding mismatch',
   )
@@ -457,7 +512,7 @@ export function assertContainer(info: Container, id: string, token: string) {
 function containerInfo(s: State) {
   must(s.container, 'Missing database prerequisite')
   const [info] = JSON.parse(docker(s, ['inspect', s.container])) as Container[]
-  assertContainer(info, s.container, s.token)
+  assertContainer(info, s.container, s.token, dbPortOf(s))
   return info
 }
 function processStart(pid: number) {
@@ -622,15 +677,7 @@ async function doctor(s: State) {
     '-Atc',
     "SELECT slug FROM posts WHERE _status = 'published' ORDER BY slug",
   ]).split('\n')
-  must(
-    JSON.stringify(slugs) ===
-      JSON.stringify([
-        'product-minded-engineering',
-        'react-server-components-in-practice',
-        'shipping-reliable-software',
-      ]),
-    'Owned seed is missing or has unexpected articles',
-  )
+  assertSeedSlugs(slugs)
   must(
     Array.isArray(items) &&
       [
@@ -652,6 +699,38 @@ async function doctor(s: State) {
     origin: ORIGIN,
     slugs,
   }
+}
+
+/** The named articles the reader journeys search for and open. */
+const SEED_ARTICLES = [
+  'product-minded-engineering',
+  'react-server-components-in-practice',
+  'shipping-reliable-software',
+]
+/** The e2e seed's pagination fillers (`scripts/lib/e2e-seed-content.ts`, #446). */
+const SEED_FILLER = /^e2e-pagination-\d{2}$/
+
+/**
+ * Refuse a database that is not the lab's own e2e seed.
+ *
+ * @remarks Every named article must be published, and nothing else may be:
+ * only the seed's pagination fillers are allowed beside them. Before #634
+ * this demanded exactly the three named slugs, which every lab run has
+ * failed since #446 (2026-12-02) made the seed write 21 fillers so the
+ * pagination specs run. The fillers are matched by pattern, not imported:
+ * this script runs under plain `node`, which cannot resolve the seed
+ * module's extensionless imports.
+ *
+ * @param slugs - Published post slugs read from the lab's database.
+ */
+export function assertSeedSlugs(slugs: string[]) {
+  must(
+    SEED_ARTICLES.every((slug) => slugs.includes(slug)) &&
+      slugs.every(
+        (slug) => SEED_ARTICLES.includes(slug) || SEED_FILLER.test(slug),
+      ),
+    'Owned seed is missing or has unexpected articles',
+  )
 }
 
 /** Require the exact three executed cases, never just a successful process or total. */
@@ -940,6 +1019,8 @@ export async function withOperationLock<T>(
   }
 }
 async function prepare(run: string, browser: string) {
+  // Refuse a bad override before anything is created or checked.
+  const dbPort = readerDbPort()
   must(
     !existsSync(run),
     'Evidence directory must be new; never reuse an earlier receipt',
@@ -967,6 +1048,8 @@ async function prepare(run: string, browser: string) {
     labEnvironment(
       readFileSync(path.join(ROOT, '.env.example'), 'utf8'),
       browser,
+      process.env,
+      dbPort,
     ),
   )
   command('lsof', ['-v'])
@@ -980,7 +1063,7 @@ async function prepare(run: string, browser: string) {
     'Missing installed dependencies',
   )
   await freePort(PORT)
-  await freePort(55432)
+  await freePort(dbPort)
   const s: State = {
     version: 1,
     root: ROOT,
@@ -992,6 +1075,7 @@ async function prepare(run: string, browser: string) {
     browser,
     dockerHost,
     daemon,
+    dbPort,
     browserHash: hash(readFileSync(browser)),
     envHash: hash(JSON.stringify(envFiles())),
     phase: 'preparing',
@@ -1039,7 +1123,7 @@ async function prepare(run: string, browser: string) {
         '--tmpfs',
         '/var/lib/postgresql/data',
         '-p',
-        '127.0.0.1:55432:5432',
+        `127.0.0.1:${dbPort}:5432`,
         '-e',
         'POSTGRES_USER=postgres',
         '-e',
@@ -1181,7 +1265,10 @@ async function main() {
       readFileSync(path.join(run, 'state.json'), 'utf8'),
     ) as State
     must(
-      state.version === 1 && state.root === ROOT && state.run === run,
+      state.version === 1 &&
+        state.root === ROOT &&
+        state.run === run &&
+        (state.dbPort === undefined || isReaderDbPort(state.dbPort)),
       'Run belongs to a different checkout or unsupported schema',
     )
     return state
