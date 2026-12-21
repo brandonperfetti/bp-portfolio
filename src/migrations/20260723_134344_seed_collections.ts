@@ -40,10 +40,18 @@ export async function down({
   payload,
   req,
 }: MigrateDownArgs): Promise<void> {
+  // Reordered by hand from the generated statements (#579): the foreign keys
+  // that reference `work_history`, and their indexes, go first. Generated,
+  // the `DROP TABLE … CASCADE` lines came first and already removed those keys,
+  // so the explicit `DROP CONSTRAINT` that followed failed and the rollback
+  // aborted [measured: scratch pgvector:pg16, 2026-12-21, "constraint … does
+  // not exist"]. #575 fixed the same generated order in the certifications
+  // migration.
   await db.execute(sql`
-   ALTER TABLE "work_history" DISABLE ROW LEVEL SECURITY;
+   ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_work_history_fk";
+  DROP INDEX "payload_locked_documents_rels_work_history_id_idx";
+  ALTER TABLE "work_history" DISABLE ROW LEVEL SECURITY;
   DROP TABLE "work_history" CASCADE;
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_work_history_fk";
   
   ALTER TABLE "tech_stack" ALTER COLUMN "category" SET DATA TYPE text;
   DROP TYPE "public"."enum_tech_stack_category";
@@ -53,7 +61,6 @@ export async function down({
   DROP TYPE "public"."enum_uses_category";
   CREATE TYPE "public"."enum_uses_category" AS ENUM('workstation', 'development', 'design', 'productivity', 'ai');
   ALTER TABLE "uses" ALTER COLUMN "category" SET DATA TYPE "public"."enum_uses_category" USING "category"::"public"."enum_uses_category";
-  DROP INDEX "payload_locked_documents_rels_work_history_id_idx";
   ALTER TABLE "projects" DROP COLUMN "link_label";
   ALTER TABLE "projects" DROP COLUMN "sort_order";
   ALTER TABLE "tech_stack" DROP COLUMN "featured";
