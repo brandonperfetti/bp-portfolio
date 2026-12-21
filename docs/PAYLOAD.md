@@ -773,8 +773,7 @@ capture-time spelling there would answer a permanent redirect to a dead URL.
   can operate the CMS. Collections opt in with `{ enabled: true }` objects.
   One custom tool is registered in `mcp.tools`: `ingestMedia`
   (`src/plugins/mcpIngestMediaTool.ts`, #241). Its parameters are built with
-  `zod/v3`, because the plugin and the MCP SDK validate with zod 3 while the
-  app is on zod 4 and the SDK refuses a mixed shape.
+  `zod/v3` to match the plugin's zod 3 parameter contract in an app on zod 4.
   `overrideApiKeyCollection` is `defaultMcpCustomToolsOff`
   (`src/plugins/mcpCustomToolDefaults.ts`), which turns the plugin's
   default-on checkbox for a custom tool off.
@@ -957,13 +956,19 @@ A custom tool adds one column too (`payload_mcp_tool_ingest_media`), and it
 is unchecked only because `defaultMcpCustomToolsOff` makes it so: the
 plugin's own default for a custom tool is checked.
 
-**After a deploy that adds a tool, tick it per key.** A new tool does
-nothing until the owner opens each MCP API key in `/admin` (API Keys → the
-key → **Tools** in the sidebar), ticks the tool and saves, on staging and
-on production separately. Until then `tools/list` does not show it to that
+**After the migration, enable the tool on the designated key.** Open that
+MCP API key in `/admin` (API Keys → the key → **Tools** in the sidebar),
+tick the tool and save. Do this separately for staging and production
+when each is ready. Until then `tools/list` does not show it to that
 key and a call answers "not found". The MCP endpoint has no time limit of
 its own (`maxDuration` is not set on the Payload catch-all route), so
 `ingestMedia` bounds its fetch at 30 seconds itself.
+To disable the tool, untick it per key. An application rollback can keep
+the additive column. Every deployment using the new schema, including
+previews that share the database, must be retired before removing the column.
+Payload rolls back the entire latest migration batch. Run a physical rollback
+only from a checkout containing the migration and after verifying that the
+target database's latest batch contains only this migration.
 
 **Connector-only agents.** An agent driving the MCP without a repo checkout
 never reads this file — the only channel that travels with the tools is the

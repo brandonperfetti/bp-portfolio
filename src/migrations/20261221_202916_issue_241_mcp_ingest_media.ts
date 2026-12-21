@@ -8,8 +8,9 @@ import { MigrateUpArgs, MigrateDownArgs, sql } from '@payloadcms/db-postgres'
  * The plugin's own default for a custom tool is `true`;
  * `defaultMcpCustomToolsOff` in `src/plugins/mcpCustomToolDefaults.ts` is what
  * makes this column default to `false`, and a test pins it. No new table, so
- * no RLS line is owed. Rollback drops the column and every tick stored in it;
- * with the column gone the tool reads as off for every key.
+ * no RLS line is owed. Rollback drops the column and every tick stored in it.
+ * Keep the column on ordinary app rollback. Retire every deployment using it
+ * and verify the down batch before removal (docs/PAYLOAD.md, Operating via MCP).
  */
 export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
   await db.execute(sql`

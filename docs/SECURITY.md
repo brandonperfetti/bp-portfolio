@@ -332,11 +332,11 @@ stay where they are:
   `collections/operations/create.js:75` (hook), `:135` (`generateFileData`),
   `uploads/generateFileData.js:78-81` (refusal); `src/collections/Media.ts` — `beforeOperation` hook
   `refuseCreateWithoutUpload` at `:105-126` over the fields at `:25-32`;
-  `upload.pasteURL: false` at `:577`;
+  `upload.pasteURL: false` at `:578`;
   `beforeValidate` hook `refuseFilelessFileRewrite` at `:213-239` over the
   fields at `:147-153`, compared by `sameStoredValue` at `:160-163`;
   `beforeOperation` hook `refuseUploadEditsRefetch` at `:489-542` over the
-  fields at `:427`; registered at `:591-601`; lane D, #242; #270; #533; line
+  fields at `:427`; registered at `:592-602`; lane D, #242; #270; #533; line
   numbers corrected 2026-12-02 with #533]. The
   update guard also passes the storage adapter's own metadata write-back,
   which runs with the server-only `context.skipCloudStorage`.
@@ -406,10 +406,12 @@ stay where they are:
   type must be `image/*` and not SVG; the body is at most 12 MB, refused on
   the declared length and again while reading, which stops at the cap
   rather than buffering the rest; the bytes must be a PNG, JPEG, GIF, WebP
-  or AVIF by signature, and the stored type is the one the bytes are, not
-  the one the source claimed. The time bound, the stop at the cap and the
-  signature check are new with #241. A failure answers with a fixed
-  text, never the underlying error's.
+  or AVIF by signature, and AVIF also needs readable AV1 image metadata
+  before Media creation. The detected type is passed to Payload for its
+  upload validation. The time bound, the stop at the cap and the file
+  checks are new with #241. Refusals can include sanitized source metadata
+  or the id of a row created before a failed read-back. Exception messages
+  stay in server logs.
   **Who may call it.** The route: the shared secret, through
   `isValidSecret`. The tool: an MCP key with `ingestMedia` ticked, whose
   account is a CMS user (`isStaff`). The create itself runs on the Local

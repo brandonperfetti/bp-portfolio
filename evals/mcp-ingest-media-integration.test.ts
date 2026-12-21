@@ -41,8 +41,13 @@ const connectionString = process.env.DATABASE_URI
 const DUMMY_BLOB_TOKEN =
   'vercel_blob_rw_zzmcpingest241_notarealsecret00000000000000'
 const ORIGIN = 'https://zzmcpingest241.public.blob.vercel-storage.com'
-const MARKER = 'zz-mcp-ingest-media-integration'
+const MARKER = `zz-mcp-ingest-media-${randomUUID()}`
 const SOURCE = `https://res.cloudinary.com/demo/image/upload/v1/${MARKER}/cover-A.png`
+const ALT = {
+  cover: `${MARKER} cover`,
+  offList: `${MARKER} off-list`,
+  refused: `${MARKER} refused`,
+}
 
 /** The `@vercel/blob` the adapter itself imports (not a direct dependency). */
 const blobModule = vi.hoisted(async () => {
@@ -117,29 +122,38 @@ describe.skipIf(!connectionString)(
     const tickedKey = randomUUID()
     const defaultKey = randomUUID()
     const fetched: string[] = []
+    const keyIds: number[] = []
+    let userId: number | undefined
     const pool = () => (payload.db as unknown as { pool: Pool }).pool
 
     const mediaRows = async () =>
       (
         await pool().query(
-          'select id, alt, filename, url, mime_type from media where alt like $1 order by id',
-          [`%${MARKER}%`],
+          'select id, alt, filename, url, mime_type from media where alt = any($1::text[]) order by id',
+          [Object.values(ALT)],
         )
       ).rows
 
     const cleanup = async () => {
       if (!payload) return
-      await pool().query('delete from media where alt like $1', [`%${MARKER}%`])
-      await payload.delete({
-        collection: 'payload-mcp-api-keys',
-        where: { label: { like: `${MARKER}%` } },
-        overrideAccess: true,
-      })
-      await payload.delete({
-        collection: 'users',
-        where: { email: { like: `%${MARKER}%` } },
-        overrideAccess: true,
-      })
+      const rows = await mediaRows()
+      await pool().query('delete from media where id = any($1::int[])', [
+        rows.map(({ id }) => id),
+      ])
+      for (const id of keyIds) {
+        await payload.delete({
+          collection: 'payload-mcp-api-keys',
+          id,
+          overrideAccess: true,
+        })
+      }
+      if (userId !== undefined) {
+        await payload.delete({
+          collection: 'users',
+          id: userId,
+          overrideAccess: true,
+        })
+      }
     }
 
     const rpc = async (
@@ -211,8 +225,6 @@ describe.skipIf(!connectionString)(
       const { getPayload } = await import('payload')
       config = await (await import('../src/payload.config')).default
       payload = await getPayload({ config })
-      await cleanup()
-
       const user = await payload.create({
         collection: 'users',
         overrideAccess: true,
@@ -222,7 +234,8 @@ describe.skipIf(!connectionString)(
           password: randomUUID(),
         },
       })
-      await payload.create({
+      userId = user.id
+      const ticked = await payload.create({
         collection: 'payload-mcp-api-keys',
         overrideAccess: true,
         data: {
@@ -233,9 +246,10 @@ describe.skipIf(!connectionString)(
           user: user.id,
         } as never,
       })
+      keyIds.push(ticked.id)
       // Every other Media permission, and no word about the tool: what a key
       // made in /admin holds when nobody ticks the new box.
-      await payload.create({
+      const unticked = await payload.create({
         collection: 'payload-mcp-api-keys',
         overrideAccess: true,
         data: {
@@ -246,6 +260,7 @@ describe.skipIf(!connectionString)(
           user: user.id,
         } as never,
       })
+      keyIds.push(unticked.id)
     }, 120_000)
 
     afterAll(async () => {
@@ -265,8 +280,8 @@ describe.skipIf(!connectionString)(
 
     it('stores the grant as off for a key created without it', async () => {
       const { rows } = await pool().query(
-        'select label, payload_mcp_tool_ingest_media as granted, media_create from payload_mcp_api_keys where label like $1 order by label',
-        [`${MARKER}%`],
+        'select label, payload_mcp_tool_ingest_media as granted, media_create from payload_mcp_api_keys where id = any($1::int[]) order by label',
+        [keyIds],
       )
       expect(rows).toEqual([
         { granted: false, label: `${MARKER} default`, media_create: true },
@@ -283,7 +298,7 @@ describe.skipIf(!connectionString)(
       expect(names).not.toContain('ingestMedia')
 
       const answer = await ingest(defaultKey, {
-        alt: `${MARKER} refused`,
+        alt: ALT.refused,
         url: SOURCE,
       })
       expect(refusal(answer)).toMatch(/not found/i)
@@ -294,7 +309,7 @@ describe.skipIf(!connectionString)(
     it('refuses a source off the allowlist before anything is fetched or written', async () => {
       fetched.length = 0
       const answer = await ingest(tickedKey, {
-        alt: `${MARKER} off-list`,
+        alt: ALT.offList,
         url: 'https://zz-241.invalid/cover.png',
       })
       expect(answer.result?.isError).toBe(true)
@@ -313,7 +328,7 @@ describe.skipIf(!connectionString)(
       )
 
       const answer = await ingest(tickedKey, {
-        alt: `${MARKER} cover`,
+        alt: ALT.cover,
         url: SOURCE,
       })
 
@@ -327,7 +342,7 @@ describe.skipIf(!connectionString)(
       const rows = await mediaRows()
       expect(rows).toHaveLength(1)
       expect(rows[0]).toMatchObject({
-        alt: `${MARKER} cover`,
+        alt: ALT.cover,
         id: media.id,
         // The bytes are a PNG; the source claimed JPEG.
         mime_type: 'image/png',

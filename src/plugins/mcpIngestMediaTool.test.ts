@@ -395,7 +395,7 @@ describe('ingestMedia: a call from a ticked key', () => {
         : answer.result?.isError
           ? answer.result.content?.[0]?.text
           : undefined
-      expect(refused).toMatch(/invalid|required|expected/i)
+      expect(refused).toMatch(/input validation error: invalid arguments/i)
       expect(fetchMock).not.toHaveBeenCalled()
       expect(createMock).not.toHaveBeenCalled()
     },

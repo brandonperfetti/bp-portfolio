@@ -1,8 +1,6 @@
 import type { MCPPluginConfig } from '@payloadcms/plugin-mcp'
-// The plugin types `parameters` with zod 3 and registers the shape with the
-// MCP SDK's own zod 3, while the app is on zod 4. A raw shape must come from
-// one major only (the SDK throws on a mix), so this one is built from zod 4's
-// `zod/v3` entry.
+// The plugin's `parameters` contract uses zod 3. Build the shape from the
+// app's `zod/v3` compatibility entry to match that contract.
 import { z } from 'zod/v3'
 
 import { isStaff } from '@/access/authenticated'
@@ -54,8 +52,9 @@ const INGEST_MEDIA_PARAMETERS = {
  *
  * A refusal is thrown, not returned: the MCP SDK turns a throw into a result
  * with `isError: true` and the message as its text, and the plugin's result
- * type has no other way to flag a failure. Every message thrown here is one
- * of `ingestMediaFromUrl`'s fixed texts.
+ * type has no other way to flag a failure. The caller gets an explicit
+ * authorization refusal or the shared ingest error, with the Media id if
+ * creation succeeded but its read-back failed.
  *
  * The description below is also the checkbox's help text in /admin and is
  * emitted into `src/payload-types.ts`: rewording it needs

@@ -136,7 +136,7 @@ staging.
   has it ticked: `docs/PAYLOAD.md` § Operating via MCP).
 - Cloudinary MCP connector (asset management) — the archive of every
   cover's original and the source of the 16:9 JPEG derivation the ingest
-  route pulls (`sign-upload`/`upload-asset`). Cover uploads also require an
+  path pulls (`sign-upload`/`upload-asset`). Cover uploads also require an
   authorized Cloudinary Admin API connection for the exact-ID pre-check.
   Cover direction, generators and the upload rules:
   **docs/CONTENT_IMAGERY.md**.
@@ -146,7 +146,8 @@ staging.
   used to say AI cover generation was retired as of 2026-08, when covers
   were code-rendered SVG. That stopped being true on 2026-09-27, when all
   53 live covers became Midjourney photographs.
-- `CMS_REVALIDATE_SECRET` — auths `/api/revalidate` AND
+- **For the optional shell fallback only:** `CMS_REVALIDATE_SECRET`
+  auths `/api/revalidate` AND
   `/api/media/ingest`. The **app** reads this bare name for whichever
   environment it is deployed to (Preview + the custom `staging`
   environment share one value; production has its own). A **script never
@@ -163,7 +164,8 @@ staging.
   keeps the value it was built with). Skip either later step and the route
   answers the script with its JSON 401 — the same response whichever side
   is stale; skip both and the pair stays matched only until the next deploy.
-- `VERCEL_AUTOMATION_BYPASS_SECRET` (script-only, `.env.local`) — sent as
+- **For the optional shell fallback on protected deployments:**
+  `VERCEL_AUTOMATION_BYPASS_SECRET` (script-only, `.env.local`) — sent as
   the `x-vercel-protection-bypass` header. Vercel Authentication on this
   project is `prod_deployment_urls_and_all_previews` [measured
   2026-09-17], so the header is required against **any `*.vercel.app`
@@ -171,19 +173,13 @@ staging.
   unnecessary only against the custom domain `brandonperfetti.com`.
   Target production by its custom domain and the header question goes
   away; target staging (a `*.vercel.app` alias) and it is mandatory.
-- **Runtime for the ingest step.** Since #241 an agent that holds only an
-  MCP key can ingest with the `ingestMedia` tool (§4), once the owner has
-  ticked that tool on the key; it needs no secret, shell or bypass header
-  beyond what the connector already sends. The rest of this bullet is
-  about the route. Only a shell that can load `.env.local`
-  can run it — in practice a Claude Code session on the owner's machine.
-  A Cowork session can do neither: its sandbox cannot reach the
-  Vercel-protected hosts (egress proxy 403 on CONNECT) and it never holds
-  the secrets [measured 2026-09-10/11]. When the agent runs in Cowork,
-  the ingest is owner-run (or the human path in §4). Loading note: a bare
-  `export NAME` does not read `.env.local` — load the file into the shell
-  first; an empty bypass header shows up as Vercel's
-  `401 Protected deployment`, not as the route's JSON error.
+- **Runtime for the ingest step.** Use the existing Payload MCP connector,
+  including in Cowork, once the owner has enabled `ingestMedia` on its key.
+  The connector's configured credentials are sufficient. If the tool is
+  unavailable, use the optional shell fallback from an authorized local
+  session that can load `.env.local`, or the human path in §4. Load the
+  environment file before reading its variables. An empty bypass header
+  on a protected deployment returns Vercel's `401 Protected deployment`.
 
 ### 1. Pick
 
@@ -235,7 +231,7 @@ in the run. Generate → pick → upload → ingest → attach:
    Brandon approves the attach (§11 Pilot hold).
 
 5. **Ingest** the 16:9 derivation
-   (`c_fill,ar_16:9,g_auto,w_2048/q_auto:good,f_jpg`) through the route
+   (`c_fill,ar_16:9,g_auto,w_2048/q_auto:good,f_jpg`) through the tool or route
    in §4. No Cloudinary generative or AI transform (`e_upscale` included)
    is part of the flow.
 6. **Attach** in §5, once Brandon approves it: `heroImage` and
@@ -363,12 +359,11 @@ source URL's last two path segments joined with `-`, i.e.
 suffix, so the stored filename is `<slug>-cover-mj-A-<random>.jpg` (#452,
 `src/lib/storage/mediaBlobStorage.ts`). Take the `url` and `filename` from
 the response, which reads the row back after the upload; never build them
-from the source name. Guard rails: https + `res.cloudinary.com`
-allowlist only; JPEG, PNG, WebP, AVIF or GIF only (the route itself
-rejects a non-`image/*` response and SVG with 415, and any other
-`image/*` — TIFF, say — passes that check but fails the Media
-collection's allowlist with 422); 12MB cap (413) [source:
-`src/app/api/media/ingest/route.ts`, `src/collections/Media.ts`].
+from the source name. Both callers use the same guard in
+`src/lib/media/ingestMediaFromUrl.ts`. It allows HTTPS on
+`res.cloudinary.com`, limits the response to 12 MB (413), and requires
+JPEG, PNG, WebP, AVIF or GIF bytes (415). A Media create rejected after
+those checks returns 422.
 Cloudinary = archive of the original + the 16:9 derivation; Blob = serving copy.
 
 ### 5. Attach, publish, verify

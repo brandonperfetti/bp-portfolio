@@ -1,5 +1,6 @@
 // @vitest-environment node
 import type { Payload } from 'payload'
+import sharp from 'sharp'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -123,6 +124,7 @@ describe('sniffRasterImageType', () => {
     ['a truncated PNG signature', bytes(0x89, 0x50, 0x4e, 0x47)],
     ['a RIFF file that is not WebP', text('RIFF$\u0000\u0000\u0000WAVEfmt ')],
     ['an ISO file that is not AVIF', ftyp('isom', 'iso2', 'mp41')],
+    ['a truncated AVIF file-type box', ftyp('avif', 'mif1').slice(0, 16)],
     ['HEIC', ftyp('heic', 'mif1')],
   ])('refuses %s', (_, file) => {
     expect(sniffRasterImageType(file)).toBeNull()
@@ -334,6 +336,27 @@ describe('ingestMediaFromUrl: the content', () => {
     await ingest()
     expect(createMock).toHaveBeenCalledOnce()
     expect(createMock.mock.calls[0][0].file.mimetype).toBe('image/webp')
+  })
+
+  it('refuses an AVIF container without image metadata before storage', async () => {
+    stubFetch(ftyp('avif', 'mif1'), {
+      headers: { 'content-type': 'image/avif' },
+    })
+    expect(await ingest()).toMatchObject({ ok: false, status: 415 })
+    expect(getPayload).not.toHaveBeenCalled()
+  })
+
+  it('passes an AVIF with readable AV1 metadata to Media', async () => {
+    const image = await sharp({
+      create: { width: 2, height: 2, channels: 3, background: 'white' },
+    })
+      .avif()
+      .toBuffer()
+    stubFetch(new Uint8Array(image), {
+      headers: { 'content-type': 'image/avif' },
+    })
+    expect(await ingest()).toMatchObject({ ok: true })
+    expect(createMock.mock.calls[0][0].file.mimetype).toBe('image/avif')
   })
 
   it('refuses a declared length over 12 MB without reading the body', async () => {

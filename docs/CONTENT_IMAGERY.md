@@ -337,7 +337,7 @@ first. xAI is untested.
 
 ## 11. Pipeline
 
-How a picked image becomes a post's cover. The ingest route and attach
+How a picked image becomes a post's cover. The ingest and attach
 mechanics are in `docs/CONTENT_WORKFLOW.md` §4–§5; this section is what is
 specific to covers.
 

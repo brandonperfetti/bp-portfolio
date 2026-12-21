@@ -1,4 +1,5 @@
 import type { Payload } from 'payload'
+import sharp from 'sharp'
 
 import type { Media } from '@/payload-types'
 
@@ -75,7 +76,7 @@ const ascii = (bytes: Uint8Array, start: number, end: number): string =>
  * signature instead: PNG, JPEG, GIF, WebP (`RIFF…WEBP`) and AVIF (an ISO
  * `ftyp` box naming the `avif` or `avis` brand).
  *
- * @param bytes - The whole file, or at least its first 64 bytes.
+ * @param bytes - The file bytes, including the complete file-type box for AVIF.
  */
 export const sniffRasterImageType = (
   bytes: Uint8Array,
@@ -93,18 +94,32 @@ export const sniffRasterImageType = (
   ) {
     return 'image/webp'
   }
-  if (bytes.byteLength >= 12 && ascii(bytes, 4, 8) === 'ftyp') {
+  if (bytes.byteLength >= 16 && ascii(bytes, 4, 8) === 'ftyp') {
     // Box size (big-endian), then `ftyp`, the major brand, a 4-byte minor
     // version, then the compatible brands to the end of the box.
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-    const boxEnd = Math.min(view.getUint32(0), bytes.byteLength, 256)
+    const boxEnd = view.getUint32(0)
+    if (boxEnd < 16 || boxEnd > bytes.byteLength || boxEnd % 4 !== 0) {
+      return null
+    }
     const brands = [ascii(bytes, 8, 12)]
-    for (let at = 16; at + 4 <= boxEnd; at += 4) {
+    for (let at = 16; at < Math.min(boxEnd, 256); at += 4) {
       brands.push(ascii(bytes, at, at + 4))
     }
     if (brands.includes('avif') || brands.includes('avis')) return 'image/avif'
   }
   return null
+}
+
+const hasAvifMetadata = async (buffer: Buffer): Promise<boolean> => {
+  // A compatible brand identifies the container. Confirm the image codec
+  // with the same image library Media uses before handing it to Payload.
+  try {
+    const { format, compression } = await sharp(buffer).metadata()
+    return format === 'heif' && compression === 'av1'
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -158,14 +173,15 @@ const refuse = (
  * @remarks The one guarded path a URL takes into Media, shared by
  * `POST /api/media/ingest` (shared secret) and the `ingestMedia` MCP tool
  * (per-key grant, #241). The caller authenticates; this function does not.
- * Every refusal is a fixed text with no upstream or database detail, because
- * the tool hands it to its caller verbatim.
+ * Refusals carry bounded response metadata or a Media id where applicable.
+ * Upstream and database exception messages stay out of the response.
  *
  * The rails, in order: `alt` present; an `https:` URL on an allowlisted host;
  * a fetch that refuses redirects and is bounded in time; a 2xx answer; a
  * raster `image/*` content type; a declared length within the cap; a body
- * read that stops at the cap; bytes whose signature is a raster type. Then
- * one `payload.create`, and a read-back of the row as stored.
+ * read that stops at the cap; bytes whose signature is a raster type.
+ * AVIF also requires readable AV1 image metadata. Then one
+ * `payload.create`, and a read-back of the row as stored.
  *
  * Takes only types from `payload`, and looks `fetch` up at call time: the
  * route's test replaces the `payload` module and stubs `fetch` per case.
@@ -271,7 +287,10 @@ export const ingestMediaFromUrl = async ({
   }
 
   const mimeType = sniffRasterImageType(buffer)
-  if (!mimeType) {
+  if (
+    !mimeType ||
+    (mimeType === 'image/avif' && !(await hasAvifMetadata(buffer)))
+  ) {
     return refuse(
       415,
       'source bytes are not a PNG, JPEG, GIF, WebP or AVIF image',
