@@ -1900,6 +1900,12 @@ export interface PayloadMcpApiKey {
      */
     update?: boolean | null;
   };
+  'payload-mcp-tool'?: {
+    /**
+     * Create a Media document from an image URL. The source must be an https URL on res.cloudinary.com serving a PNG, JPEG, GIF, WebP or AVIF of at most 12 MB. Returns the stored id, url and filename; attach the image by id.
+     */
+    ingestMedia?: boolean | null;
+  };
   updatedAt: string;
   createdAt: string;
   enableAPIKey?: boolean | null;
@@ -3063,6 +3069,11 @@ export interface PayloadMcpApiKeysSelect<T extends boolean = true> {
         find?: T;
         create?: T;
         update?: T;
+      };
+  'payload-mcp-tool'?:
+    | T
+    | {
+        ingestMedia?: T;
       };
   updatedAt?: T;
   createdAt?: T;

@@ -14,6 +14,8 @@ import { getServerSideURL } from '@/utilities/getURL'
 
 import { bufferMcpResponses } from './bufferMcpResponses'
 import { createMcpRequestLimits } from './limitMcpRequests'
+import { defaultMcpCustomToolsOff } from './mcpCustomToolDefaults'
+import { ingestMediaTool } from './mcpIngestMediaTool'
 
 // #312: one kit, two halves. `overrideAuth` bounds the body after the
 // plugin's own key check; the plugin maps a refusal to 413 and must be listed.
@@ -221,6 +223,10 @@ export const plugins: Plugin[] = [
       },
       media: { enabled: { create: true, find: true, update: true } },
     },
+    // `ingestMedia { url, alt }`: a URL into Media for a caller that holds
+    // only an MCP key (#241). Granted per key, and off until ticked.
+    mcp: { tools: [ingestMediaTool] },
+    overrideApiKeyCollection: defaultMcpCustomToolsOff([ingestMediaTool.name]),
     // Calls the plugin's default API-key resolver unchanged, then bounds the
     // body before mcp-handler is created (#312).
     overrideAuth: mcpRequestLimits.overrideAuth,
