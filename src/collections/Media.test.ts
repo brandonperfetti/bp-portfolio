@@ -86,6 +86,18 @@ describe('refuseCreateWithoutUpload (#242)', () => {
     )
   })
 
+  it('names the ingestMedia tool in every refusal, the one path a caller with only an MCP key can take (#241)', () => {
+    for (const message of [
+      MEDIA_CREATE_WITHOUT_UPLOAD_ERROR,
+      MEDIA_UPDATE_WITHOUT_UPLOAD_ERROR,
+      MEDIA_UPLOAD_EDITS_REFETCH_ERROR,
+    ]) {
+      expect(message).toContain(
+        'use the ingestMedia MCP tool or POST /api/media/ingest.',
+      )
+    }
+  })
+
   it('lets a create with a file through, whatever metadata it carries', () => {
     const args = run('create', METADATA, aFile)
     expect(args).toEqual({ data: METADATA })

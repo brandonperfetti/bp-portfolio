@@ -132,7 +132,8 @@ staging.
 ### 0. Prerequisites
 
 - Payload MCP connector (find/create/update/delete over content
-  collections + createMedia/find/update).
+  collections + createMedia/find/update, and `ingestMedia` on a key that
+  has it ticked: `docs/PAYLOAD.md` § Operating via MCP).
 - Cloudinary MCP connector (asset management) — the archive of every
   cover's original and the source of the 16:9 JPEG derivation the ingest
   route pulls (`sign-upload`/`upload-asset`). Cover uploads also require an
@@ -170,7 +171,11 @@ staging.
   unnecessary only against the custom domain `brandonperfetti.com`.
   Target production by its custom domain and the header question goes
   away; target staging (a `*.vercel.app` alias) and it is mandatory.
-- **Runtime for the ingest step.** Only a shell that can load `.env.local`
+- **Runtime for the ingest step.** Since #241 an agent that holds only an
+  MCP key can ingest with the `ingestMedia` tool (§4), once the owner has
+  ticked that tool on the key; it needs no secret, shell or bypass header
+  beyond what the connector already sends. The rest of this bullet is
+  about the route. Only a shell that can load `.env.local`
   can run it — in practice a Claude Code session on the owner's machine.
   A Cowork session can do neither: its sandbox cannot reach the
   Vercel-protected hosts (egress proxy 403 on CONNECT) and it never holds
@@ -249,7 +254,18 @@ Two paths, one outcome: a Media row in Blob with real bytes behind it.
 collection or straight from the post's Hero Image field. Then attach the
 resulting media id via MCP `updatePosts` (§5). No secret, no curl.
 
-**Agent path:** the MCP cannot upload files (`createMedia` requires
+**Agent path, MCP tool (since #241):** call `ingestMedia` with
+`{ "url": <Cloudinary 16:9 JPEG derivation URL, docs/CONTENT_IMAGERY.md §11>,
+"alt": <alt text> }`. It runs the same server-side fetch and the same rails
+as the route below and answers with the stored `id`, `url` and `filename`
+in a JSON block; attach by `id` (§5). A refusal comes back as a tool error
+with the reason. The tool exists for a key only when the owner has ticked
+`ingestMedia` on it, per environment; an unticked key does not list it.
+The tool removes the need for a secret. It does not remove Brandon's
+approval of the upload, the ingest and the attach
+(docs/CONTENT_IMAGERY.md).
+
+**Agent path, route:** the MCP cannot upload files (`createMedia` requires
 multipart; admin "Paste URL" was a client-side fetch — spiked
 2026-08-09 — and is off since #533: Media sets `upload.pasteURL: false`,
 so a create that carries a URL is refused with a 400 before any fetch). Worse, the wrong shape does not fail: `createMedia` with
@@ -262,7 +278,7 @@ production then shared one Blob store, separate since #548). **Refused
 since #242 (2026-09-27):**
 a Media create that carries `url`, `filename`, `mimeType`, `filesize`,
 `width` or `height` with no file now fails with a 400 whose message names
-`POST /api/media/ingest` [source: `refuseCreateWithoutUpload` in
+the `ingestMedia` tool and `POST /api/media/ingest` [source: `refuseCreateWithoutUpload` in
 `src/collections/Media.ts`; live on an environment only once that
 environment has deployed it]. **Corrected 2026-12-02 (#533):** on payload
 3.94.2 Payload strips `filename` and `url` from an MCP or REST create
@@ -301,7 +317,7 @@ one, and one carrying `mimeType`/`filesize`/`width`/`height` rewrites them
 to whatever was sent `[measured, local disk, 2026-09-27]`; on Blob the
 re-pointed URL shows whatever object sits at that path in the store
 `[source; inference, unmeasured]`. Such an update is now refused with a
-400 naming `POST /api/media/ingest` when any of those five fields
+400 naming the `ingestMedia` tool and `POST /api/media/ingest` when any of those five fields
 _differs_ from the stored value and no file is sent
 [source: `refuseFilelessFileRewrite` in `src/collections/Media.ts`].
 `alt`, focal point and the file fields sent back unchanged still pass; to
@@ -316,7 +332,7 @@ receipts are in `docs/SECURITY.md` § Media uploads]. What still passes is a
 separate claim: `[measured, local disk]` an admin-shaped crop and
 focal-point edit (the doc as read, plus `uploadEdits`) pass;
 `[inference]`, unmeasured, that the real admin form posts that shape; not
-measured on Blob. Never attach a cover with `createMedia`. Use the ingest route — a **media-creation** route
+measured on Blob. Never attach a cover with `createMedia`. Use the `ingestMedia` tool above, or the ingest route — a **media-creation** route
 (Cloudinary source → Media doc), not a cache-revalidation call; it only
 reuses the secret's name:
 
@@ -338,7 +354,7 @@ wrong or missing bypass header fails at the Vercel edge _before_ the
 route runs (a non-JSON `401 Protected deployment`); a wrong secret
 reaches the route and returns `{"ok":false,"error":"Unauthorized"}`.
 
-The Media guard rule and the ingest route's rails: `docs/SECURITY.md` § Media uploads.
+The Media guard rule and the ingest path's rails, which the tool and the route share: `docs/SECURITY.md` § Media uploads.
 
 Server-side fetch → Media doc in Blob via the Local API (dimensions,
 sizes, and the whole image pipeline apply); the file is named from the

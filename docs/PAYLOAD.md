@@ -771,6 +771,13 @@ capture-time spelling there would answer a permanent redirect to a dead URL.
 - `plugin-search` — synced search index over posts feeding `/api/search`.
 - `plugin-mcp` — Payload MCP endpoint at `/api/mcp` (API-key auth) so agents
   can operate the CMS. Collections opt in with `{ enabled: true }` objects.
+  One custom tool is registered in `mcp.tools`: `ingestMedia`
+  (`src/plugins/mcpIngestMediaTool.ts`, #241). Its parameters are built with
+  `zod/v3`, because the plugin and the MCP SDK validate with zod 3 while the
+  app is on zod 4 and the SDK refuses a mixed shape.
+  `overrideApiKeyCollection` is `defaultMcpCustomToolsOff`
+  (`src/plugins/mcpCustomToolDefaults.ts`), which turns the plugin's
+  default-on checkbox for a custom tool off.
 - `bufferMcpResponses` (ours, `src/plugins/bufferMcpResponses.ts`) — runs
   last and wraps `plugin-mcp`'s `POST /mcp` endpoint so a tool call's hook
   purges reach Next (#274); see **Operating via MCP** below.
@@ -784,7 +791,10 @@ capture-time spelling there would answer a permanent redirect to a dead URL.
 ## Operating via MCP (for agents)
 
 `plugin-mcp` exposes find/create/update/delete over Posts, Pages, Projects,
-TechStack, Uses, Categories, Tags, WorkHistory, Media at `/api/mcp`
+TechStack, Uses, Categories, Tags, WorkHistory, Media at `/api/mcp`, plus
+one custom tool, `ingestMedia { url, alt }`, which creates a Media row from
+an image on `res.cloudinary.com` and answers with its `id`, `url` and
+`filename` (#241; rails in `docs/SECURITY.md` § Media uploads)
 (API-key Bearer auth;
 on deployed envs it also sits behind Vercel deployment protection, so pass
 `x-vercel-protection-bypass` alongside the Bearer token). Tool schemas are
@@ -841,7 +851,8 @@ to read a body the wrapper did not see. The real-chain regression test also
 pins that `overrideAuth` remains wired: the wrapper alone cannot detect its
 omission. The limits are named constants, each with its reasoning:
 
-- **Body: 2 MiB.** No MCP tool takes file bytes. The sizes behind it come
+- **Body: 2 MiB.** No MCP tool takes file bytes (`ingestMedia` takes a
+  URL, and the server fetches it). The sizes behind it come
   from a synthetic Lexical fixture in the test (about 450 bytes a paragraph),
   not from measured production rows.
 - **Batch: one message.** `plugin-mcp` runs a batch's calls on one request, so
@@ -942,6 +953,17 @@ included) and write ops mutate live content. How keys are scoped, stored
 and rotated: `docs/SECURITY.md` § Secret handling. Schema consequence:
 adding a collection to the plugin config adds permission COLUMNS — a schema
 change requiring `migrate:create`, and new permissions default to unchecked.
+A custom tool adds one column too (`payload_mcp_tool_ingest_media`), and it
+is unchecked only because `defaultMcpCustomToolsOff` makes it so: the
+plugin's own default for a custom tool is checked.
+
+**After a deploy that adds a tool, tick it per key.** A new tool does
+nothing until the owner opens each MCP API key in `/admin` (API Keys → the
+key → **Tools** in the sidebar), ticks the tool and saves, on staging and
+on production separately. Until then `tools/list` does not show it to that
+key and a call answers "not found". The MCP endpoint has no time limit of
+its own (`maxDuration` is not set on the Payload catch-all route), so
+`ingestMedia` bounds its fetch at 30 seconds itself.
 
 **Connector-only agents.** An agent driving the MCP without a repo checkout
 never reads this file — the only channel that travels with the tools is the

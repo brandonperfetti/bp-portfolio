@@ -27,8 +27,9 @@ import { MCP_ENDPOINT_PATH } from './bufferMcpResponses'
  * JSON-RPC carrying CMS document data. The synthetic Lexical paragraph in the
  * test is about 450 bytes, so a 300-paragraph article would be about 135 KB.
  * That is an estimate from a synthetic fixture, not a measurement of
- * production rows. No MCP tool takes file bytes (Media enters through uploads
- * or `/api/media/ingest`, `docs/SECURITY.md` § Media uploads).
+ * production rows. No MCP tool takes file bytes: `ingestMedia` takes a URL
+ * and the server fetches it, and Media otherwise enters through uploads or
+ * `/api/media/ingest` (`docs/SECURITY.md` § Media uploads).
  */
 export const MAX_MCP_BODY_BYTES = 2 * 1024 * 1024
 
