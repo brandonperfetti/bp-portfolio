@@ -101,20 +101,25 @@ export async function down({
   // Reverses the schema only. The re-point in up() is not restorable (the
   // original per-post admin-user id is gone), so `users_id` comes back NULL and
   // bylines fall back to the `Brandon Perfetti` string — acceptable for a down.
+  //
+  // Reordered by hand from the generated statements (#579): the three foreign
+  // keys that reference `authors`, and their indexes, go first. Generated,
+  // `DROP TABLE "authors" CASCADE` came first and already removed those keys,
+  // so the explicit `DROP CONSTRAINT` that followed failed and the rollback
+  // aborted [measured: scratch pgvector:pg16, 2026-12-08 and 2026-12-21,
+  // "constraint "posts_rels_authors_fk" … does not exist"]. #575 fixed the
+  // same generated order in the certifications migration.
   await db.execute(sql`
-   ALTER TABLE "authors_socials" DISABLE ROW LEVEL SECURITY;
-  ALTER TABLE "authors" DISABLE ROW LEVEL SECURITY;
-  DROP TABLE "authors_socials" CASCADE;
-  DROP TABLE "authors" CASCADE;
-  ALTER TABLE "posts_rels" DROP CONSTRAINT "posts_rels_authors_fk";
-  
+   ALTER TABLE "posts_rels" DROP CONSTRAINT "posts_rels_authors_fk";
   ALTER TABLE "_posts_v_rels" DROP CONSTRAINT "_posts_v_rels_authors_fk";
-  
   ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_authors_fk";
-  
   DROP INDEX "posts_rels_authors_id_idx";
   DROP INDEX "_posts_v_rels_authors_id_idx";
   DROP INDEX "payload_locked_documents_rels_authors_id_idx";
+  ALTER TABLE "authors_socials" DISABLE ROW LEVEL SECURITY;
+  ALTER TABLE "authors" DISABLE ROW LEVEL SECURITY;
+  DROP TABLE "authors_socials" CASCADE;
+  DROP TABLE "authors" CASCADE;
   ALTER TABLE "posts_rels" ADD COLUMN "users_id" integer;
   ALTER TABLE "_posts_v_rels" ADD COLUMN "users_id" integer;
   ALTER TABLE "posts_rels" ADD CONSTRAINT "posts_rels_users_fk" FOREIGN KEY ("users_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;

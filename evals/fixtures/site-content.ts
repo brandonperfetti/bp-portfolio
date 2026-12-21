@@ -579,7 +579,8 @@ export const CURRENT_WORK_HISTORY_FIXTURE_DOCS: SiteFixtureDoc[] = [
 ]
 
 /**
- * The `/about` Page — `/api/pages`, captured 2026-12-02 for #236.
+ * The `/about` Page — `/api/pages`, captured 2026-12-21 for #636 (first
+ * captured 2026-12-02 for #236; the live Page was last updated 2026-12-10).
  *
  * @remarks Opt-in, NOT in {@link SITE_FIXTURE_DOCS}, so every block that
  * existed before #236 retrieves exactly the corpus its recorded score was
@@ -588,10 +589,11 @@ export const CURRENT_WORK_HISTORY_FIXTURE_DOCS: SiteFixtureDoc[] = [
  * (2026-12-02): a career question must be able to cite `/about` here before
  * "cite `/work` instead" measures anything.
  *
- * Verbatim and trimmed: the lead and the prose block's first three sections.
- * The production Page nests them in a `container` → `column`; they sit at the
- * top level here, which `chunkPage` reads the same way. The "How I work" link
- * is kept as its text.
+ * Verbatim and trimmed: the opening heading, the lead and the prose block's
+ * first three sections; the closing "Let's compare notes" section and the
+ * images and social links are left out. The production Page nests them in a
+ * `container` → `column`; they sit at the top level here, which `chunkPage`
+ * reads the same way. The "How I Work" link is kept as its text.
  */
 export const ABOUT_PAGE_FIXTURE: SiteFixtureDoc = {
   collection: 'pages',
@@ -606,31 +608,61 @@ export const ABOUT_PAGE_FIXTURE: SiteFixtureDoc = {
     _status: 'published',
     layout: [
       {
+        blockType: 'prose',
+        content: {
+          root: {
+            children: [
+              lexicalNode(
+                'heading',
+                'An engineer who tames repeated complexity',
+              ),
+            ],
+          },
+        },
+      },
+      {
         blockType: 'lead',
-        text: "I'm Brandon Perfetti, a Senior Frontend Engineer in Orange County, California. For 10+ years I've shipped SaaS platforms, data integrations, and delivery programs - today I lead frontend for a multi-tenant real-estate platform and run AI-augmented engineering as a daily practice.",
+        text: "I'm Brandon Perfetti, a Senior Software Engineer in Orange County, California. I build software, lead technical work, and turn thin briefs into coherent systems. Frontend is my anchor, but the work has taken me through data integrations, platform engineering and building products of my own.",
       },
       {
         blockType: 'prose',
         content: {
           root: {
             children: [
-              lexicalNode('heading', 'Frontend at fleet scale'),
+              lexicalNode('heading', 'From integrations to engineering'),
               lexicalNode(
                 'paragraph',
-                'Most of my work happens at fleet scale: one shared React and TypeScript package behind five brokerage sites and a portal, each with its own headless CMS. Working that way changes what counts as a good decision, because a component choice stops being a component choice when five tenants inherit it. The role runs well past UI: technical SEO, privacy and consent, analytics integrity, and fleet-wide test infrastructure.',
-              ),
-              lexicalNode(
-                'heading',
-                'AI-augmented engineering, run with discipline',
+                'I started in product support at W+R Studios before moving into data integrations, custom themes and larger integration systems. After W+R became part of Lone Wolf, I combined software engineering with technical product work on the data platform I’d helped build. A stretch of freelance work put me on both sides of the conversation: the person scoping the work with a client and the engineer responsible for delivering it.',
               ),
               lexicalNode(
                 'paragraph',
-                'I run most delivery through parallel agent lanes, under a written evidence discipline that separates measured fact from inference. The agents are the fast part; the specification that precedes them and the review pass that follows are what make the work correct. How I work sets out the pipeline, the four rules that keep it accountable, and an audit of it by one of my own agents.',
+                'Today I lead frontend for a multi-tenant real-estate platform. That background gives me more than one way into a problem: what someone needs from the software, how the data gets there, how the interface behaves, and what it takes to carry the work through.',
               ),
-              lexicalNode('heading', 'Full-stack foundations'),
+              lexicalNode('heading', 'What keeps me interested'),
               lexicalNode(
                 'paragraph',
-                'A decade of data integrations built the depth: platforms administering 250+ MLS feeds and 10M+ records, SSO across 100+ third-party systems, and documentation that turns tribal knowledge into self-service.',
+                'Taming repeated complexity is what drives me. I am drawn to problems where the same difficult decisions keep coming back, and where a better foundation can make the next piece of work easier to reason about.',
+              ),
+              lexicalNode(
+                'paragraph',
+                'That shows up in platform work, reusable tools and the products I build under Sans Faux. My skills span frontend development, platform engineering, technical leadership and product building. Those are different parts of the work, not separate identities I need to choose between.',
+              ),
+              lexicalNode(
+                'paragraph',
+                'I want to make something useful out of an incomplete starting point. The engineering includes deciding what belongs, what does not, and how the pieces fit—not only implementing the parts that have already been decided.',
+              ),
+              lexicalNode(
+                'paragraph',
+                'In the 30-day window from November 5 through December 4, 2026, my Build dashboard showed commits in 26 repositories for my account, as of December 4, 2026. That includes public and private work, with AI agents contributing to delivery; it describes the breadth of the recorded work.',
+              ),
+              lexicalNode('heading', 'Sans Faux: no faking it'),
+              lexicalNode(
+                'paragraph',
+                'Sans Faux means “without the false.” For me, that is about how I work: no faking it. Show what actually works rather than polishing a status report.',
+              ),
+              lexicalNode(
+                'paragraph',
+                'AI is part of my engineering practice, but it is not the whole story of what I bring. My How I Work page gets into the practical details. This is the through-line: I want the work to hold up when someone looks closely.',
               ),
             ],
           },

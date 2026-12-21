@@ -870,8 +870,37 @@ export async function down({
   payload,
   req,
 }: MigrateDownArgs): Promise<void> {
+  // Reordered by hand from the generated statements (#579): the foreign keys
+  // that reference the dropped tables, and their indexes, go first. Generated,
+  // the `DROP TABLE … CASCADE` lines came first and already removed those keys,
+  // so the explicit `DROP CONSTRAINT` that followed failed and the rollback
+  // aborted [measured: scratch pgvector:pg16, 2026-12-21, "constraint … does
+  // not exist"]. #575 fixed the same generated order in the certifications
+  // migration.
   await db.execute(sql`
-   ALTER TABLE "pages_hero_links" DISABLE ROW LEVEL SECURITY;
+   ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_pages_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_posts_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_projects_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_tech_stack_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_uses_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_categories_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_tags_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_redirects_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_search_fk";
+  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_payload_mcp_api_keys_fk";
+  ALTER TABLE "payload_preferences_rels" DROP CONSTRAINT "payload_preferences_rels_payload_mcp_api_keys_fk";
+  DROP INDEX "payload_locked_documents_rels_pages_id_idx";
+  DROP INDEX "payload_locked_documents_rels_posts_id_idx";
+  DROP INDEX "payload_locked_documents_rels_projects_id_idx";
+  DROP INDEX "payload_locked_documents_rels_tech_stack_id_idx";
+  DROP INDEX "payload_locked_documents_rels_uses_id_idx";
+  DROP INDEX "payload_locked_documents_rels_categories_id_idx";
+  DROP INDEX "payload_locked_documents_rels_tags_id_idx";
+  DROP INDEX "payload_locked_documents_rels_redirects_id_idx";
+  DROP INDEX "payload_locked_documents_rels_search_id_idx";
+  DROP INDEX "payload_locked_documents_rels_payload_mcp_api_keys_id_idx";
+  DROP INDEX "payload_preferences_rels_payload_mcp_api_keys_id_idx";
+  ALTER TABLE "pages_hero_links" DISABLE ROW LEVEL SECURITY;
   ALTER TABLE "pages_blocks_cta_links" DISABLE ROW LEVEL SECURITY;
   ALTER TABLE "pages_blocks_cta" DISABLE ROW LEVEL SECURITY;
   ALTER TABLE "pages_blocks_content_columns" DISABLE ROW LEVEL SECURITY;
@@ -967,39 +996,17 @@ export async function down({
   DROP TABLE "footer" CASCADE;
   DROP TABLE "identity_same_as" CASCADE;
   DROP TABLE "identity" CASCADE;
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_pages_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_posts_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_projects_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_tech_stack_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_uses_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_categories_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_tags_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_redirects_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_search_fk";
   
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_payload_mcp_api_keys_fk";
   
-  ALTER TABLE "payload_preferences_rels" DROP CONSTRAINT "payload_preferences_rels_payload_mcp_api_keys_fk";
   
-  DROP INDEX "payload_locked_documents_rels_pages_id_idx";
-  DROP INDEX "payload_locked_documents_rels_posts_id_idx";
-  DROP INDEX "payload_locked_documents_rels_projects_id_idx";
-  DROP INDEX "payload_locked_documents_rels_tech_stack_id_idx";
-  DROP INDEX "payload_locked_documents_rels_uses_id_idx";
-  DROP INDEX "payload_locked_documents_rels_categories_id_idx";
-  DROP INDEX "payload_locked_documents_rels_tags_id_idx";
-  DROP INDEX "payload_locked_documents_rels_redirects_id_idx";
-  DROP INDEX "payload_locked_documents_rels_search_id_idx";
-  DROP INDEX "payload_locked_documents_rels_payload_mcp_api_keys_id_idx";
-  DROP INDEX "payload_preferences_rels_payload_mcp_api_keys_id_idx";
   ALTER TABLE "payload_locked_documents_rels" DROP COLUMN "pages_id";
   ALTER TABLE "payload_locked_documents_rels" DROP COLUMN "posts_id";
   ALTER TABLE "payload_locked_documents_rels" DROP COLUMN "projects_id";

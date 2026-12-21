@@ -12,6 +12,34 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.21
+
+A developer-only release: a visitor, the CMS admin and an MCP client see no
+change. Rolling back the database migrations on an empty database runs all
+the way down, the reader-journey lab can run when its Postgres port is taken,
+and Corvus's career eval scores against the live About page.
+
+Release PR [#640](https://github.com/brandonperfetti/bp-portfolio/pull/640) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.21).
+
+**Developers**
+
+- **Migration rollbacks run to the end on an empty database.** Three
+  migrations' `down` steps dropped a table with `CASCADE` before dropping the
+  foreign keys that pointed at it, so a rollback stopped at the first of them:
+  `authors_collection`, `seed_collections` and `phase1_content_model`. Each
+  `down` now drops those foreign keys and indexes first. The statements are
+  the same, only reordered, and every `up` is unchanged, so this deploy
+  applies no migration. Rolling `seed_collections` back on a database with
+  rows still fails at its enum step, as before (#639, #579).
+- **The reader-journey lab takes `BP_READER_DB_PORT`.** `prepare` publishes
+  the lab's Postgres on that port (default `55432`) and records it, and
+  `doctor`, `drive` and `cleanup` read it from the run. `doctor` also accepts
+  the e2e pagination fillers the seed has published since #446 (#637, #634).
+- **Corvus's career eval uses the live About page.** The `/about` fixture was
+  re-captured on 2026-12-21; scorers and thresholds are unchanged (#638,
+  #636).
+
 ## v2026.12.20
 
 Articles show the related articles their editor picked, as plain links a
