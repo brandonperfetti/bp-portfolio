@@ -12,6 +12,27 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.22
+
+Payload MCP clients can ingest an approved cover image and attach it to a
+draft with their existing API key after the site owner grants the new tool.
+
+Release PR [#645](https://github.com/brandonperfetti/bp-portfolio/pull/645) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.22).
+
+**CMS editors and MCP clients**
+
+- **Ingest covers through Payload MCP.** The site owner can enable
+  `ingestMedia` in the designated API key's Tools section. The grant starts
+  off for every key. The tool takes a Cloudinary image URL and alt text, and
+  returns the stored Media id, URL, and filename for draft attachment
+  (#644, #241).
+- **The shell ingest route shares the image checks.** Both paths enforce
+  the Cloudinary host restriction, a 30-second fetch deadline, a 12 MB
+  limit, and raster image validation. The migration adds the unchecked
+  permission column for MCP API keys. Cloudinary account scoping is tracked
+  in #643.
+
 ## v2026.12.21
 
 A developer-only release: a visitor, the CMS admin and an MCP client see no

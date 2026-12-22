@@ -33,7 +33,7 @@ const FILE_METADATA_FIELDS = [
 
 /** The refusal text, exported so tests pin the exact wording callers see. */
 export const MEDIA_CREATE_WITHOUT_UPLOAD_ERROR =
-  'Media rows are created from an upload. To attach an image from a URL use POST /api/media/ingest.'
+  'Media rows are created from an upload. To attach an image from a URL use the ingestMedia MCP tool or POST /api/media/ingest.'
 
 /**
  * Payload's own refusal of a create that carries a URL to fetch, raised by
@@ -59,7 +59,7 @@ export const MEDIA_CREATE_FROM_URL_ERROR =
  * tier, `evals/media-url-create-guard-integration.test.ts`). That case is
  * refused by `upload.pasteURL: false` on the collection, which Payload checks
  * before any fetch with a 400 of its own (`MEDIA_CREATE_FROM_URL_ERROR`).
- * This hook still refuses, with its own text naming the ingest route,
+ * This hook still refuses, with its own text naming the ingest tool and route,
  * `mimeType`/`filesize`/`width`/`height` on those paths (Payload does not
  * strip them) and all six fields on the privileged Local API
  * (`overrideAccess: true`: scripts, seeds, server code), where `data`
@@ -82,11 +82,11 @@ export const MEDIA_CREATE_FROM_URL_ERROR =
  * (`plugin-cloud-storage` `hooks/afterChange.js:10`). Measured on local disk
  * (no Blob token), the create stored the fetched bytes at that filename. So
  * the hazard is a server-side fetch of an arbitrary URL written to a
- * caller-chosen path in the store, bypassing the ingest route's guard rails —
+ * caller-chosen path in the store, bypassing the ingest path's guard rails —
  * not a row without bytes.
  *
  * Guarded on the presence of the file, not on the caller, so every path that
- * sends bytes — admin uploads, the ingest route's and the scripts' Local API
+ * sends bytes — admin uploads, the ingest path's and the scripts' Local API
  * `payload.create({ file })` (Local API sets `req.file` from `file`) — is
  * untouched, and updates never reach it. The admin's Duplicate posts `{}` as
  * `data`, so it carries none of these fields and passes too. (Added
@@ -154,7 +154,7 @@ const FILE_IDENTITY_FIELDS = [
 
 /** The update refusal text, exported so tests pin the exact wording. */
 export const MEDIA_UPDATE_WITHOUT_UPLOAD_ERROR =
-  "A Media row's file is changed by uploading a new one, not by editing its filename or file metadata. To attach an image from a URL use POST /api/media/ingest."
+  "A Media row's file is changed by uploading a new one, not by editing its filename or file metadata. To attach an image from a URL use the ingestMedia MCP tool or POST /api/media/ingest."
 
 /** Same value for our purposes: both absent, or equal once stringified. */
 const sameStoredValue = (incoming: unknown, stored: unknown): boolean =>
@@ -432,7 +432,7 @@ const REFETCH_SOURCE_FIELDS = ['url', 'filename'] as const
  * bulk update even when the values sent are the stored ones.
  */
 export const MEDIA_UPLOAD_EDITS_REFETCH_ERROR =
-  "A crop, resize or focal-point edit re-reads the Media row's own file, so it may send only that row's own url and filename, and a bulk update may send neither. To change the image, upload a new file; to attach an image from a URL use POST /api/media/ingest."
+  "A crop, resize or focal-point edit re-reads the Media row's own file, so it may send only that row's own url and filename, and a bulk update may send neither. To change the image, upload a new file; to attach an image from a URL use the ingestMedia MCP tool or POST /api/media/ingest."
 
 /**
  * Refuse a Media update whose `uploadEdits` query would make Payload re-fetch
@@ -452,7 +452,7 @@ export const MEDIA_UPLOAD_EDITS_REFETCH_ERROR =
  * refuses private addresses but allows any public host). Either way it forces
  * `overwriteExistingFiles` and puts the bytes on `req.file` (`:262`, `:285`)
  * under the body's `filename` — so `refuseFilelessFileRewrite` sees a file and
- * lets the update through, and the ingest route's rails (Cloudinary-only,
+ * lets the update through, and the ingest path's rails (Cloudinary-only,
  * `redirect: 'error'`, 12 MB) never run. The update operation calls it before
  * any `beforeValidate` hook (`updateByID.js:98`, `update.js:135`), so the
  * guard is a `beforeOperation` hook, like the create guard.
@@ -573,7 +573,8 @@ export const Media: CollectionConfig = {
     // `refuseCreateWithoutUpload` can see them, then fetches the URL itself
     // unless this is `false`. It also hides the admin's "Paste URL" button,
     // which nothing in the content workflow uses (Brandon, 2026-12-02). A URL
-    // enters Media only through `POST /api/media/ingest`.
+    // enters Media only through `ingestMediaFromUrl`, which the `ingestMedia`
+    // MCP tool and `POST /api/media/ingest` both run (#241).
     pasteURL: false,
     mimeTypes: [
       'image/jpeg',

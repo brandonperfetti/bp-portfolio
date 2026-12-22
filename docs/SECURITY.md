@@ -154,7 +154,16 @@ held by the root `.gitignore` and pinned by a test (below); the second is held b
   § Operating via MCP): Scope keys with the plugin's
   per-collection/per-operation permission checkboxes (adding a collection
   to the plugin config adds permission COLUMNS — a schema change requiring
-  `migrate:create`, and new permissions default to unchecked). Store keys
+  `migrate:create`, and new permissions default to unchecked). A custom
+  tool adds one more checkbox, under **Tools** in the key's sidebar:
+  `ingestMedia` (#241). The plugin builds a custom tool's checkbox with
+  `defaultValue: true`; `defaultMcpCustomToolsOff`
+  (`src/plugins/mcpCustomToolDefaults.ts`) sets it to `false` and fails the
+  config build if it cannot find the field, so that tool is unchecked on
+  every existing and new key too [measured on Postgres 16, 2026-12-21:
+  existing rows read `false` after the migration]. It is its own grant: a
+  key with `ingestMedia` ticked can create Media from a Cloudinary URL
+  even with every Media checkbox clear. Store keys
   in project-scoped keychain entries, rotate on any suspicion, and never
   grant delete where find+update suffices. _Moved from `docs/PAYLOAD.md`
   § Operating via MCP, "Key posture (review m8)"._
@@ -264,7 +273,10 @@ stay where they are:
 
 ## Media uploads
 
-- **A file enters Media only through an upload or `POST /api/media/ingest`.**
+- **A file enters Media only through an upload or the ingest path.** The
+  ingest path is one function, `ingestMediaFromUrl`
+  (`src/lib/media/ingestMediaFromUrl.ts`), with two callers: the
+  `ingestMedia` MCP tool (#241) and `POST /api/media/ingest`.
   A Media **create** with no uploaded file may not carry `url`, `filename`,
   `mimeType`, `filesize`, `width` or `height`, and a Media **update** with no
   uploaded file may not change `filename`, `mimeType`, `filesize`, `width`
@@ -320,11 +332,11 @@ stay where they are:
   `collections/operations/create.js:75` (hook), `:135` (`generateFileData`),
   `uploads/generateFileData.js:78-81` (refusal); `src/collections/Media.ts` — `beforeOperation` hook
   `refuseCreateWithoutUpload` at `:105-126` over the fields at `:25-32`;
-  `upload.pasteURL: false` at `:577`;
+  `upload.pasteURL: false` at `:578`;
   `beforeValidate` hook `refuseFilelessFileRewrite` at `:213-239` over the
   fields at `:147-153`, compared by `sameStoredValue` at `:160-163`;
   `beforeOperation` hook `refuseUploadEditsRefetch` at `:489-542` over the
-  fields at `:427`; registered at `:591-601`; lane D, #242; #270; #533; line
+  fields at `:427`; registered at `:592-602`; lane D, #242; #270; #533; line
   numbers corrected 2026-12-02 with #533]. The
   update guard also passes the storage adapter's own metadata write-back,
   which runs with the server-only `context.skipCloudStorage`.
@@ -385,13 +397,31 @@ stay where they are:
   not its file; on Blob, what the re-pointed URL then shows is
   `[inference]`, unmeasured. The guard's TSDoc carries the full receipts; the
   measurements are in `docs/CONTENT_WORKFLOW.md` §4.
-- **The ingest route's rails** [source: `src/app/api/media/ingest/route.ts`]:
-  shared-secret auth through `isValidSecret`; the source must be `https:`
-  on `res.cloudinary.com` only (`:10`, `:73-85`), fetched with
-  `redirect: 'error'` so a 3xx cannot leave the allowlist (`:86-93`); a
-  raster `image/*` type, SVG refused (`:107-119`); at most 12 MB, checked on
-  the declared length and on the bytes (`:13`, `:127`, `:138`; line numbers
-  corrected 2026-12-02 with #533).
+- **The ingest path's rails** [source:
+  `src/lib/media/ingestMediaFromUrl.ts`; each is pinned in
+  `ingestMediaFromUrl.test.ts`]. Both callers get all of them, in this
+  order: `alt` is required; the source must be `https:` on
+  `res.cloudinary.com` only; it is fetched with `redirect: 'error'`, so a
+  3xx cannot leave the allowlist, and under a 30-second bound; the claimed
+  type must be `image/*` and not SVG; the body is at most 12 MB, refused on
+  the declared length and again while reading, which stops at the cap
+  rather than buffering the rest; the bytes must be a PNG, JPEG, GIF, WebP
+  or AVIF by signature, and AVIF also needs readable AV1 image metadata
+  before Media creation. The detected type is passed to Payload for its
+  upload validation. The time bound, the stop at the cap and the file
+  checks are new with #241. Refusals can include sanitized source metadata
+  or the id of a row created before a failed read-back. Exception messages
+  stay in server logs.
+  **Who may call it.** The route: the shared secret, through
+  `isValidSecret`. The tool: an MCP key with `ingestMedia` ticked, whose
+  account is a CMS user (`isStaff`). The create itself runs on the Local
+  API with access overridden for both, so the tick or the secret is the
+  whole gate, and the tool passes nothing from the MCP request to the
+  create.
+  **Known limit.** The allowlist is a host, and `res.cloudinary.com` serves
+  every Cloudinary account, so a caller can ingest an image from an account
+  that is not this site's. Pinning it to this site's cloud is a new guard
+  and is tracked separately.
 - SVG uploads through the admin stay allowed for legacy content, and SVG
   can carry scripts, so only trusted staff hold editor accounts
   [source: `src/collections/Media.ts:551-552`, the collection's TSDoc].
