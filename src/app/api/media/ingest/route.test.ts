@@ -102,7 +102,7 @@ describe('POST /api/media/ingest', () => {
       'fetch',
       vi.fn(
         async () =>
-          new Response(new Uint8Array([137, 80, 78, 71]), {
+          new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), {
             headers: { 'content-type': 'image/png' },
           }),
       ),
@@ -151,7 +151,7 @@ describe('POST /api/media/ingest', () => {
       'fetch',
       vi.fn(
         async () =>
-          new Response(new Uint8Array([137, 80, 78, 71]), {
+          new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), {
             headers: { 'content-type': 'image/png' },
           }),
       ),

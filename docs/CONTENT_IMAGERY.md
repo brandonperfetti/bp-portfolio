@@ -337,7 +337,7 @@ first. xAI is untested.
 
 ## 11. Pipeline
 
-How a picked image becomes a post's cover. The ingest route and attach
+How a picked image becomes a post's cover. The ingest and attach
 mechanics are in `docs/CONTENT_WORKFLOW.md` §4–§5; this section is what is
 specific to covers.
 
@@ -513,12 +513,14 @@ Ingest a 16:9 JPEG derivation, not the original:
   Since 2026-11-22 the rules do not use it (§Upload).
 - `w_2048,c_limit` alone gave 2048×1148, because a Midjourney upscale is
   1.784:1, not 16:9. Use `c_fill,ar_16:9`.
-- The ingest route takes only `https` URLs on `res.cloudinary.com`, refuses
-  redirects and caps the body at 12 MB [source:
-  `src/app/api/media/ingest/route.ts`]. It names the file from the
+- The ingest path, which is the `ingestMedia` MCP tool or the ingest route
+  (docs/CONTENT_WORKFLOW.md §4), takes only `https` URLs on
+  `res.cloudinary.com`, refuses redirects, caps the body at 12 MB and
+  accepts only bytes that are a PNG, JPEG, GIF, WebP or AVIF [source:
+  `src/lib/media/ingestMediaFromUrl.ts`]. It names the file from the
   URL's last two path segments, `<slug>-cover-gpt-B.jpg`, and on Blob the
   store appends a random suffix: `<slug>-cover-gpt-B-<random>.jpg` (#452).
-  Record the `filename` and `url` the route returns.
+  Record the `filename` and `url` it returns.
 
 ### Attach
 

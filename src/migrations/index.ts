@@ -63,6 +63,7 @@ import * as migration_20261211_120646_issue_582_projects_case_study_pages from '
 import * as migration_20261213_194800_issue_593_work_history_highlights from './20261213_194800_issue_593_work_history_highlights'
 import * as migration_20261215_200000_corvus_keyword_search from './20261215_200000_corvus_keyword_search'
 import * as migration_20261219_185307_issue_552_work_history_role_page from './20261219_185307_issue_552_work_history_role_page'
+import * as migration_20261221_202916_issue_241_mcp_ingest_media from './20261221_202916_issue_241_mcp_ingest_media'
 
 export const migrations = [
   {
@@ -389,5 +390,10 @@ export const migrations = [
     up: migration_20261219_185307_issue_552_work_history_role_page.up,
     down: migration_20261219_185307_issue_552_work_history_role_page.down,
     name: '20261219_185307_issue_552_work_history_role_page',
+  },
+  {
+    up: migration_20261221_202916_issue_241_mcp_ingest_media.up,
+    down: migration_20261221_202916_issue_241_mcp_ingest_media.down,
+    name: '20261221_202916_issue_241_mcp_ingest_media',
   },
 ]
