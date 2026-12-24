@@ -7,6 +7,35 @@
   },
   "covers": [
     {
+      "postId": 67,
+      "slug": "test-react-package-exports-nextjs",
+      "title": "Test React package exports in a Next.js server consumer",
+      "publishedAt": "2026-12-24T22:53:13.548Z",
+      "series": "cover-gpt-A",
+      "generator": "gpt-image",
+      "recipeVersion": "post67-G",
+      "scene": "aerial/top-down",
+      "era": "70s-cool",
+      "metaphorFamily": "causality",
+      "fieldOfUnits": false,
+      "hue": "sky",
+      "impossibleDetail": "A single keycap casts one connected full computer-keyboard shadow.",
+      "loggedPrompt": "One keycap touches the near-left edge of its continuous dark keyboard-shaped cast shadow. The shadow has a broad low keyboard outline, clearly stepped staggered key-row silhouette, a distinctive long spacebar projection along its front edge, and one short cable-shaped shadow extending from the center of its back edge. There is no physical keyboard. Oblique photograph from above and off to one side; keycap at left-center occupies 16 percent of frame width; keyboard silhouette occupies the middle-right 55 percent. Both entirely inside central 75 percent of frame, with breathing room. Side light from left; all cast geometry extends right, connected at keycap base. A single blank matte muted slate-blue computer keycap on worn cool blue-gray workshop concrete; its one connected cast shadow is unmistakably an entire classic computer keyboard, not a console or a rectangle. 1970s brutalist sci-fi production design, grainy 35mm film, concrete grey, deep teal and sodium-vapor amber palette with a hint of sky blue, heightened realism, mid-key cool directional workshop daylight. 35mm film still, 50mm lens at f/2, low three-quarter angle, off-center, shallow depth of field. One directional light source from the side, long soft shadows. Fine visible film grain, slight halation, muted slightly desaturated color, real surfaces with wear. Not an advertisement, not a 3D render, not a catalogue shot, not symmetrical, not head-on. Only the objects named appear: no plants, bowls, vases, flowers, cushions, rugs, lamps or other decor. Blank paper, unlettered signs. Any person is an adult, small in frame, seen from behind or in silhouette, face not visible. Wide landscape composition with every important element in the middle band, so a 16:9 crop loses nothing. One impossible detail only: the keycap casts a complete keyboard shadow. The shadow is flat on concrete, not a solid keyboard or engraved keyboard. Make the keyboard recognizable through its stepped row outline and long spacebar silhouette, not tiny text or labels. Owner palette direction: close cool tonal range of concrete gray and muted slate blue with subtle sky accent, minimize sodium amber; no peach or saturated cyan. Weathered matte real surfaces, no product-shot polish. Article mapping: one imported component can bring unseen UI; measurement reveals it. Do not imply direct imports necessarily reduce bundle cost. No text, letters, numbers, logo, border, signage, children, smoke, particles, people, physical keyboard, extra keycaps, vehicle, dashboard, dial, gauge, gearstick, peach, electric blue, gloss, black bars, white bars, letterboxing or watermarks.",
+      "finalPrompt": "One keycap touches the near-left edge of its continuous dark keyboard-shaped cast shadow. The shadow has a broad low keyboard outline, clearly stepped staggered key-row silhouette, a distinctive long spacebar projection along its front edge, and one short cable-shaped shadow extending from the center of its back edge. There is no physical keyboard. Oblique photograph from above and off to one side; keycap at left-center occupies 16 percent of frame width; keyboard silhouette occupies the middle-right 55 percent. Both entirely inside central 75 percent of frame, with breathing room. Side light from left; all cast geometry extends right, connected at keycap base. A single blank matte muted slate-blue computer keycap on worn cool blue-gray workshop concrete; its one connected cast shadow is unmistakably an entire classic computer keyboard, not a console or a rectangle. 1970s brutalist sci-fi production design, grainy 35mm film, concrete grey, deep teal and sodium-vapor amber palette with a hint of sky blue, heightened realism, mid-key cool directional workshop daylight. 35mm film still, 50mm lens at f/2, low three-quarter angle, off-center, shallow depth of field. One directional light source from the side, long soft shadows. Fine visible film grain, slight halation, muted slightly desaturated color, real surfaces with wear. Not an advertisement, not a 3D render, not a catalogue shot, not symmetrical, not head-on. Only the objects named appear: no plants, bowls, vases, flowers, cushions, rugs, lamps or other decor. Blank paper, unlettered signs. Any person is an adult, small in frame, seen from behind or in silhouette, face not visible. Wide landscape composition with every important element in the middle band, so a 16:9 crop loses nothing. One impossible detail only: the keycap casts a complete keyboard shadow. The shadow is flat on concrete, not a solid keyboard or engraved keyboard. Make the keyboard recognizable through its stepped row outline and long spacebar silhouette, not tiny text or labels. Owner palette direction: close cool tonal range of concrete gray and muted slate blue with subtle sky accent, minimize sodium amber; no peach or saturated cyan. Weathered matte real surfaces, no product-shot polish. Article mapping: one imported component can bring unseen UI; measurement reveals it. Do not imply direct imports necessarily reduce bundle cost. No text, letters, numbers, logo, border, signage, children, smoke, particles, people, physical keyboard, extra keycaps, vehicle, dashboard, dial, gauge, gearstick, peach, electric blue, gloss, black bars, white bars, letterboxing or watermarks.",
+      "generationId": "76323eed-3800-4120-8cb9-ecf96aca2d56",
+      "cloudinaryPublicId": "bp-portfolio/images/articles/test-react-package-exports-nextjs/cover-gpt-A",
+      "cloudinaryVersion": 1798148938,
+      "mediaId": 275,
+      "mediaFilename": "test-react-package-exports-nextjs-cover-gpt-A-HaAKMMTlRKp8CEs265yhEaxL42VDkB.jpg",
+      "alt": "A single blank keycap casts the shadow of an entire computer keyboard across worn concrete.",
+      "rollout": "post67-G-production-attach-20261224",
+      "model": "openai/gpt-image-2",
+      "finalPromptMatchesLogged": true,
+      "notes": [
+        "Owner selected Direction G. The production MCP ingest created Media 275, which is used as both the hero and social image."
+      ]
+    },
+    {
       "postId": 56,
       "slug": "four-week-context-reset",
       "title": "Four-Week Context Reset: Recover Focus After an Interrupt-Heavy Sprint",
