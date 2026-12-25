@@ -1902,7 +1902,7 @@ export interface PayloadMcpApiKey {
   };
   'payload-mcp-tool'?: {
     /**
-     * Create a Media document from an image URL. The source must be an https URL on res.cloudinary.com serving a PNG, JPEG, GIF, WebP or AVIF of at most 12 MB. Returns the stored id, url and filename; attach the image by id.
+     * Create a Media document from an image URL. Use an HTTPS URL on res.cloudinary.com under the BP Portfolio Cloudinary account. The image must be a PNG, JPEG, GIF, WebP or AVIF of at most 12 MB. Returns the stored id, url and filename. Attach the image by id.
      */
     ingestMedia?: boolean | null;
   };
