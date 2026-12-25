@@ -401,7 +401,11 @@ stay where they are:
   `src/lib/media/ingestMediaFromUrl.ts`; each is pinned in
   `ingestMediaFromUrl.test.ts`]. Both callers get all of them, in this
   order: `alt` is required; the source must be `https:` on
-  `res.cloudinary.com` only; it is fetched with `redirect: 'error'`, so a
+  `res.cloudinary.com` with BP Portfolio's Cloudinary cloud name as the
+  first path segment. Both callers refuse a different cloud before any
+  fetch. The route returns HTTP 400 and MCP returns a tool error (#643).
+  The cloud name is pinned in `ingestMediaFromUrl.ts`.
+  The source is fetched with `redirect: 'error'`, so a
   3xx cannot leave the allowlist, and under a 30-second bound; the claimed
   type must be `image/*` and not SVG; the body is at most 12 MB, refused on
   the declared length and again while reading, which stops at the cap
@@ -418,10 +422,6 @@ stay where they are:
   API with access overridden for both, so the tick or the secret is the
   whole gate, and the tool passes nothing from the MCP request to the
   create.
-  **Known limit.** The allowlist is a host, and `res.cloudinary.com` serves
-  every Cloudinary account, so a caller can ingest an image from an account
-  that is not this site's. Pinning it to this site's cloud is a new guard
-  and is tracked separately.
 - SVG uploads through the admin stay allowed for legacy content, and SVG
   can carry scripts, so only trusted staff hold editor accounts
   [source: `src/collections/Media.ts:551-552`, the collection's TSDoc].

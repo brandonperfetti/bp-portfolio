@@ -42,7 +42,7 @@ const DUMMY_BLOB_TOKEN =
   'vercel_blob_rw_zzmcpingest241_notarealsecret00000000000000'
 const ORIGIN = 'https://zzmcpingest241.public.blob.vercel-storage.com'
 const MARKER = `zz-mcp-ingest-media-${randomUUID()}`
-const SOURCE = `https://res.cloudinary.com/demo/image/upload/v1/${MARKER}/cover-A.png`
+const SOURCE = `https://res.cloudinary.com/dgwdyrmsn/image/upload/v1/${MARKER}/cover-A.png`
 const ALT = {
   cover: `${MARKER} cover`,
   offList: `${MARKER} off-list`,
@@ -306,19 +306,29 @@ describe.skipIf(!connectionString)(
       expect(await mediaRows()).toEqual([])
     }, 60_000)
 
-    it('refuses a source off the allowlist before anything is fetched or written', async () => {
-      fetched.length = 0
-      const answer = await ingest(tickedKey, {
-        alt: ALT.offList,
+    it.each([
+      {
+        source: 'a different host',
         url: 'https://zz-241.invalid/cover.png',
-      })
-      expect(answer.result?.isError).toBe(true)
-      expect(refusal(answer)).toContain(
-        'url host must be one of: res.cloudinary.com',
-      )
-      expect(fetched).toEqual([])
-      expect(await mediaRows()).toEqual([])
-    }, 60_000)
+        message: 'url host must be one of: res.cloudinary.com',
+      },
+      {
+        source: 'a different Cloudinary account',
+        url: 'https://res.cloudinary.com/demo/image/upload/cover.png',
+        message: 'url must use the BP Portfolio Cloudinary account',
+      },
+    ])(
+      'refuses $source before fetching or writing',
+      async ({ url, message }) => {
+        fetched.length = 0
+        const answer = await ingest(tickedKey, { alt: ALT.offList, url })
+        expect(answer.result?.isError).toBe(true)
+        expect(refusal(answer)).toContain(message)
+        expect(fetched).toEqual([])
+        expect(await mediaRows()).toEqual([])
+      },
+      60_000,
+    )
 
     it('creates one Media row for a ticked key and answers with the row as stored', async () => {
       fetched.length = 0

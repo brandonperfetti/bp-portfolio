@@ -515,7 +515,8 @@ Ingest a 16:9 JPEG derivation, not the original:
   1.784:1, not 16:9. Use `c_fill,ar_16:9`.
 - The ingest path, which is the `ingestMedia` MCP tool or the ingest route
   (docs/CONTENT_WORKFLOW.md §4), takes only `https` URLs on
-  `res.cloudinary.com`, refuses redirects, caps the body at 12 MB and
+  `res.cloudinary.com` under BP Portfolio's Cloudinary account (#643).
+  It refuses redirects, caps the body at 12 MB and
   accepts only bytes that are a PNG, JPEG, GIF, WebP or AVIF [source:
   `src/lib/media/ingestMediaFromUrl.ts`]. It names the file from the
   URL's last two path segments, `<slug>-cover-gpt-B.jpg`, and on Blob the
@@ -599,15 +600,18 @@ covers" for §9.
 
 - **Each entry:** post id, slug, title, `publishedAt`, series, generator,
   recipe version, scene, era, metaphor family, hue, impossible detail,
-  logged prompt, final prompt, Midjourney job id, Cloudinary public_id and
-  version, production media id and filename, alt, rollout, and notes.
+  logged prompt, final prompt, provider generation identifier, Cloudinary
+  public_id and version, production media id and filename, alt, rollout,
+  and notes. Record `midjourneyJob` for a Midjourney job or `generationId`
+  for a GPT Image generation when the provider returns the identifier.
 - **Where the values come from:**
-  - **`finalPrompt`** is the prompt Midjourney embedded in each cover's
-    original PNG (its `Description` text chunk), read from the Cloudinary
-    original on 2026-11-22, for all 53. Each PNG's job GUID matches the
-    rollout receipt. `finalPromptMatchesLogged` is false for 20: six first-9
-    covers picked from trial-round prompts, the eight one-time re-runs with
-    sharpened wording, and the six replacement concepts.
+  - **`finalPrompt`** records the prompt used to generate the approved cover.
+    For GPT Image, take it from the verified generation record. For the 53
+    Midjourney covers checked on 2026-11-22, it came from the `Description`
+    text chunk of each Cloudinary original PNG, whose job GUID matched the
+    rollout receipt. `finalPromptMatchesLogged` was false for 20: six first-9
+    covers picked from trial-round prompts, eight one-time re-runs with
+    sharpened wording, and six replacement concepts.
   - **`era`** is read from the final prompt's era phrase. `scene` comes
     from the recipe, or is classified from the final prompt for the six
     replacement concepts and for post 20, whose final prompt is a macro

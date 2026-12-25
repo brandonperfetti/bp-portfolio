@@ -51,7 +51,7 @@ const MCP_URL = 'http://localhost:3000/api/mcp'
 const SECRET = 'test-secret-not-real'
 const API_KEY = 'synthetic-mcp-key-for-tests'
 const SOURCE =
-  'https://res.cloudinary.com/demo/image/upload/v1/bp-portfolio/images/articles/my-post/cover-A.png'
+  'https://res.cloudinary.com/dgwdyrmsn/image/upload/v1/bp-portfolio/images/articles/my-post/cover-A.png'
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])
 
 // `mcp-handler` does not await its own request handler, so a failure that
@@ -395,6 +395,23 @@ describe('ingestMedia: a call from a ticked key', () => {
     },
     20_000,
   )
+
+  it('answers a tool error for another Cloudinary account before fetching', async () => {
+    const answer = await call(
+      {
+        alt: 'Cover',
+        url: 'https://res.cloudinary.com/another-cloud/image/upload/cover.png',
+      },
+      TICKED,
+    )
+
+    expect(answer.result?.isError).toBe(true)
+    expect(answer.result?.content?.[0]?.text).toContain(
+      'url must use the BP Portfolio Cloudinary account',
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(createMock).not.toHaveBeenCalled()
+  }, 20_000)
 
   it('answers a tool error when the source bytes are not an image', async () => {
     fetchMock.mockImplementation(
