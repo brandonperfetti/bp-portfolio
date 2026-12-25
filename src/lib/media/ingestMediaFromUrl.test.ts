@@ -20,7 +20,7 @@ import {
  */
 
 const SOURCE =
-  'https://res.cloudinary.com/demo/image/upload/v1/bp-portfolio/images/articles/my-post/cover-A.png'
+  'https://res.cloudinary.com/dgwdyrmsn/image/upload/v1/bp-portfolio/images/articles/my-post/cover-A.png'
 
 const bytes = (...values: number[]) => new Uint8Array(values)
 const text = (value: string) => new TextEncoder().encode(value)
@@ -196,6 +196,37 @@ describe('ingestMediaFromUrl: the source', () => {
       status: 400,
     })
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'https://res.cloudinary.com/another-cloud/image/upload/cover.png',
+    'https://res.cloudinary.com/dgwdyrmsn-other/image/upload/cover.png',
+    'https://res.cloudinary.com/another-cloud/image/upload/dgwdyrmsn/cover.png',
+    'https://res.cloudinary.com/',
+  ])(
+    'refuses a URL outside the configured cloud before fetching: %s',
+    async (url) => {
+      const fetchMock = stubFetch(PNG)
+
+      expect(await ingest({ url })).toEqual({
+        error: 'url must use the BP Portfolio Cloudinary account',
+        ok: false,
+        status: 400,
+      })
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(getPayload).not.toHaveBeenCalled()
+    },
+  )
+
+  it('accepts the documented Cloudinary cover transformation', async () => {
+    const url =
+      'https://res.cloudinary.com/dgwdyrmsn/image/upload/c_fill,ar_16:9,g_auto,w_2048/q_auto:good,f_jpg/bp-portfolio/images/articles/my-post/cover-gpt-A.jpg'
+    const fetchMock = stubFetch(JPEG, {
+      headers: { 'content-type': 'image/jpeg' },
+    })
+
+    expect(await ingest({ url })).toMatchObject({ ok: true })
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(url)
   })
 
   it('fetches with redirects refused and a 30-second bound', async () => {

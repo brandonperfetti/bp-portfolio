@@ -30,7 +30,9 @@ export const INGEST_MEDIA_NOT_STAFF_ERROR =
 const INGEST_MEDIA_PARAMETERS = {
   url: z
     .string()
-    .describe('https URL of the image on res.cloudinary.com. No redirects.'),
+    .describe(
+      'HTTPS URL on res.cloudinary.com under the BP Portfolio Cloudinary account. No redirects.',
+    ),
   alt: z.string().describe('Alt text for the image. Required.'),
 } as unknown as McpCustomTool['parameters']
 

@@ -6,12 +6,15 @@ import type { Media } from '@/payload-types'
 /**
  * Hosts an ingest may fetch from (SSRF guard).
  *
- * @remarks Widen only for hosts we control. The check is on the host alone:
- * `res.cloudinary.com` serves every Cloudinary account under a path prefix.
+ * @remarks Widen only for hosts we control. Cloudinary shares this host
+ * across accounts, so ingest also checks the account path segment.
  */
 export const INGEST_ALLOWED_SOURCE_HOSTS: ReadonlySet<string> = new Set([
   'res.cloudinary.com',
 ])
+
+// The cover workflow uses the same public Cloudinary cloud in every environment.
+const INGEST_CLOUD_NAME = 'dgwdyrmsn'
 
 /**
  * Largest source accepted: 12 MB.
@@ -168,7 +171,7 @@ const refuse = (
 ): IngestMediaResult => ({ error, ok: false, status })
 
 /**
- * Fetch an image from an allowlisted host and create a Media row from it.
+ * Fetch an image from BP Portfolio's Cloudinary cloud and create a Media row.
  *
  * @remarks The one guarded path a URL takes into Media, shared by
  * `POST /api/media/ingest` (shared secret) and the `ingestMedia` MCP tool
@@ -176,7 +179,8 @@ const refuse = (
  * Refusals carry bounded response metadata or a Media id where applicable.
  * Upstream and database exception messages stay out of the response.
  *
- * The rails, in order: `alt` present; an `https:` URL on an allowlisted host;
+ * The rails, in order: `alt` present; an `https:` URL on an allowlisted host
+ * with the configured cloud name as its first path segment;
  * a fetch that refuses redirects and is bounded in time; a 2xx answer; a
  * raster `image/*` content type; a declared length within the cap; a body
  * read that stops at the cap; bytes whose signature is a raster type.
@@ -217,6 +221,10 @@ export const ingestMediaFromUrl = async ({
       400,
       `url host must be one of: ${[...INGEST_ALLOWED_SOURCE_HOSTS].join(', ')}`,
     )
+  }
+
+  if (!sourceUrl.pathname.startsWith(`/${INGEST_CLOUD_NAME}/`)) {
+    return refuse(400, 'url must use the BP Portfolio Cloudinary account')
   }
 
   const timeout = AbortSignal.timeout(INGEST_FETCH_TIMEOUT_MS)

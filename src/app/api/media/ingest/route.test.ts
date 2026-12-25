@@ -18,7 +18,7 @@ import { POST } from '@/app/api/media/ingest/route'
 /**
  * Validation-path suite for the agent media-ingest route. The happy path
  * (Blob write) is exercised against staging post-deploy; these tests pin
- * the guard rails: secret, alt, URL shape, host allowlist, content type.
+ * the guard rails: secret, alt, URL shape, host and account checks, content type.
  */
 
 const makeRequest = (body: unknown) =>
@@ -29,6 +29,8 @@ const makeRequest = (body: unknown) =>
   })
 
 const SECRET = 'test-ingest-secret'
+const SOURCE =
+  'https://res.cloudinary.com/dgwdyrmsn/image/upload/v1/bp-portfolio/images/articles/my-post/cover-A.png'
 
 beforeEach(() => {
   vi.stubEnv('CMS_REVALIDATE_SECRET', SECRET)
@@ -39,6 +41,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -49,12 +52,7 @@ describe('POST /api/media/ingest', () => {
   })
 
   it('rejects a missing alt', async () => {
-    const res = await POST(
-      makeRequest({
-        secret: SECRET,
-        url: 'https://res.cloudinary.com/demo/image/upload/a.png',
-      }),
-    )
+    const res = await POST(makeRequest({ secret: SECRET, url: SOURCE }))
     expect(res.status).toBe(400)
   })
 
@@ -76,6 +74,26 @@ describe('POST /api/media/ingest', () => {
     expect(res.status).toBe(400)
   })
 
+  it('rejects another Cloudinary account before fetching', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await POST(
+      makeRequest({
+        secret: SECRET,
+        url: 'https://res.cloudinary.com/another-cloud/image/upload/cover.png',
+        alt: 'cover',
+      }),
+    )
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({
+      error: 'url must use the BP Portfolio Cloudinary account',
+      ok: false,
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(createMock).not.toHaveBeenCalled()
+  })
+
   it('rejects non-image content types', async () => {
     vi.stubGlobal(
       'fetch',
@@ -89,7 +107,7 @@ describe('POST /api/media/ingest', () => {
     const res = await POST(
       makeRequest({
         secret: SECRET,
-        url: 'https://res.cloudinary.com/demo/raw/upload/page.html',
+        url: 'https://res.cloudinary.com/dgwdyrmsn/raw/upload/page.html',
         alt: 'cover',
       }),
     )
@@ -121,7 +139,7 @@ describe('POST /api/media/ingest', () => {
     const res = await POST(
       makeRequest({
         secret: SECRET,
-        url: 'https://res.cloudinary.com/demo/image/upload/v1/bp-portfolio/images/articles/my-post/cover-A.png',
+        url: SOURCE,
         alt: 'Cover for my post',
       }),
     )
@@ -159,7 +177,7 @@ describe('POST /api/media/ingest', () => {
     return POST(
       makeRequest({
         secret: SECRET,
-        url: 'https://res.cloudinary.com/demo/image/upload/v1/bp-portfolio/images/articles/my-post/cover-A.png',
+        url: SOURCE,
         alt: 'Cover for my post',
       }),
     )
