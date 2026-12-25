@@ -515,7 +515,8 @@ Ingest a 16:9 JPEG derivation, not the original:
   1.784:1, not 16:9. Use `c_fill,ar_16:9`.
 - The ingest path, which is the `ingestMedia` MCP tool or the ingest route
   (docs/CONTENT_WORKFLOW.md §4), takes only `https` URLs on
-  `res.cloudinary.com`, refuses redirects, caps the body at 12 MB and
+  `res.cloudinary.com` under BP Portfolio's Cloudinary account (#643).
+  It refuses redirects, caps the body at 12 MB and
   accepts only bytes that are a PNG, JPEG, GIF, WebP or AVIF [source:
   `src/lib/media/ingestMediaFromUrl.ts`]. It names the file from the
   URL's last two path segments, `<slug>-cover-gpt-B.jpg`, and on Blob the

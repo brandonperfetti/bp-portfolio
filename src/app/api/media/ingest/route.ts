@@ -8,8 +8,8 @@ import { isValidSecret } from '@/lib/security/timingSafeSecret'
 export const maxDuration = 60
 
 /**
- * Agent-facing media ingestion: fetch an image from an allowlisted host
- * (Cloudinary) server-side and create a Payload Media doc from it, so
+ * Agent-facing media ingestion: fetch an image from BP Portfolio's Cloudinary
+ * cloud server-side and create a Payload Media doc from it, so
  * content runs can attach hero images without a browser.
  *
  * @remarks The shell path: POST `{ secret, url, alt }` → Media doc in Blob →

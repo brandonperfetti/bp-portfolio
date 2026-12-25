@@ -361,9 +361,11 @@ suffix, so the stored filename is `<slug>-cover-mj-A-<random>.jpg` (#452,
 the response, which reads the row back after the upload; never build them
 from the source name. Both callers use the same guard in
 `src/lib/media/ingestMediaFromUrl.ts`. It allows HTTPS on
-`res.cloudinary.com`, limits the response to 12 MB (413), and requires
-JPEG, PNG, WebP, AVIF or GIF bytes (415). A Media create rejected after
-those checks returns 422.
+`res.cloudinary.com` under BP Portfolio's Cloudinary account (#643). A
+different account is refused before any fetch. The route returns 400 and
+MCP reports a tool error. The response is limited to 12 MB (413) and must
+contain JPEG, PNG, WebP, AVIF or GIF bytes (415). A Media create rejected
+after those checks returns 422.
 Cloudinary = archive of the original + the 16:9 derivation; Blob = serving copy.
 
 ### 5. Attach, publish, verify
