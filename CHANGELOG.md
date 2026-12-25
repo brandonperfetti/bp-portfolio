@@ -12,6 +12,28 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2026.12.25
+
+Cover ingest now accepts image URLs from the BP Portfolio Cloudinary account
+only.
+
+Release PR [#648](https://github.com/brandonperfetti/bp-portfolio/pull/648) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2026.12.25).
+
+**CMS editors and MCP clients**
+
+- **Use the Portfolio account for cover ingest.** The HTTP ingest route and
+  Payload’s `ingestMedia` tool check the account before fetching the image.
+  Existing Portfolio cover URLs and API-key grants continue to work
+  (#647, #643).
+
+**Developers**
+
+- **The published Post 67 cover is in cover history.** The record links the
+  cover to “Test React package exports in a Next.js server consumer” and
+  documents how each provider’s prompt source and generation identifier
+  are recorded (#646).
+
 ## v2026.12.22
 
 Payload MCP clients can ingest an approved cover image and attach it to a
