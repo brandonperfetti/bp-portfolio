@@ -498,6 +498,65 @@ describe.skipIf(!connectionString)(
       })
     })
 
+    it.each(['update', 'delete'] as const)(
+      'queues one job for a bulk %s, whose rows are saved at once on one transaction',
+      async (operation) => {
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+        const ids: number[] = []
+        for (let n = 0; n < 5; n += 1) {
+          const { id } = await payload.create({
+            collection: 'tags',
+            data: {
+              title: `zz-bpos-${randomUUID()}`,
+              slug: `zz-bpos-${randomUUID()}`,
+            },
+            overrideAccess: true,
+          })
+          ids.push(id as number)
+        }
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+        const where = { id: { in: ids } }
+
+        const { docs, errors } =
+          operation === 'delete'
+            ? await payload.delete({
+                collection: 'tags',
+                overrideAccess: true,
+                where,
+              })
+            : await payload.update({
+                collection: 'tags',
+                data: { slugLock: false },
+                overrideAccess: true,
+                where,
+              })
+
+        expect(errors).toEqual([])
+        expect(docs).toHaveLength(5)
+        expect(await jobs()).toHaveLength(1)
+      },
+    )
+
+    it('queues one job for a bulk publish of drafted documents', async () => {
+      const ids = [
+        await project('draft'),
+        await project('draft'),
+        await project('draft'),
+      ]
+      expect(await jobs()).toEqual([])
+
+      const { docs, errors } = await payload.update({
+        collection: 'projects',
+        data: { _status: 'published' },
+        overrideAccess: true,
+        where: { id: { in: ids } },
+      })
+
+      expect(errors).toEqual([])
+      expect(docs).toHaveLength(3)
+      expect(await jobs()).toHaveLength(1)
+    })
+
     it('queues one job for a batch across the draftless collections, and sends one POST', async () => {
       for (const [slug, data, edit] of DRAFTLESS) {
         const collection = slug as 'tags'

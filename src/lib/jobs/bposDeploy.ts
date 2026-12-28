@@ -5,9 +5,10 @@ import type { Payload, PayloadRequest, TaskConfig } from 'payload'
  * The Payload task that asks bpOS to rebuild its static snapshot (#569).
  *
  * @remarks bpOS (the macOS-style portfolio) reads this site's published
- * Projects, Posts and Certifications, its Work History, Tech Stack and Uses,
- * and Identity at build time, so an edit reaches it only on its next deploy.
- * A change readers are served queues this task
+ * Projects, Posts (with their tag titles) and Certifications, its Work
+ * History, Tech Stack and Uses, and the Identity and Site Settings globals at
+ * build time, so an edit reaches it only on its next deploy. A change readers
+ * are served to any of those queues this task
  * (`src/hooks/queueBposDeployHook.ts`); the scheduled-publishes clock runs it
  * (`/api/scheduled-publishes`).
  */
@@ -164,6 +165,13 @@ export const bposDeployTask: TaskConfig<{
  * transaction has already committed by the time its hook runs, and the job
  * gets a transaction of its own.
  *
+ * **Within one transaction.** A bulk edit or delete runs every row's hooks at
+ * once on one connection, where the lock holds no call back: it is that
+ * transaction's already. So the check and the insert are one statement, which
+ * no sibling call can run inside, and the rows of a bulk operation share a
+ * job. What a failure of that statement does to the other rows of a bulk
+ * operation is not measured (#650).
+ *
  * The row is written as the schedule runner writes its own
  * (`scheduledPublishes.ts`): Payload's `jobs.queue` cannot take part in this
  * transaction.
@@ -186,21 +194,24 @@ export const queueBposDeploy = async (
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT ${QUEUE_LOCK}`)
     // A waiting job covers this change too: the later start, like a new job,
-    // is seen only once this save commits.
-    const { rows: waiting } = await tx.execute(sql`
-      UPDATE payload_jobs
-         SET wait_until = greatest(coalesce(wait_until, now()), ${settled}),
-             updated_at = now()
-       WHERE task_slug = ${BPOS_DEPLOY_TASK}
-         AND completed_at IS NULL
-         AND has_error IS NOT TRUE
-         AND processing IS NOT TRUE
-      RETURNING id`)
-    if (waiting.length > 0) return false
-    await tx.execute(sql`
+    // is seen only once this save commits. One statement, so no other call
+    // on this connection can run between the check and the insert.
+    const { rows: queued } = await tx.execute(sql`
+      WITH waiting AS (
+        UPDATE payload_jobs
+           SET wait_until = greatest(coalesce(wait_until, now()), ${settled}),
+               updated_at = now()
+         WHERE task_slug = ${BPOS_DEPLOY_TASK}
+           AND completed_at IS NULL
+           AND has_error IS NOT TRUE
+           AND processing IS NOT TRUE
+        RETURNING id
+      )
       INSERT INTO payload_jobs (input, task_slug, queue, wait_until)
-      VALUES ('{}'::jsonb, ${BPOS_DEPLOY_TASK}, 'default', ${settled})`)
-    return true
+      SELECT '{}'::jsonb, ${BPOS_DEPLOY_TASK}, 'default', ${settled}
+       WHERE NOT EXISTS (SELECT 1 FROM waiting)
+      RETURNING id`)
+    return queued.length > 0
   })
 }
 

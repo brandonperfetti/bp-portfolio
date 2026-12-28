@@ -64,7 +64,7 @@ const queueSafely = async (
     await queueBposDeploy(req.payload, req)
   } catch (error) {
     req.payload.logger.error(
-      `[bpos] could not queue the deploy after ${what} (${error instanceof Error ? error.name : 'unknown error'}); the next published change will queue it`,
+      `[bpos] could not queue the deploy after ${what} (${error instanceof Error ? error.name : 'unknown error'}); the next change that queues one will queue it`,
     )
   }
 }
