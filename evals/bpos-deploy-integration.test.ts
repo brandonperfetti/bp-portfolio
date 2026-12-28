@@ -402,48 +402,77 @@ describe.skipIf(!connectionString)(
      * The collections bpOS reads that have no drafts: every save and delete
      * is served at once, so each one queues.
      */
+    /**
+     * Each row creates with its collection written out: the fixture hygiene
+     * guard (`scripts/eval-harness.test.ts`) reads every `payload.create` for
+     * a literal slug, and refuses one it cannot classify.
+     */
     const DRAFTLESS = [
       [
         'work-history',
-        () => ({
-          company: 'bpOS deploy',
-          title: 'Engineer',
-          startDate: '2024-01-10T00:00:00.000Z',
-          slug: `zz-bpos-${randomUUID()}`,
-        }),
+        async () =>
+          (
+            await payload.create({
+              collection: 'work-history',
+              data: {
+                company: 'bpOS deploy',
+                title: 'Engineer',
+                startDate: '2024-01-10T00:00:00.000Z',
+                slug: `zz-bpos-${randomUUID()}`,
+              },
+              overrideAccess: true,
+            })
+          ).id,
         { title: 'Senior Engineer' },
       ],
       [
         'tech-stack',
-        () => ({ name: `zz-bpos-${randomUUID()}`, category: 'tooling' }),
+        async () =>
+          (
+            await payload.create({
+              collection: 'tech-stack',
+              data: { name: `zz-bpos-${randomUUID()}`, category: 'tooling' },
+              overrideAccess: true,
+            })
+          ).id,
         { notes: 'Edited' },
       ],
       [
         'uses',
-        () => ({ title: `zz-bpos-${randomUUID()}`, category: 'development' }),
+        async () =>
+          (
+            await payload.create({
+              collection: 'uses',
+              data: {
+                title: `zz-bpos-${randomUUID()}`,
+                category: 'development',
+              },
+              overrideAccess: true,
+            })
+          ).id,
         { description: 'Edited' },
       ],
       [
         'tags',
-        () => ({
-          title: `zz-bpos-${randomUUID()}`,
-          slug: `zz-bpos-${randomUUID()}`,
-        }),
+        async () =>
+          (
+            await payload.create({
+              collection: 'tags',
+              data: {
+                title: `zz-bpos-${randomUUID()}`,
+                slug: `zz-bpos-${randomUUID()}`,
+              },
+              overrideAccess: true,
+            })
+          ).id,
         // A rename: the title is what bpOS shows on a post.
         { title: `zz-bpos-renamed-${randomUUID()}` },
       ],
     ] as const
 
-    describe.each(DRAFTLESS)('%s, which has no drafts', (slug, data, edit) => {
+    describe.each(DRAFTLESS)('%s, which has no drafts', (slug, make, edit) => {
       const collection = slug as 'tags'
-      const create = async () =>
-        (
-          await payload.create({
-            collection,
-            data: data() as never,
-            overrideAccess: true,
-          })
-        ).id as number
+      const create = async () => (await make()) as number
 
       /** A stored row, made while the hook is unset so it queues nothing. */
       const stored = async () => {
@@ -558,13 +587,9 @@ describe.skipIf(!connectionString)(
     })
 
     it('queues one job for a batch across the draftless collections, and sends one POST', async () => {
-      for (const [slug, data, edit] of DRAFTLESS) {
+      for (const [slug, make, edit] of DRAFTLESS) {
         const collection = slug as 'tags'
-        const { id } = await payload.create({
-          collection,
-          data: data() as never,
-          overrideAccess: true,
-        })
+        const id = await make()
         await payload.update({
           collection,
           id,
