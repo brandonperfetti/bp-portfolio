@@ -566,6 +566,90 @@ describe.skipIf(!connectionString)(
       },
     )
 
+    it.each([
+      ['update', 'first', 1],
+      ['update', 'every', 0],
+      ['delete', 'first', 1],
+      ['delete', 'every', 0],
+    ] as const)(
+      'saves every row of a bulk %s when the %s queue statement fails, and queues what it can (#650)',
+      async (operation, failing, queuedJobs) => {
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+        const ids: number[] = []
+        for (let n = 0; n < 5; n += 1) {
+          const { id } = await payload.create({
+            collection: 'tags',
+            data: {
+              title: `zz-bpos-${randomUUID()}`,
+              slug: `zz-bpos-${randomUUID()}`,
+              slugLock: true,
+            },
+            overrideAccess: true,
+          })
+          ids.push(id as number)
+        }
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+        const where = { id: { in: ids } }
+        // A trigger fails the queue's own statement and nothing else. A
+        // sequence counts the attempts: a rollback does not turn it back.
+        await client.query('CREATE SEQUENCE zz_bpos_queue_attempts')
+        await client.query(
+          `CREATE FUNCTION zz_bpos_fail_queue() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               IF nextval('zz_bpos_queue_attempts') <= ${failing === 'first' ? 1 : 1000} THEN
+                 RAISE EXCEPTION 'injected queue failure';
+               END IF;
+               RETURN NEW;
+             END $$`,
+        )
+        await client.query(
+          `CREATE TRIGGER zz_bpos_fail_queue BEFORE INSERT OR UPDATE ON payload_jobs
+             FOR EACH ROW EXECUTE FUNCTION zz_bpos_fail_queue()`,
+        )
+        let attempts = 0
+        try {
+          const { docs, errors } =
+            operation === 'delete'
+              ? await payload.delete({
+                  collection: 'tags',
+                  overrideAccess: true,
+                  where,
+                })
+              : await payload.update({
+                  collection: 'tags',
+                  data: { slugLock: false },
+                  overrideAccess: true,
+                  where,
+                })
+          // Queueing never fails a save, in a bulk operation either.
+          expect(errors).toEqual([])
+          expect(docs).toHaveLength(5)
+        } finally {
+          await client.query('DROP TRIGGER zz_bpos_fail_queue ON payload_jobs')
+          await client.query('DROP FUNCTION zz_bpos_fail_queue')
+          attempts = Number(
+            (
+              await client.query(
+                'SELECT last_value FROM zz_bpos_queue_attempts',
+              )
+            ).rows[0].last_value,
+          )
+          await client.query('DROP SEQUENCE zz_bpos_queue_attempts')
+        }
+
+        const { rows } = await client.query(
+          'SELECT slug_lock FROM tags WHERE id = ANY($1)',
+          [ids],
+        )
+        expect(rows.filter((row) => row.slug_lock !== false)).toEqual([])
+        expect(rows).toHaveLength(operation === 'delete' ? 0 : 5)
+        // Each row's call had its own turn and reached the table. Opened
+        // together, the first failure stopped the other four short of it.
+        expect(attempts).toBe(5)
+        expect(await jobs()).toHaveLength(queuedJobs)
+      },
+    )
+
     it('queues one job for a bulk publish of drafted documents', async () => {
       const ids = [
         await project('draft'),

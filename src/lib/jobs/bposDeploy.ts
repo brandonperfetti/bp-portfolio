@@ -169,13 +169,24 @@ export const bposDeployTask: TaskConfig<{
  * once on one connection, where the lock holds no call back: it is that
  * transaction's already. So the check and the insert are one statement, which
  * no sibling call can run inside, and the rows of a bulk operation share a
- * job. What a failure of that statement does to the other rows of a bulk
- * operation is not measured (#650).
+ * job. The calls also take turns ({@link queueTurns}): each opens its
+ * savepoint only after the one before it has closed. Opened together, every
+ * savepoint has the same name, and one failed statement left the transaction
+ * aborted under all of them: measured on Postgres, a bulk edit of five rows
+ * whose first queue statement failed saved the five rows and queued nothing.
+ * Taking turns, the next row's call queues the job (#650).
  *
  * The row is written as the schedule runner writes its own
  * (`scheduledPublishes.ts`): Payload's `jobs.queue` cannot take part in this
  * transaction.
  */
+/**
+ * The last queue write asked for on each open save transaction, so the next
+ * one on it waits its turn. Keyed by the adapter's session object, which goes
+ * when the transaction ends.
+ */
+const queueTurns = new WeakMap<object, Promise<unknown>>()
+
 export const queueBposDeploy = async (
   payload: Payload,
   req?: Pick<PayloadRequest, 'transactionID'>,
@@ -185,18 +196,19 @@ export const queueBposDeploy = async (
   const id = req?.transactionID ? await req.transactionID : undefined
   // The save's open session, as `reportFailedCommits` reads it; nested, its
   // `transaction` is a savepoint.
-  const session = id == null ? undefined : adapter.sessions[id]?.db
-  const db = (session ?? adapter.drizzle) as Pick<
+  const open = id == null ? undefined : adapter.sessions[id]
+  const db = (open?.db ?? adapter.drizzle) as Pick<
     PostgresAdapter['drizzle'],
     'transaction'
   >
   const settled = sql`now() + make_interval(secs => ${BPOS_DEPLOY_SETTLE_MS / 1000})`
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT ${QUEUE_LOCK}`)
-    // A waiting job covers this change too: the later start, like a new job,
-    // is seen only once this save commits. One statement, so no other call
-    // on this connection can run between the check and the insert.
-    const { rows: queued } = await tx.execute(sql`
+  const write = () =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT ${QUEUE_LOCK}`)
+      // A waiting job covers this change too: the later start, like a new job,
+      // is seen only once this save commits. One statement, so no other call
+      // on this connection can run between the check and the insert.
+      const { rows: queued } = await tx.execute(sql`
       WITH waiting AS (
         UPDATE payload_jobs
            SET wait_until = greatest(coalesce(wait_until, now()), ${settled}),
@@ -211,8 +223,13 @@ export const queueBposDeploy = async (
       SELECT '{}'::jsonb, ${BPOS_DEPLOY_TASK}, 'default', ${settled}
        WHERE NOT EXISTS (SELECT 1 FROM waiting)
       RETURNING id`)
-    return queued.length > 0
-  })
+      return queued.length > 0
+    })
+  if (!open) return write()
+  // After the write before it on this transaction, whether or not it failed.
+  const turn = (queueTurns.get(open) ?? Promise.resolve()).then(write, write)
+  queueTurns.set(open, turn)
+  return turn
 }
 
 /** What one run of the deploy did, in counts: the caller's log is public. */
