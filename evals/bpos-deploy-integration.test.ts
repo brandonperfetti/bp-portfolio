@@ -398,6 +398,129 @@ describe.skipIf(!connectionString)(
       expect(await jobs()).toHaveLength(1)
     })
 
+    /**
+     * The collections bpOS reads that have no drafts: every save and delete
+     * is served at once, so each one queues.
+     */
+    const DRAFTLESS = [
+      [
+        'work-history',
+        () => ({
+          company: 'bpOS deploy',
+          title: 'Engineer',
+          startDate: '2024-01-10T00:00:00.000Z',
+          slug: `zz-bpos-${randomUUID()}`,
+        }),
+        { title: 'Senior Engineer' },
+      ],
+      [
+        'tech-stack',
+        () => ({ name: `zz-bpos-${randomUUID()}`, category: 'tooling' }),
+        { notes: 'Edited' },
+      ],
+      [
+        'uses',
+        () => ({ title: `zz-bpos-${randomUUID()}`, category: 'development' }),
+        { description: 'Edited' },
+      ],
+      [
+        'tags',
+        () => ({
+          title: `zz-bpos-${randomUUID()}`,
+          slug: `zz-bpos-${randomUUID()}`,
+        }),
+        // A rename: the title is what bpOS shows on a post.
+        { title: `zz-bpos-renamed-${randomUUID()}` },
+      ],
+    ] as const
+
+    describe.each(DRAFTLESS)('%s, which has no drafts', (slug, data, edit) => {
+      const collection = slug as 'tags'
+      const create = async () =>
+        (
+          await payload.create({
+            collection,
+            data: data() as never,
+            overrideAccess: true,
+          })
+        ).id as number
+
+      /** A stored row, made while the hook is unset so it queues nothing. */
+      const stored = async () => {
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+        const id = await create()
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+        expect(await jobs()).toEqual([])
+        return id
+      }
+
+      it('queues a job for a create alone', async () => {
+        await create()
+        expect(await jobs()).toHaveLength(1)
+      })
+
+      it('queues a job for an edit alone', async () => {
+        const id = await stored()
+        await payload.update({
+          collection,
+          id,
+          data: edit as never,
+          overrideAccess: true,
+        })
+        expect(await jobs()).toHaveLength(1)
+      })
+
+      it('queues a job for a delete alone, whatever the caller selects', async () => {
+        const id = await stored()
+        await payload.delete({
+          collection,
+          id,
+          overrideAccess: true,
+          select: { createdAt: true },
+        })
+        expect(await jobs()).toHaveLength(1)
+      })
+
+      it('queues nothing and sends nothing while the hook is unset', async () => {
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+        const id = await create()
+        await payload.update({
+          collection,
+          id,
+          data: edit as never,
+          overrideAccess: true,
+        })
+        await payload.delete({ collection, id, overrideAccess: true })
+
+        expect(await jobs()).toEqual([])
+        expect(await runDue()).toEqual({ failed: 0, succeeded: 0 })
+        expect(fetchMock).not.toHaveBeenCalled()
+      })
+    })
+
+    it('queues one job for a batch across the draftless collections, and sends one POST', async () => {
+      for (const [slug, data, edit] of DRAFTLESS) {
+        const collection = slug as 'tags'
+        const { id } = await payload.create({
+          collection,
+          data: data() as never,
+          overrideAccess: true,
+        })
+        await payload.update({
+          collection,
+          id,
+          data: edit as never,
+          overrideAccess: true,
+        })
+        await payload.delete({ collection, id, overrideAccess: true })
+      }
+
+      expect(await jobs()).toHaveLength(1)
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 1 })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(fetchMock.mock.calls[0][0]).toBe(HOOK)
+    })
+
     it('queues one job for a Site Settings save, which feeds the bpOS summary', async () => {
       await payload.updateGlobal({
         slug: 'site-settings',

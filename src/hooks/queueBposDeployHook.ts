@@ -199,6 +199,49 @@ export const queueBposDeployOnDelete: CollectionAfterDeleteHook = async ({
 }
 
 /**
+ * `afterChange` on a collection without drafts: queue a bpOS deploy on every
+ * save (#569).
+ *
+ * @remarks For Work History, Tech Stack, Uses and Tags: with no drafts, each
+ * save is served at once, so there is no served row to compare and nothing to
+ * capture first. {@link queueBposDeployOnChange} would never queue for them:
+ * it asks for a `published` status these rows do not have.
+ *
+ * A Tags save queues whether or not a published post carries the tag: finding
+ * out would cost a query per save, and a spare call is absorbed by the
+ * debounce or costs one build. A document saved as a draft, should one of
+ * these collections ever get drafts, is skipped by its status; that collection
+ * would then need the draft-aware pair, which knows an unpublish.
+ */
+export const queueBposDeployOnDraftlessChange: CollectionAfterChangeHook =
+  async ({ collection, doc, req }) => {
+    if (!bposDeployHookUrl()) return doc
+    if ((doc as ServedRow)._status === 'draft') return doc
+    await queueSafely(
+      req,
+      `${collection.slug} ${String((doc as { id?: unknown }).id)}`,
+    )
+    return doc
+  }
+
+/**
+ * `afterDelete` on a collection without drafts: queue a bpOS deploy on every
+ * delete (#569).
+ *
+ * @remarks The pair of {@link queueBposDeployOnDraftlessChange}. Every stored
+ * row was served, so the delete needs no status and no capture before it. A
+ * `_status` of `draft` on the deleted document skips it, for the same reason
+ * as on a save.
+ */
+export const queueBposDeployOnDraftlessDelete: CollectionAfterDeleteHook =
+  async ({ collection, doc, id, req }) => {
+    if (!bposDeployHookUrl()) return doc
+    if ((doc as null | ServedRow)?._status === 'draft') return doc
+    await queueSafely(req, `deleting ${collection.slug} ${String(id)}`)
+    return doc
+  }
+
+/**
  * `afterChange` on a global: queue a bpOS deploy on every save.
  *
  * @remarks For a global without drafts, Identity and Site Settings among

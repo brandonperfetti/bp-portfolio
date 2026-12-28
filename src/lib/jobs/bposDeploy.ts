@@ -5,9 +5,11 @@ import type { Payload, PayloadRequest, TaskConfig } from 'payload'
  * The Payload task that asks bpOS to rebuild its static snapshot (#569).
  *
  * @remarks bpOS (the macOS-style portfolio) reads this site's published
- * Projects, Posts, Certifications and Identity at build time, so an edit
- * reaches it only on its next deploy. A publish queues this task; the
- * scheduled-publishes clock runs it (`/api/scheduled-publishes`).
+ * Projects, Posts and Certifications, its Work History, Tech Stack and Uses,
+ * and Identity at build time, so an edit reaches it only on its next deploy.
+ * A change readers are served queues this task
+ * (`src/hooks/queueBposDeployHook.ts`); the scheduled-publishes clock runs it
+ * (`/api/scheduled-publishes`).
  */
 export const BPOS_DEPLOY_TASK = 'deployBpos'
 

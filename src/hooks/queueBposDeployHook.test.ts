@@ -13,8 +13,14 @@ import {
   captureServedForBpos,
   queueBposDeployOnChange,
   queueBposDeployOnDelete,
+  queueBposDeployOnDraftlessChange,
+  queueBposDeployOnDraftlessDelete,
   queueBposDeployOnGlobalChange,
 } from '@/hooks/queueBposDeployHook'
+import { Tags } from '@/collections/Tags'
+import { TechStack } from '@/collections/TechStack'
+import { Uses } from '@/collections/Uses'
+import { WorkHistory } from '@/collections/WorkHistory'
 import { Identity } from '@/globals/Identity'
 import { SiteSettings } from '@/globals/SiteSettings'
 
@@ -180,6 +186,93 @@ describe('queueBposDeployOnDelete', () => {
     })
     expect(mocks.queue).toHaveBeenCalledTimes(1)
   })
+})
+
+describe('the draftless collection hooks', () => {
+  const tech = { slug: 'tech-stack' }
+  const saveDraftless = (
+    doc: Record<string, unknown>,
+    operation: 'create' | 'update' = 'update',
+  ) => {
+    const { error, req } = requestWith(null, null)
+    return (
+      queueBposDeployOnDraftlessChange as (a: unknown) => Promise<unknown>
+    )({ collection: tech, doc, operation, req }).then((result) => ({
+      error,
+      req,
+      result,
+    }))
+  }
+  const removeDraftless = (doc: Record<string, unknown>) => {
+    const { error, req } = requestWith(null, null)
+    return (
+      queueBposDeployOnDraftlessDelete as (a: unknown) => Promise<unknown>
+    )({ collection: tech, doc, id: 7, req }).then((result) => ({
+      error,
+      req,
+      result,
+    }))
+  }
+
+  it.each(['create', 'update'] as const)(
+    'queues on a %s, with no status to read',
+    async (operation) => {
+      const doc = { id: 7, name: 'Payload' }
+      const { req, result } = await saveDraftless(doc, operation)
+      expect(mocks.queue).toHaveBeenCalledTimes(1)
+      expect(mocks.queue).toHaveBeenCalledWith(req.payload, req)
+      // No served row is compared: every save of these rows is served.
+      expect(req.payload.db.findOne).not.toHaveBeenCalled()
+      expect(result).toBe(doc)
+    },
+  )
+
+  it('queues on a delete, whatever the caller selected', async () => {
+    const doc = { id: 7 }
+    const { result } = await removeDraftless(doc)
+    expect(mocks.queue).toHaveBeenCalledTimes(1)
+    expect(result).toBe(doc)
+  })
+
+  it('queues nothing on a save or a delete while the hook is unset', async () => {
+    vi.stubEnv('BPOS_DEPLOY_HOOK_URL', '')
+    await saveDraftless({ id: 7 })
+    await removeDraftless({ id: 7 })
+    expect(mocks.queue).not.toHaveBeenCalled()
+  })
+
+  it('queues nothing for a draft, should one of these collections get drafts', async () => {
+    await saveDraftless({ id: 7, _status: 'draft' })
+    await removeDraftless({ id: 7, _status: 'draft' })
+    expect(mocks.queue).not.toHaveBeenCalled()
+  })
+
+  it('never fails the save or the delete when queueing fails, and logs no reason', async () => {
+    mocks.queue.mockRejectedValue(
+      new Error('connect ECONNREFUSED https://example.test/hook'),
+    )
+    const saved = await saveDraftless({ id: 7 })
+    const removed = await removeDraftless({ id: 7 })
+    for (const { error } of [saved, removed]) {
+      expect(error).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(error.mock.calls)).not.toContain('example.test')
+    }
+  })
+
+  it.each([WorkHistory, TechStack, Uses, Tags])(
+    'is wired to $slug, which has no drafts',
+    (collection) => {
+      // With drafts, a collection needs the draft-aware pair instead: these
+      // two know no unpublish.
+      expect(collection.versions).toBeUndefined()
+      expect(collection.hooks?.afterChange).toContain(
+        queueBposDeployOnDraftlessChange,
+      )
+      expect(collection.hooks?.afterDelete).toContain(
+        queueBposDeployOnDraftlessDelete,
+      )
+    },
+  )
 })
 
 describe('queueBposDeployOnGlobalChange', () => {
