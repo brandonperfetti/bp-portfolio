@@ -173,7 +173,9 @@ const QUEUE_STATEMENT = `
 /**
  * The queue write inside an open save transaction: the lock and the statement
  * in one `DO` block, whose exception handler undoes its own work and nothing
- * else, and records the outcome for the next read.
+ * else, and records the outcome for the next read. `OTHERS` does not match
+ * `query_canceled` (a statement timeout or a cancel request), so the handler
+ * names it: uncaught, a cancel would end the whole save.
  */
 const QUEUE_IN_SAVE = sql.raw(`DO $bpos$
 BEGIN
@@ -181,7 +183,7 @@ BEGIN
   ${QUEUE_STATEMENT};
   PERFORM set_config('bpos.queue_outcome',
     CASE WHEN FOUND THEN 'queued' ELSE 'joined' END, true);
-EXCEPTION WHEN OTHERS THEN
+EXCEPTION WHEN query_canceled OR OTHERS THEN
   PERFORM set_config('bpos.queue_outcome', 'failed', true);
 END
 $bpos$`)

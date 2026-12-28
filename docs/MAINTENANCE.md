@@ -627,8 +627,8 @@ What counts as a change is in `docs/FEATURES.md` § bpOS snapshot.
 
 A failure to queue never fails the save; it is logged as `[bpos] could not
 queue the deploy after …`. Inside a save's transaction the write is one
-statement whose failure undoes its own work only, never a sibling row's
-write. In a bulk edit or delete, each row's queue write takes its turn on
+statement whose failure, a statement timeout or cancel included, undoes its
+own work only, never a sibling row's write. In a bulk edit or delete, each row's queue write takes its turn on
 the shared transaction, so one failure costs only that row's write and the
 next row queues the job. If every row's write fails,
 the rows are still saved and no job is queued: the next change that queues
