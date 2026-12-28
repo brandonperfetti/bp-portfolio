@@ -204,9 +204,10 @@
   over, and so does every file after a longer silence or after a manifest
   written before #642. The first prune can therefore find nothing before 90
   days after the first run that carries #642. One case the count cannot see:
-  a file named and dropped again entirely between two runs, which takes a
-  gap in the daily runs; a dump taken inside that gap could name a file
-  pruned less than 30 days later.
+  a file named and dropped again entirely between two runs. That needs no
+  missed run: a file named after one daily run and dropped before the next is
+  in neither manifest, so its earlier time is kept, and a database dump taken
+  in between could name a file pruned less than 30 days later.
   Nothing prunes on a schedule. The workflow runs `backup` and `check` only
   and holds no key for it (`scripts/media-backup-workflow.test.ts`). By hand,
   with `R2_MEDIA_BACKUP_BUCKET` and the AWS variables the workflow sets
