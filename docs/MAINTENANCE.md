@@ -181,8 +181,9 @@
   `versions/<pathname>/<etag>` for a changed one, `manifests/YYYY-MM-DD/…`
   for the run record. Every write is create-only (`If-None-Match: *`), so the
   job never overwrites or deletes. Retention: the lifecycle rule
-  `expire-manifests-30d` on `manifests/` only; media objects are kept until a
-  pruning rule is decided. Secrets `R2_MEDIA_BACKUP_ACCESS_KEY_ID` and
+  `expire-manifests-30d` on `manifests/`; a media copy is kept while a
+  database names its file and for **90 days** after (**Pruning**, below).
+  Secrets `R2_MEDIA_BACKUP_ACCESS_KEY_ID` and
   `R2_MEDIA_BACKUP_SECRET_ACCESS_KEY` (a token scoped to that bucket), plus
   the existing `R2_BACKUP_ENDPOINT`, `SUPABASE_DB_URL` and
   `SUPABASE_DB_URL_PROD`. A failed scheduled run opens or comments on one
@@ -193,6 +194,46 @@
   read its key from the newest manifest (`entries`, or `unreferenced` for a
   file whose media row is gone) and copy that object back to its pathname; an
   entry whose `key` is `null` has no verified copy.
+  **Pruning (#642).** A copy whose file no database names any more is kept
+  for **90 days**, then may be pruned (Brandon, 2026-12-28). Database backups
+  live 30 days, so no database that can still be restored names a file that
+  has been unnamed for 90. The 90 days are counted by the backup itself: each
+  manifest's `unreferencedSince` records when a file stopped being named, and
+  the next run keeps that time only while the file stays unnamed and the runs
+  are no more than seven days apart. A file named again, even for one run,
+  starts over, and so does every file after a longer silence or after a
+  manifest written before #642. The first prune can therefore find nothing
+  before 90 days after the first run that carries #642.
+  Nothing prunes on a schedule. The workflow runs `backup` and `check` only
+  and holds no key for it (`scripts/media-backup-workflow.test.ts`). By hand,
+  with R2 read credentials in the AWS variables and `R2_MEDIA_BACKUP_BUCKET`:
+  `node scripts/media-backup.ts prune --out <dir>` reads the newest manifest
+  and one listing of the bucket, writes `<dir>/prune-plan.json` (pathnames
+  and keys, so keep it off any public log) and prints counts. It deletes
+  nothing. A plan names only the recorded copy of an `unreferenced` entry
+  whose 90 days have run. It never names a copy a current entry points at, a
+  manifest, a prune record, or a stored object no entry names. It refuses to
+  plan at all when the newest manifest is older than 36 hours (run the backup
+  first), when the listing lacks a copy a current entry names, or when it
+  would remove more than 20% of the stored objects (`--max-share` raises
+  that, after a look at the plan).
+  To delete, run it again with `--apply --expect <the count the plan
+printed>` and the prune's own key pair in `MEDIA_PRUNE_R2_ACCESS_KEY_ID`
+  and `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`, in that process's environment only,
+  never `.env.local` or an Actions secret. The backup's key pair is never
+  used to delete, so `--apply` without those two stops before it reads
+  anything. It plans afresh, stops if the count differs, writes the plan to
+  `prunes/YYYY-MM-DD/…` in the bucket (create-only; no lifecycle rule names
+  that prefix), then deletes each copy only if R2 still holds it at the
+  recorded size, stopping at the first failure. **A pruned copy is gone:
+  nothing restores it.** The next backup leaves its entry out of the manifest
+  and reports the number as "past retention and pruned".
+  **Not issued yet:** no key pair for pruning exists, so today the command
+  can plan and nothing can be deleted [#642, the owner's call]. **Not
+  pruned at all:** a changed file's earlier bytes. A new copy goes to
+  `versions/…` and the manifest then names only that one, so the earlier
+  object is named by no entry and has no recorded time; the plan counts such
+  objects ("no entry names") and leaves them [#642, the owner's call].
   **Seeding the staging store (#548).** After a production dump is restored
   into staging, or whenever the backup reports a staging file its store does
   not serve, copy staging's files into `bp-portfolio-media-staging` from the
