@@ -50,11 +50,12 @@
  *
  * **`prune` is the only command that deletes**, and only by hand
  * (`node scripts/media-backup.ts prune --out DIR`). Without `--apply` it reads
- * the newest manifest and one listing, writes `prune-plan.json` to `DIR` and
- * prints counts. `--apply --expect N` deletes that plan's `N` copies, under
- * its own key pair (`MEDIA_PRUNE_R2_ACCESS_KEY_ID`,
- * `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`), never the backup's. See
- * {@link planPrune} for what a plan may name.
+ * the newest manifest and the bucket's listing, writes `prune-plan.json` to
+ * `DIR` and prints counts and the plan's id. `--apply --expect ID` plans
+ * again and deletes only if the id is unchanged, under its own key pair
+ * (`MEDIA_PRUNE_R2_ACCESS_KEY_ID`, `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`). See
+ * {@link planPrune} for what a plan may name and {@link prune} for the order
+ * of its checks.
  *
  * **`seed` is the only command that writes to Blob**, and only by hand: it
  * takes the target store's read-write token from
@@ -186,8 +187,9 @@ export type Manifest = {
   unreferencedSince?: Record<string, string>
   /**
    * How many `unreferenced` entries this run left out because their retention
-   * had passed and their copy was gone from R2: pruned, with nothing left to
-   * map (#642). Absent when none.
+   * had passed and R2 held no copy of the file at all, so there was nothing
+   * left to map (#642). After a prune that is the pruned files; the count
+   * does not say why a copy went. Absent when none.
    */
   retired?: number
   version: 1
@@ -222,8 +224,10 @@ export const PRUNES_PREFIX = 'prunes/'
  * How long a copy is kept after the last database stopped naming its file:
  * 90 days (the owner's decision, 2026-12-28, #642).
  *
- * @remarks Three times the 30 days a database backup lives, so every database
- * that can still be restored finds its media.
+ * @remarks Three times the 30 days a database backup lives. A database that
+ * can still be restored therefore finds its media, with one exception the
+ * clock cannot see: a file named and dropped again entirely inside a gap
+ * between runs (see {@link CLOCK_MAX_GAP_HOURS}).
  */
 export const PRUNE_RETENTION_DAYS = 90
 
@@ -686,6 +690,11 @@ export function unreferencedClocks(options: {
   const before = new Set(
     (options.previous?.unreferenced ?? []).map((entry) => entry.pathname),
   )
+  // A manifest this job writes never lists one pathname in both places; one
+  // that does is not evidence the file was unnamed.
+  for (const entry of options.previous?.entries ?? []) {
+    before.delete(entry.pathname)
+  }
   const recorded = options.previous?.unreferencedSince
   const clocks = new Map<string, string>()
   for (const { pathname } of options.unreferenced) {
@@ -712,14 +721,22 @@ export function pastRetention(since: string | undefined, now: Date): boolean {
 }
 
 /**
- * Leave out the unreferenced entries whose copy has been pruned (#642).
+ * Leave out the unreferenced entries that have no copy left to map (#642).
  *
  * @remarks Only an entry past its retention whose recorded copy R2 answers
- * 404 for: the prune removed it, and a manifest that still named the key
- * would send a restore by hand to nothing. A lookup that fails proves
- * nothing, so the entry is kept; so is every entry inside its retention,
- * whose missing copy would be a loss, not a prune, and every entry with no
- * key, which records a loss.
+ * 404 for, and only when the file's first-copy key answers 404 too. After a
+ * prune that is every pruned file, and a manifest that still named the key
+ * would send a restore by hand to nothing.
+ *
+ * The first-copy key matters because a changed file's earlier bytes stay at
+ * `objects/<pathname>`: with the entry gone, a row that named the file again
+ * would be handed those older bytes as its backup ({@link goneFromStore}).
+ * While they exist the entry stays, and the returning row gets the recorded
+ * loss instead.
+ *
+ * A lookup that fails proves nothing, so the entry is kept; so is every entry
+ * inside its retention, whose missing copy is a loss, and every entry with no
+ * key, which already records one.
  */
 async function retirePruned(
   unreferenced: ManifestEntry[],
@@ -730,8 +747,15 @@ async function retirePruned(
   const kept: ManifestEntry[] = []
   for (const entry of unreferenced) {
     if (entry.key && pastRetention(clocks.get(entry.pathname), now)) {
-      const stored = await deps.r2Head(entry.key).catch(() => undefined)
-      if (stored === null) continue
+      const gone = async (key: string) =>
+        (await deps.r2Head(key).catch(() => undefined)) === null
+      const firstKey = `${OBJECTS_PREFIX}${entry.pathname}`
+      if (
+        (await gone(entry.key)) &&
+        (entry.key === firstKey || (await gone(firstKey)))
+      ) {
+        continue
+      }
     }
     kept.push(entry)
   }
@@ -775,7 +799,7 @@ export function backupReport(
   const count = (status: ManifestEntry['status']) =>
     manifest.entries.filter((entry) => entry.status === status).length
   const lines = [
-    `Media backup: ${manifest.entries.length} files from ${manifest.references} media filenames — ${count('copied')} copied, ${count('unchanged')} unchanged, ${count('retained')} kept though gone from the store, ${count('missing')} missing, ${count('error')} errors; ${manifest.unreferenced?.length ?? 0} no longer named, carried forward${manifest.retired ? `, ${manifest.retired} past retention and pruned, left out` : ''}. Manifest ${referenceId(manifestKeyWritten)}.`,
+    `Media backup: ${manifest.entries.length} files from ${manifest.references} media filenames — ${count('copied')} copied, ${count('unchanged')} unchanged, ${count('retained')} kept though gone from the store, ${count('missing')} missing, ${count('error')} errors; ${manifest.unreferenced?.length ?? 0} no longer named, carried forward${manifest.retired ? `, ${manifest.retired} past retention with no copy left, left out` : ''}. Manifest ${referenceId(manifestKeyWritten)}.`,
   ]
   for (const entry of manifest.entries) {
     if (
@@ -1254,7 +1278,8 @@ export type Source = { file: string; origin?: string }
 /**
  * Parse the CLI's arguments: `--refs FILE` may repeat, each optionally followed
  * by `--origin URL`, the public origin of that database's store (#548);
- * `--out DIR` and the `--dry-run` flag.
+ * `--out DIR` and the `--dry-run` flag; and, for `prune` only, `--apply` with
+ * `--expect ID`, and `--max-share S` (#642).
  *
  * @remarks An origin is checked against the public Blob origin shape, so a
  * typo cannot send the check to another host. Errors never quote an argument:
@@ -1265,8 +1290,8 @@ export function parseArgs(argv: string[]): {
   apply?: true
   command: string
   dryRun: boolean
-  /** `prune --apply` only: the number of deletions the plan printed. */
-  expect?: number
+  /** `prune --apply` only: the id the plan printed ({@link prunePlanId}). */
+  expect?: string
   /** `prune` only: the largest share of stored objects one run may delete. */
   maxShare?: number
   out?: string
@@ -1277,7 +1302,7 @@ export function parseArgs(argv: string[]): {
   let out: string | undefined
   let dryRun = false
   let apply: true | undefined
-  let expect: number | undefined
+  let expect: string | undefined
   let maxShare: number | undefined
   for (let index = 0; index < rest.length; index += 1) {
     const flag = rest[index]
@@ -1299,10 +1324,10 @@ export function parseArgs(argv: string[]): {
     if (flag === '--refs') sources.push({ file: value })
     else if (flag === '--out') out = value
     else if (flag === '--expect') {
-      if (!/^\d+$/.test(value)) {
-        throw new PublicError('--expect takes a whole number')
+      if (!/^\d+-[0-9a-f]{12}$/.test(value)) {
+        throw new PublicError('--expect takes the id a prune plan printed')
       }
-      expect = Number(value)
+      expect = value
     } else if (flag === '--max-share') {
       maxShare = Number(value)
       if (!/^(0(\.\d+)?|1(\.0+)?)$/.test(value) || maxShare === 0) {
@@ -1340,7 +1365,7 @@ export function parseArgs(argv: string[]): {
     }
     if ((apply === true) !== (expect !== undefined)) {
       throw new PublicError(
-        '--apply and --expect go together: apply names the count the plan printed',
+        '--apply and --expect go together: apply names the id the plan printed',
       )
     }
   }
@@ -1584,6 +1609,11 @@ async function blobDeps(
  *   pathname, or the pathname is not one this job would have copied.
  * - `shared-key`: another manifest entry names the same key.
  * - `not-listed`: the bucket listing does not hold the key (already gone).
+ * - `other-copies`: the bucket holds another copy of the same pathname, the
+ *   earlier or later bytes of a file that changed. Removing the recorded copy
+ *   alone would leave the others as the file's only backup, and a row naming
+ *   the file again would be handed them ({@link goneFromStore}). Whether such
+ *   copies are ever pruned is the owner's open question on #642.
  */
 export type PruneKeep =
   | 'young'
@@ -1593,6 +1623,7 @@ export type PruneKeep =
   | 'foreign-key'
   | 'shared-key'
   | 'not-listed'
+  | 'other-copies'
 
 /** One copy a plan would delete. */
 export type PruneCandidate = {
@@ -1648,7 +1679,7 @@ function ownsKey(pathname: string, key: string): boolean {
  * names. Every doubt keeps the copy ({@link PruneKeep}), and four findings
  * refuse the whole plan, since each means the picture itself is unreliable:
  *
- * - the newest manifest is not version 1;
+ * - the newest manifest is not version 1, or its lists are not lists;
  * - it is older than `maxAgeHours` (36, as for the check), undated or from the
  *   future: the backup has stopped, so what the databases name now is unknown;
  * - the listing lacks a copy a current entry names: the listing is cut short,
@@ -1675,9 +1706,12 @@ export function planPrune(options: {
     'no-clock': 0,
     'no-copy': 0,
     'not-listed': 0,
+    'other-copies': 0,
     'shared-key': 0,
     young: 0,
   }
+  // Read leniently for the counts only: a shape this job never writes is
+  // refused below, never planned from.
   const entries = Array.isArray(manifest.entries) ? manifest.entries : []
   const unreferenced = Array.isArray(manifest.unreferenced)
     ? manifest.unreferenced
@@ -1698,7 +1732,12 @@ export function planPrune(options: {
     unnamed,
   })
 
-  if (manifest.version !== 1) {
+  if (
+    manifest.version !== 1 ||
+    !Array.isArray(manifest.entries) ||
+    (manifest.unreferenced !== undefined &&
+      !Array.isArray(manifest.unreferenced))
+  ) {
     return refuse('the newest manifest is not one this version reads')
   }
   const maxAgeHours = options.maxAgeHours ?? 36
@@ -1766,6 +1805,13 @@ export function planPrune(options: {
       keep('no-copy')
       continue
     }
+    const { key, pathname } = entry
+    if (
+      [...listed].some((other) => other !== key && ownsKey(pathname, other))
+    ) {
+      keep('other-copies')
+      continue
+    }
     candidates.push({
       key: entry.key,
       pathname: entry.pathname,
@@ -1824,55 +1870,85 @@ export async function applyPrune(options: {
 }
 
 /**
- * The lines a prune prints to the public log: counts, an opaque manifest id
- * and fixed text only, never a pathname or a key.
+ * The id a plan is applied by: its count, and a digest of the manifest it was
+ * read from and the keys it names (#642).
+ *
+ * @remarks `--apply --expect` takes this, so an apply deletes the set that
+ * was looked at or nothing: a new backup run, a file named again or a copy
+ * gone in between changes the id. Opaque, so it is safe in the public log.
+ */
+export function prunePlanId(plan: PrunePlan, manifestKeyRead: string): string {
+  const keys = plan.candidates.map((candidate) => candidate.key).sort()
+  return `${keys.length}-${referenceId(JSON.stringify([manifestKeyRead, ...keys]))}`
+}
+
+/**
+ * The lines a prune prints to the public log: counts, opaque ids and fixed
+ * text only, never a pathname or a key.
  */
 export function pruneReport(
   plan: PrunePlan,
   manifestKeyRead: string,
   results?: { outcome: PruneOutcome }[],
 ): string[] {
+  const from = `Media prune plan from manifest ${referenceId(manifestKeyRead)}`
+  const keptLines = Object.entries(plan.kept)
+    .filter(([, count]) => count > 0)
+    .map(([reason, count]) => `  kept, ${reason}: ${count}`)
+  if (plan.refusal) {
+    return [
+      `${from}: refused. ${plan.stored} stored objects, ${plan.unnamed} that no entry names.`,
+      ...keptLines,
+      `  REFUSED: ${plan.refusal}`,
+    ]
+  }
   const keptTotal = Object.values(plan.kept).reduce((sum, n) => sum + n, 0)
   const lines = [
-    `Media prune plan from manifest ${referenceId(manifestKeyRead)}: ${plan.candidates.length} of ${plan.stored} stored objects past ${PRUNE_RETENTION_DAYS} days unnamed, ${keptTotal} unnamed files kept, ${plan.unnamed} stored objects no entry names (never pruned).`,
-    ...Object.entries(plan.kept)
-      .filter(([, count]) => count > 0)
-      .map(([reason, count]) => `  kept, ${reason}: ${count}`),
+    `${from}: ${plan.candidates.length} of ${plan.stored} stored objects past ${PRUNE_RETENTION_DAYS} days unnamed, ${keptTotal} unnamed files kept, ${plan.unnamed} stored objects no entry names (never pruned).`,
+    ...keptLines,
   ]
-  if (plan.refusal) lines.push(`  REFUSED: ${plan.refusal}`)
   if (results) {
     const count = (outcome: PruneOutcome) =>
       results.filter((result) => result.outcome === outcome).length
     lines.push(
       `Media prune applied: ${count('deleted')} deleted, ${count('changed')} left alone (not as recorded), ${count('error')} failed, ${count('skipped')} skipped after a failure.`,
     )
-  } else if (!plan.refusal) {
+  } else {
     lines.push(
       plan.candidates.length > 0
-        ? `  Nothing deleted. To delete these: prune --apply --expect ${plan.candidates.length}`
+        ? `  Nothing deleted. To delete these: prune --apply --expect ${prunePlanId(plan, manifestKeyRead)}`
         : '  Nothing to delete.',
     )
   }
   return lines
 }
 
-/** A prune record key that sorts by time, beside the manifests' own shape. */
-export function pruneRecordKey(now: Date): string {
+/**
+ * A prune record key that sorts by time, beside the manifests' own shape:
+ * the plan written before the deletes, or the result written after them.
+ */
+export function pruneRecordKey(
+  now: Date,
+  kind: 'plan' | 'result' = 'plan',
+): string {
   const stamp = now
     .toISOString()
     .replace(/[:.]/g, '')
     .replace(/\d{3}Z$/, 'Z')
-  return `${PRUNES_PREFIX}${stamp.slice(0, 10)}/media-prune-${stamp}.json`
+  const suffix = kind === 'result' ? '-result' : ''
+  return `${PRUNES_PREFIX}${stamp.slice(0, 10)}/media-prune-${stamp}${suffix}.json`
 }
 
 /**
  * The environment a prune's deletes run under: this process's, with the
- * prune's own R2 key pair in place of the backup's.
+ * prune's own R2 key pair in place of the one in the AWS variables.
  *
  * @remarks Deleting takes `MEDIA_PRUNE_R2_ACCESS_KEY_ID` and
- * `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`, set by hand for the run. The AWS
- * variables the backup uses are never enough, so no scheduled job and no
- * stray `--apply` can delete with them. Throws when either is unset.
+ * `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`, set by hand for the run, and refuses a
+ * pair whose id is the one already in `AWS_ACCESS_KEY_ID`: the backup's pair
+ * is not passed through. This guards against a slip, and is not a permission:
+ * R2 decides what a token may do, and a token that can write objects can
+ * delete them. Throws when either variable is unset.
  */
 export function pruneDeleteEnv(
   env: NodeJS.ProcessEnv = process.env,
@@ -1884,26 +1960,68 @@ export function pruneDeleteEnv(
       'prune --apply needs MEDIA_PRUNE_R2_ACCESS_KEY_ID and MEDIA_PRUNE_R2_SECRET_ACCESS_KEY; nothing was deleted',
     )
   }
+  if (id === env.AWS_ACCESS_KEY_ID) {
+    throw new PublicError(
+      "the prune's key pair is the one in the AWS variables: it must be its own; nothing was deleted",
+    )
+  }
   return { ...env, AWS_ACCESS_KEY_ID: id, AWS_SECRET_ACCESS_KEY: secret }
 }
 
-/** The `prune` command: plan, and delete only under `--apply --expect N`. */
-async function prune(options: {
+/** What the `prune` command touches outside its own memory, injectable for tests. */
+export type PruneDeps = Pick<Deps, 'r2Head' | 'r2PutCreateOnly'> & {
+  /** The newest manifest and its key, or `null` when the bucket has none. */
+  latestManifest: () => Promise<{ key: string; manifest: Manifest } | null>
+  listKeys: (prefix: string) => Promise<string[]>
+  /**
+   * The deleting call, bound to the environment it must run under. Called
+   * once, after every gate, and only by an apply.
+   */
+  loadDelete: (
+    env: NodeJS.ProcessEnv,
+  ) => Promise<(key: string) => Promise<void>>
+}
+
+/**
+ * The `prune` command: plan, and delete only under `--apply --expect ID`
+ * (#642).
+ *
+ * @remarks In order, and each step stops the run before the next:
+ *
+ * 1. with `--apply`, the prune's own key pair must be set
+ *    ({@link pruneDeleteEnv}), before anything is read;
+ * 2. the newest manifest and the listing are read and planned from
+ *    ({@link planPrune}), and the plan is written to `out/prune-plan.json`:
+ *    pathnames and keys go to that local file, never to the log;
+ * 3. without `--apply`, or for a refused plan, that is all;
+ * 4. `--expect` must be this plan's id ({@link prunePlanId});
+ * 5. the plan is written to the bucket under `prunes/`, create-only, so the
+ *    bucket itself says what was about to go;
+ * 6. only then is the deleting call loaded and the plan applied
+ *    ({@link applyPrune});
+ * 7. each key's outcome is written to `out/` and to the bucket.
+ *
+ * @returns 0 for a plan, or an apply that deleted everything it planned; 1
+ * when any copy was left, failed or skipped, or the result could not be
+ * recorded in the bucket; 2 for a refused plan.
+ */
+export async function prune(options: {
   apply?: true
-  bucket: string
-  expect?: number
+  deps: PruneDeps
+  env: NodeJS.ProcessEnv
+  expect?: string
+  log: (line: string) => void
   maxShare?: number
+  now: Date
   out?: string
 }): Promise<number> {
+  const { deps, log, now } = options
   if (!options.out) throw new PublicError('prune needs --out <dir>')
-  // Before anything is read: an apply without its credential stops here.
-  const deleteEnv = options.apply ? pruneDeleteEnv() : null
-  const deps = realDeps(options.bucket)
-  const prior = await latestManifest(deps)
+  const deleteEnv = options.apply ? pruneDeleteEnv(options.env) : null
+  const prior = await deps.latestManifest()
   if (!prior) {
     throw new PublicError('no manifest in the bucket: the backup has never run')
   }
-  const now = new Date()
   const plan = planPrune({
     listing: [
       ...(await deps.listKeys(OBJECTS_PREFIX)),
@@ -1913,11 +2031,11 @@ async function prune(options: {
     maxShare: options.maxShare,
     now,
   })
-  // Pathnames and keys: to a local file, never the log.
   await mkdir(options.out, { recursive: true })
   const file = path.join(options.out, 'prune-plan.json')
   const record = {
     generatedAt: now.toISOString(),
+    id: prunePlanId(plan, prior.key),
     manifest: prior.key,
     manifestGeneratedAt: prior.manifest.generatedAt,
     retentionDays: PRUNE_RETENTION_DAYS,
@@ -1925,49 +2043,61 @@ async function prune(options: {
   }
   await writeFile(file, `${JSON.stringify(record, null, 2)}\n`)
   if (!deleteEnv || plan.refusal) {
-    for (const line of pruneReport(plan, prior.key)) console.log(line)
+    for (const line of pruneReport(plan, prior.key)) log(line)
     return plan.refusal ? 2 : 0
   }
-  if (options.expect !== plan.candidates.length) {
-    for (const line of pruneReport(plan, prior.key)) console.log(line)
+  if (options.expect !== record.id) {
+    for (const line of pruneReport(plan, prior.key)) log(line)
     throw new PublicError(
-      '--expect does not match this plan: read the plan again; nothing was deleted',
+      '--expect is not the id of this plan: read the plan again; nothing was deleted',
     )
   }
   if (plan.candidates.length === 0) {
-    for (const line of pruneReport(plan, prior.key, [])) console.log(line)
+    for (const line of pruneReport(plan, prior.key, [])) log(line)
     return 0
   }
-  // What is about to go, written first and create-only, so the bucket itself
-  // says what a prune removed and when.
+  const json = { contentType: 'application/json', metadata: {} }
   if (
-    (await deps.r2PutCreateOnly(pruneRecordKey(now), file, {
-      contentType: 'application/json',
-      metadata: {},
-    })) === 'exists'
+    (await deps.r2PutCreateOnly(pruneRecordKey(now), file, json)) === 'exists'
   ) {
     throw new PublicError(
       "a prune record with this run's timestamp already exists; nothing was deleted",
     )
   }
-  // The one call that removes an object lives in its own file, loaded here
-  // and nowhere else: this file, which the scheduled job runs, holds none.
-  const removal = new URL('./media-backup-prune-delete.ts', import.meta.url)
-  const { r2Delete } = (await import(removal.href)) as {
-    r2Delete: (
-      bucket: string,
-      env: NodeJS.ProcessEnv,
-    ) => (key: string) => Promise<void>
-  }
   const results = await applyPrune({
-    deps: {
-      r2Delete: r2Delete(options.bucket, deleteEnv),
-      r2Head: deps.r2Head,
-    },
+    deps: { r2Delete: await deps.loadDelete(deleteEnv), r2Head: deps.r2Head },
     plan,
   })
-  for (const line of pruneReport(plan, prior.key, results)) console.log(line)
-  return results.every((result) => result.outcome === 'deleted') ? 0 : 1
+  for (const line of pruneReport(plan, prior.key, results)) log(line)
+  // Which keys went: counts alone cannot say after a partial failure, and
+  // the next plan overwrites prune-plan.json.
+  const resultFile = path.join(
+    options.out,
+    path.basename(pruneRecordKey(now, 'result')),
+  )
+  await writeFile(
+    resultFile,
+    `${JSON.stringify({ ...record, results }, null, 2)}\n`,
+  )
+  let recorded = false
+  try {
+    recorded =
+      (await deps.r2PutCreateOnly(
+        pruneRecordKey(now, 'result'),
+        resultFile,
+        json,
+      )) === 'created'
+  } catch {
+    // Reported below in fixed text: the CLI's own error can carry a key.
+  }
+  if (!recorded) {
+    log(
+      '  The result was not written to the bucket; it is in the --out directory.',
+    )
+  }
+  return recorded && results.every((result) => result.outcome === 'deleted')
+    ? 0
+    : 1
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -1976,7 +2106,38 @@ async function main(argv: string[]): Promise<number> {
   const bucket = process.env.R2_MEDIA_BACKUP_BUCKET
   if (!bucket) throw new PublicError('R2_MEDIA_BACKUP_BUCKET must be set')
   if (command === 'prune') {
-    return prune({ apply, bucket, expect, maxShare, out })
+    const deps = realDeps(bucket)
+    return prune({
+      apply,
+      deps: {
+        latestManifest: () => latestManifest(deps),
+        listKeys: deps.listKeys,
+        // The one call that removes an object lives in its own file, loaded
+        // here and nowhere else: this file, which the scheduled job runs,
+        // holds none.
+        async loadDelete(env) {
+          const removal = new URL(
+            './media-backup-prune-delete.ts',
+            import.meta.url,
+          )
+          const { r2Delete } = (await import(removal.href)) as {
+            r2Delete: (
+              bucket: string,
+              env: NodeJS.ProcessEnv,
+            ) => (key: string) => Promise<void>
+          }
+          return r2Delete(bucket, env)
+        },
+        r2Head: deps.r2Head,
+        r2PutCreateOnly: deps.r2PutCreateOnly,
+      },
+      env: process.env,
+      expect,
+      log: (line) => console.log(line),
+      maxShare,
+      now: new Date(),
+      out,
+    })
   }
   const fallback = process.env.MEDIA_BLOB_ORIGIN
   if (sources.some((source) => !source.origin) && !fallback) {

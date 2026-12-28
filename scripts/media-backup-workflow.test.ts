@@ -215,8 +215,19 @@ describe('media-backup.yml never prunes (#642)', () => {
     expect(others.length).toBeGreaterThan(0)
     for (const name of others) {
       const text = readFileSync(path.join(dir, name), 'utf8')
-      expect(text, name).not.toMatch(/media-backup\.ts|MEDIA_PRUNE_/)
+      expect(text, name).not.toMatch(/media-backup[\w-]*\.ts|MEDIA_PRUNE_/)
     }
+  })
+
+  it('has no package script that could run it for a workflow', () => {
+    const { scripts } = JSON.parse(
+      readFileSync(path.join(repoRoot, 'package.json'), 'utf8'),
+    ) as { scripts: Record<string, string> }
+    expect(
+      Object.entries(scripts).filter(([name, command]) =>
+        /media-backup|prune/.test(`${name} ${command}`),
+      ),
+    ).toEqual([])
   })
 })
 
@@ -234,24 +245,26 @@ describe('scripts/media-backup.ts writes (#328)', () => {
     )
     expect(removal.match(/'delete-object'/g)).toHaveLength(1)
     expect(removal).not.toMatch(/put-object|copy-object|'rm'|s3 rm/)
-    // Loaded by one dynamic import, after the plan, the count and the record.
-    const load = "new URL('./media-backup-prune-delete.ts', import.meta.url)"
-    expect(script.split(load)).toHaveLength(2)
-    // Every other mention is prose: no import, require or second URL.
-    expect(
-      script.match(/(import|require|URL)\b[^\n]*media-backup-prune-delete/g),
-    ).toHaveLength(1)
-    const loads = script.indexOf(load)
-    for (const gate of [
-      'const deleteEnv = options.apply ? pruneDeleteEnv() : null',
-      'if (!deleteEnv || plan.refusal) {',
-      'if (options.expect !== plan.candidates.length) {',
-      'deps.r2PutCreateOnly(pruneRecordKey(now), file',
-    ]) {
-      const at = script.indexOf(gate)
-      expect(at, gate).toBeGreaterThan(-1)
-      expect(at, gate).toBeLessThan(loads)
-    }
+
+    // One place builds the module's URL and imports it: inside the
+    // `loadDelete` that `main` hands the prune command. Any other mention,
+    // static or dynamic, on one line or several, changes these counts. What
+    // the command does before it calls `loadDelete` is proven by running it
+    // (`media-backup-prune.test.ts`).
+    const inCode = script
+      .split('\n')
+      .filter((line) => !/^\s*(\/\*\*|\*|\/\/)/.test(line))
+      .join('\n')
+    expect(inCode.split('media-backup-prune-delete')).toHaveLength(2)
+    expect(script.split('media-backup-prune-delete')).toHaveLength(3)
+    const loader = inCode.slice(
+      inCode.indexOf('async loadDelete(env) {'),
+      inCode.indexOf('r2Head: deps.r2Head,'),
+    )
+    expect(loader).toContain("'./media-backup-prune-delete.ts',")
+    expect(loader).toContain('await import(removal.href)')
+    expect(inCode.match(/\bimport\(/g)).toHaveLength(2)
+    expect(inCode.match(/\.loadDelete\(/g)).toHaveLength(1)
   })
 
   it('never prints a bucket URI or a manifest key (re-review of 4a68be9, finding 5)', () => {
