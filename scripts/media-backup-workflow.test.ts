@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
@@ -197,11 +197,61 @@ describe('scripts/media-backup-references.sql storage coordinates (#339)', () =>
   })
 })
 
+describe('media-backup.yml never prunes (#642)', () => {
+  it('runs backup and check only, and holds no prune credential', () => {
+    const commands = code.match(/node scripts\/media-backup\.ts (\S+)/g) ?? []
+    expect(commands).toEqual([
+      'node scripts/media-backup.ts backup',
+      'node scripts/media-backup.ts check',
+    ])
+    expect(code).not.toMatch(/\bprune\b|--apply|MEDIA_PRUNE_/)
+  })
+
+  it('is the only workflow that runs the media backup script', () => {
+    const dir = path.join(repoRoot, '.github/workflows')
+    const others = readdirSync(dir).filter(
+      (name) => name !== 'media-backup.yml',
+    )
+    expect(others.length).toBeGreaterThan(0)
+    for (const name of others) {
+      const text = readFileSync(path.join(dir, name), 'utf8')
+      expect(text, name).not.toMatch(/media-backup\.ts|MEDIA_PRUNE_/)
+    }
+  })
+})
+
 describe('scripts/media-backup.ts writes (#328)', () => {
   it('makes every R2 write create-only and never deletes', () => {
     expect(script).toContain("'--if-none-match',\n        '*',")
     expect(script.match(/'put-object'/g)).toHaveLength(1)
     expect(script).not.toMatch(/delete-object|'rm'|s3 rm|copy-object/)
+  })
+
+  it("deletes only from the prune's own file, which only an applied prune loads (#642)", () => {
+    const removal = readFileSync(
+      path.join(repoRoot, 'scripts/media-backup-prune-delete.ts'),
+      'utf8',
+    )
+    expect(removal.match(/'delete-object'/g)).toHaveLength(1)
+    expect(removal).not.toMatch(/put-object|copy-object|'rm'|s3 rm/)
+    // Loaded by one dynamic import, after the plan, the count and the record.
+    const load = "new URL('./media-backup-prune-delete.ts', import.meta.url)"
+    expect(script.split(load)).toHaveLength(2)
+    // Every other mention is prose: no import, require or second URL.
+    expect(
+      script.match(/(import|require|URL)\b[^\n]*media-backup-prune-delete/g),
+    ).toHaveLength(1)
+    const loads = script.indexOf(load)
+    for (const gate of [
+      'const deleteEnv = options.apply ? pruneDeleteEnv() : null',
+      'if (!deleteEnv || plan.refusal) {',
+      'if (options.expect !== plan.candidates.length) {',
+      'deps.r2PutCreateOnly(pruneRecordKey(now), file',
+    ]) {
+      const at = script.indexOf(gate)
+      expect(at, gate).toBeGreaterThan(-1)
+      expect(at, gate).toBeLessThan(loads)
+    }
   })
 
   it('never prints a bucket URI or a manifest key (re-review of 4a68be9, finding 5)', () => {
