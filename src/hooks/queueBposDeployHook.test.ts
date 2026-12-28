@@ -265,11 +265,12 @@ describe('the draftless collection hooks', () => {
       // With drafts, a collection needs the draft-aware pair instead: these
       // two know no unpublish.
       expect(collection.versions).toBeUndefined()
-      expect(collection.hooks?.afterChange).toContain(
-        queueBposDeployOnDraftlessChange,
+      // `toContain(fn)` passes on a missing array (docs/TESTING.md).
+      expect(collection.hooks?.afterChange).toEqual(
+        expect.arrayContaining([queueBposDeployOnDraftlessChange]),
       )
-      expect(collection.hooks?.afterDelete).toContain(
-        queueBposDeployOnDraftlessDelete,
+      expect(collection.hooks?.afterDelete).toEqual(
+        expect.arrayContaining([queueBposDeployOnDraftlessDelete]),
       )
     },
   )
@@ -290,7 +291,9 @@ describe('queueBposDeployOnGlobalChange', () => {
 
   it('is wired to every global the bpOS snapshot reads', () => {
     for (const global of [Identity, SiteSettings]) {
-      expect(global.hooks?.afterChange).toContain(queueBposDeployOnGlobalChange)
+      expect(global.hooks?.afterChange).toEqual(
+        expect.arrayContaining([queueBposDeployOnGlobalChange]),
+      )
     }
   })
 
