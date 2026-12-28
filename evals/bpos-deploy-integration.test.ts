@@ -650,6 +650,66 @@ describe.skipIf(!connectionString)(
       },
     )
 
+    it("never undoes a sibling's write when its queue statement fails (#654)", async () => {
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+      const { id } = await payload.create({
+        collection: 'tags',
+        data: {
+          title: `zz-bpos-${randomUUID()}`,
+          slug: `zz-bpos-${randomUUID()}`,
+          slugLock: true,
+        },
+        overrideAccess: true,
+      })
+      vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+      await client.query(
+        `CREATE FUNCTION zz_bpos_fail_queue() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN RAISE EXCEPTION 'injected queue failure'; END $$`,
+      )
+      await client.query(
+        `CREATE TRIGGER zz_bpos_fail_queue BEFORE INSERT OR UPDATE ON payload_jobs
+           FOR EACH ROW EXECUTE FUNCTION zz_bpos_fail_queue()`,
+      )
+      // Another session holds the queue's lock, so this queue write waits on
+      // it while a sibling's write is sent behind it on the same connection,
+      // as a bulk operation's rows are.
+      const holder = new PgClient({ connectionString: url.href })
+      await holder.connect()
+      const db = payload.db as unknown as PostgresAdapter
+      const key = (await db.beginTransaction())!
+      try {
+        await holder.query('BEGIN')
+        await holder.query('SELECT pg_advisory_xact_lock(569, 0)')
+        const queued = queueBposDeploy(payload, {
+          transactionID: key,
+        }).then(
+          () => 'queued',
+          () => 'failed',
+        )
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        // Drizzle sends a query only once it is awaited or `then`-ed.
+        const sibling = db.sessions[key].db
+          .execute(`UPDATE tags SET slug_lock = false WHERE id = ${Number(id)}`)
+          .then(() => 'saved')
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        await holder.query('COMMIT')
+        expect(await queued).toBe('failed')
+        expect(await sibling).toBe('saved')
+        await db.commitTransaction(key)
+      } finally {
+        await holder.end()
+        await client.query('DROP TRIGGER zz_bpos_fail_queue ON payload_jobs')
+        await client.query('DROP FUNCTION zz_bpos_fail_queue')
+      }
+
+      const { rows } = await client.query(
+        'SELECT slug_lock FROM tags WHERE id = $1',
+        [id],
+      )
+      expect(rows).toEqual([{ slug_lock: false }])
+      expect(await jobs()).toEqual([])
+    })
+
     it('queues one job for a bulk publish of drafted documents', async () => {
       const ids = [
         await project('draft'),
