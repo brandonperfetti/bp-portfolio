@@ -615,7 +615,8 @@ run is red with a 404.
 ## bpOS deploy (#569)
 
 A published change to a project, post, certification, the Identity global or
-Site Settings queues one `deployBpos` job, unless one is already waiting. A job
+Site Settings, or any save or delete of a work-history, tech-stack, uses or
+tags entry, queues one `deployBpos` job, unless one is already waiting. A job
 is written in the save's own transaction, so no run sees it before that save
 commits and a rolled-back save leaves none. Each save extends the job's
 deadline to at least one minute after its transaction starts. A slow save can

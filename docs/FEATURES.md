@@ -173,10 +173,12 @@ The field list is the bpOS lead's, recorded on #568.
   Settings (whose default description is bpOS's summary) queues one call to
   bpOS's deploy hook: a publish, an unpublish, an edit to something
   published, or a published delete. A draft save or autosave queues
-  nothing. While a call waits, later changes add none, so a batch of edits
-  makes one build. The scheduled-publishes run makes the call, so bpOS follows
-  within about a quarter hour plus GitHub's delay. Work history, tech stack
-  and uses queue nothing yet. Code: `src/lib/jobs/bposDeploy.ts` and
+  nothing. Work history, tech stack, uses and tags have no drafts, so every
+  save and delete of one queues the call; a tag queues it whether or not a
+  published post carries it. A media replacement queues nothing. While a call
+  waits, later changes add none, so a batch of edits makes one build. The
+  scheduled-publishes run makes the call, so bpOS follows within about a
+  quarter hour plus GitHub's delay. Code: `src/lib/jobs/bposDeploy.ts` and
   `src/hooks/queueBposDeployHook.ts`; running it: `docs/MAINTENANCE.md`
   § bpOS deploy.
 
