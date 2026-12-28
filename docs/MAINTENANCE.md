@@ -644,8 +644,8 @@ select id, created_at, total_tried, has_error, processing, error->>'message' as 
 A finished call deletes its job. A failed one gets up to three retry attempts.
 If they all fail, the job is kept with `has_error` true and the reason in
 `error`. The reason is the HTTP status or that the hook did not answer. Sentry
-redacts the hook's path from spans and breadcrumbs. The next published change
-queues a new job. The runner also recovers claims older than thirty minutes.
+redacts the hook's path from spans and breadcrumbs. The next change that queues
+one queues a new job. The runner also recovers claims older than thirty minutes.
 Retries and claim recovery run once no schedule remains due. The workflow
 reports schedule results independently of deploy failures.
 

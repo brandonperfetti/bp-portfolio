@@ -176,7 +176,8 @@ The field list is the bpOS lead's, recorded on #568.
   nothing. Work history, tech stack, uses and tags have no drafts, so every
   save and delete of one queues the call; a tag queues it whether or not a
   published post carries it. A media replacement queues nothing. While a call
-  waits, later changes add none, so a batch of edits makes one build. The
+  waits, later changes add none, so a batch of edits, or one bulk edit or
+  delete, makes one build. The
   scheduled-publishes run makes the call, so bpOS follows within about a
   quarter hour plus GitHub's delay. Code: `src/lib/jobs/bposDeploy.ts` and
   `src/hooks/queueBposDeployHook.ts`; running it: `docs/MAINTENANCE.md`
