@@ -229,18 +229,24 @@
   around its 10:23 UTC schedule. A run in flight that names a file again
   records the very copy the plan is about to delete, and the apply cannot
   see a run that has not yet written its manifest.
-  To delete, run it again with `--apply --expect <the id the plan printed>`
-  and the prune's own key pair in `MEDIA_PRUNE_R2_ACCESS_KEY_ID` and
-  `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`, in that process's environment only,
+  To delete, write each database's references afresh, as the workflow
+  does (production and staging, `scripts/media-backup-references.sql`), and
+  run it again with `--apply --expect <the id the plan printed>`, a
+  `--refs <file>` for each, and the prune's own key pair in
+  `MEDIA_PRUNE_R2_ACCESS_KEY_ID` and `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`, in
+  that process's environment only,
   never `.env.local` or an Actions secret. The pair in the AWS variables
   must be able to write as well as read: it writes the two records. It must
   be in `AWS_ACCESS_KEY_ID` itself, not in a profile, so the two pairs can be
   told apart. Without the prune pair, without `AWS_ACCESS_KEY_ID`, or with a
   prune pair that is the one already there, `--apply` stops before it reads
-  anything. It then plans afresh and stops unless the id is unchanged; a
-  backup run, a file named again or a copy gone since the plan all change
-  it. It reads the newest manifest once more and stops if a backup has
-  written one in the meantime. It writes the plan to
+  anything; so does an apply with no `--refs`. It then plans afresh and
+  stops unless the id is unchanged: a backup run that wrote a manifest, or a
+  copy gone since the plan, changes it. It stops if the references name any
+  planned file again, which the manifest cannot show when the backup run
+  since has failed. It reads the newest manifest once more and stops if a
+  backup has written one in the meantime. It writes the plan, from a file
+  of its own in `<dir>`, to
   `prunes/YYYY-MM-DD/media-prune-<time>.json` in the bucket (create-only;
   the one lifecycle rule names `manifests/`), deletes each copy only if R2
   still holds it at the recorded size, stops at the first failure, and
