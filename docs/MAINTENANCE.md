@@ -196,44 +196,67 @@
   entry whose `key` is `null` has no verified copy.
   **Pruning (#642).** A copy whose file no database names any more is kept
   for **90 days**, then may be pruned (Brandon, 2026-12-28). Database backups
-  live 30 days, so no database that can still be restored names a file that
-  has been unnamed for 90. The 90 days are counted by the backup itself: each
-  manifest's `unreferencedSince` records when a file stopped being named, and
-  the next run keeps that time only while the file stays unnamed and the runs
-  are no more than seven days apart. A file named again, even for one run,
-  starts over, and so does every file after a longer silence or after a
-  manifest written before #642. The first prune can therefore find nothing
-  before 90 days after the first run that carries #642.
+  live 30 days, so a database that can still be restored finds its media. The
+  90 days are counted by the backup itself: each manifest's
+  `unreferencedSince` records when a file stopped being named, and the next
+  run keeps that time only while the file stays unnamed and the runs are no
+  more than seven days apart. A file named again, even for one run, starts
+  over, and so does every file after a longer silence or after a manifest
+  written before #642. The first prune can therefore find nothing before 90
+  days after the first run that carries #642. One case the count cannot see:
+  a file named and dropped again entirely between two runs, which takes a
+  gap in the daily runs; a dump taken inside that gap could name a file
+  pruned less than 30 days later.
   Nothing prunes on a schedule. The workflow runs `backup` and `check` only
   and holds no key for it (`scripts/media-backup-workflow.test.ts`). By hand,
-  with R2 read credentials in the AWS variables and `R2_MEDIA_BACKUP_BUCKET`:
+  with `R2_MEDIA_BACKUP_BUCKET` and R2 credentials in the AWS variables:
   `node scripts/media-backup.ts prune --out <dir>` reads the newest manifest
-  and one listing of the bucket, writes `<dir>/prune-plan.json` (pathnames
-  and keys, so keep it off any public log) and prints counts. It deletes
-  nothing. A plan names only the recorded copy of an `unreferenced` entry
-  whose 90 days have run. It never names a copy a current entry points at, a
-  manifest, a prune record, or a stored object no entry names. It refuses to
-  plan at all when the newest manifest is older than 36 hours (run the backup
+  and the bucket's listing, writes `<dir>/prune-plan.json` (pathnames and
+  keys, so keep it off any public log) and prints counts and the plan's id.
+  It deletes nothing and writes nothing to the bucket. A plan names only the
+  recorded copy of an `unreferenced` entry whose 90 days have run. It never
+  names a copy a current entry points at, a manifest, a prune record, a
+  stored object no entry names, or the copy of a file that has another copy
+  stored (below). It refuses to plan at all when the newest manifest is not
+  one this version reads, when it is older than 36 hours (run the backup
   first), when the listing lacks a copy a current entry names, or when it
-  would remove more than 20% of the stored objects (`--max-share` raises
-  that, after a look at the plan).
-  To delete, run it again with `--apply --expect <the count the plan
-printed>` and the prune's own key pair in `MEDIA_PRUNE_R2_ACCESS_KEY_ID`
-  and `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`, in that process's environment only,
-  never `.env.local` or an Actions secret. The backup's key pair is never
-  used to delete, so `--apply` without those two stops before it reads
-  anything. It plans afresh, stops if the count differs, writes the plan to
-  `prunes/YYYY-MM-DD/…` in the bucket (create-only; no lifecycle rule names
-  that prefix), then deletes each copy only if R2 still holds it at the
-  recorded size, stopping at the first failure. **A pruned copy is gone:
-  nothing restores it.** The next backup leaves its entry out of the manifest
-  and reports the number as "past retention and pruned".
-  **Not issued yet:** no key pair for pruning exists, so today the command
-  can plan and nothing can be deleted [#642, the owner's call]. **Not
-  pruned at all:** a changed file's earlier bytes. A new copy goes to
-  `versions/…` and the manifest then names only that one, so the earlier
-  object is named by no entry and has no recorded time; the plan counts such
-  objects ("no entry names") and leaves them [#642, the owner's call].
+  would remove more than 20% of the stored objects. For the last, plan again
+  with `--max-share` raised to see the list.
+  To delete, run it again with `--apply --expect <the id the plan printed>`
+  and the prune's own key pair in `MEDIA_PRUNE_R2_ACCESS_KEY_ID` and
+  `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`, in that process's environment only,
+  never `.env.local` or an Actions secret. The pair in the AWS variables
+  must be able to write as well as read: it writes the two records. Without
+  the prune pair, or with a prune pair that is the one already in the AWS
+  variables, `--apply` stops before it reads anything. It then plans afresh
+  and stops unless the id is unchanged; a backup run, a file named again or
+  a copy gone since the plan all change it. It writes the plan to
+  `prunes/YYYY-MM-DD/media-prune-<time>.json` in the bucket (create-only;
+  the one lifecycle rule names `manifests/`), deletes each copy only if R2
+  still holds it at the recorded size, stops at the first failure, and
+  writes each key's outcome to `<dir>/media-prune-<time>-result.json` and
+  beside the plan in the bucket. Exit 0 means every planned copy went and the
+  result is recorded; 1 means read the result file. **A pruned copy is gone:
+  nothing restores it.** The next backup leaves an entry out of the manifest
+  once it is past its 90 days and R2 holds no copy of the file, and reports
+  the number as "past retention with no copy left"; it does not check why
+  the copy went.
+  **Not issued:** no key pair is set aside for pruning, so nothing has been
+  deleted and nothing will be until one is [#642, the owner's call]. The
+  refusal of the AWS pair guards against a slip and is not a permission: the
+  backup's token is described as Object Read & Write, and whether that lets
+  it delete has not been measured (Cloudflare's token page names read, write
+  and list for it, and does not say). Treat it as able to.
+  **Not pruned at all:** any copy of a file that changed while backed up. A
+  changed file's new bytes go to `versions/…` and the manifest then names
+  only those; the earlier bytes stay at `objects/…`, named by no entry and
+  with no recorded time. Pruning the recorded copy alone would leave the
+  older bytes as the file's only backup, and a media row naming the file
+  again would be handed them. So a file with more than one stored copy is
+  kept whole (the plan counts it under `other-copies`), and stored objects no
+  entry names are counted and left. Whether such copies are pruned together
+  once the file has been unnamed for 90 days is open [#642, the owner's
+  call].
   **Seeding the staging store (#548).** After a production dump is restored
   into staging, or whenever the backup reports a staging file its store does
   not serve, copy staging's files into `bp-portfolio-media-staging` from the
