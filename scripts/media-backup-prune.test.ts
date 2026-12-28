@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -11,6 +12,7 @@ import {
   type Manifest,
   type ManifestEntry,
   type PruneKeep,
+  type Reference,
   applyPrune,
   backup,
   backupReport,
@@ -770,6 +772,20 @@ describe('planPrune: which copies a plan may name', () => {
       expect(result.refusal).toContain('the listing lacks a copy')
     })
 
+    it('when the listing lacks the copy a current error entry still carries', () => {
+      // A file the store would not serve keeps its last good copy's key.
+      const manifest = withUnnamed(
+        [entryOf('gone.png')],
+        { 'gone.png': old },
+        { entries: [entryOf('live.png', { status: 'error' })] },
+      )
+      expect(plan(manifest, ['objects/gone.png'])).toMatchObject({
+        candidates: [],
+        refusal:
+          'the listing lacks a copy the newest manifest names: it is cut short, or the backup is broken',
+      })
+    })
+
     it('when it would delete more than the share one run may', () => {
       // 1 of 2 stored objects is 50%: over the default, inside a raised cap.
       const manifest = honest()
@@ -975,6 +991,21 @@ describe('prune on the command line', () => {
     expect(parseArgs(['prune', '--max-share', '0.5'])).toMatchObject({
       maxShare: 0.5,
     })
+    expect(
+      parseArgs([
+        'prune',
+        '--apply',
+        '--expect',
+        '3-0123456789ab',
+        '--refs',
+        'prod.jsonl',
+        '--refs',
+        'staging.jsonl',
+      ]),
+    ).toMatchObject({
+      apply: true,
+      sources: [{ file: 'prod.jsonl' }, { file: 'staging.jsonl' }],
+    })
   })
 
   it.each([
@@ -1104,6 +1135,11 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
     )
     const calls: string[] = []
     const puts = new Map<string, Record<string, unknown>>()
+    const putFiles = new Map<string, string>()
+    // What the databases name now: the live files only.
+    const refs: Reference[] = manifest.entries.map((entry) => ({
+      pathname: entry.pathname,
+    }))
     const deleteEnvs: NodeJS.ProcessEnv[] = []
     const state = {
       afterManifestRead: null as (() => void) | null,
@@ -1143,6 +1179,7 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
         const answer = state.put(key)
         if (answer === 'throw') throw new Error(`cannot put ${key}`)
         if (answer === 'exists') return 'exists'
+        putFiles.set(key, file)
         puts.set(key, JSON.parse(await readFile(file, 'utf8')))
         return 'created'
       },
@@ -1155,10 +1192,14 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
         expect?: string
         maxShare?: number
         out?: string | null
+        references?: Reference[] | null
       } = {},
     ) =>
       prune({
         ...(options.apply ? { apply: true as const } : {}),
+        ...(options.apply && options.references !== null
+          ? { references: options.references ?? refs }
+          : {}),
         deps,
         env: options.env ?? PRUNE_ENV,
         ...(options.expect === undefined ? {} : { expect: options.expect }),
@@ -1186,7 +1227,9 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
       lines,
       objects,
       planned,
+      putFiles,
       puts,
+      refs,
       run,
       state,
       wrote,
@@ -1216,10 +1259,8 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
   })
 
   it('applies the plan it printed: record first, then the delete under the prune’s own pair, then the result', async () => {
-    const { calls, deleteEnvs, lines, objects, planned, puts, run } = bucketOf(
-      9,
-      2,
-    )
+    const { calls, deleteEnvs, lines, objects, planned, putFiles, puts, run } =
+      bucketOf(9, 2)
     const id = await planned()
     expect(await run({ apply: true, expect: id })).toBe(0)
 
@@ -1245,6 +1286,11 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
       Array.from({ length: 9 }, (_, i) => `objects/live-${i + 1}.png`).sort(),
     )
     expect(puts.get(planKey)).toMatchObject({ id })
+    // From this run's own file, not the prune-plan.json another plan may
+    // rewrite meanwhile.
+    expect(path.basename(putFiles.get(planKey) as string)).toBe(
+      path.basename(planKey),
+    )
     const results = [
       { key: 'objects/private-gone-1.png', outcome: 'deleted' },
       { key: 'objects/private-gone-2.png', outcome: 'deleted' },
@@ -1283,6 +1329,55 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
       }),
     ).rejects.toThrow('it must be its own')
     expect(calls).toEqual([])
+  })
+
+  it('reads nothing when --apply comes without the current references', async () => {
+    for (const references of [null, [] as Reference[]]) {
+      const { calls, run } = bucketOf(9, 2)
+      await expect(
+        run({ apply: true, expect: '2-0123456789ab', references }),
+      ).rejects.toThrow('prune --apply needs --refs')
+      expect(calls).toEqual([])
+    }
+  })
+
+  it('deletes nothing when a database names a planned file again', async () => {
+    const { objects, planned, refs, run, wrote } = bucketOf(9, 2)
+    const id = await planned()
+    await expect(
+      run({
+        apply: true,
+        expect: id,
+        references: [...refs, { pathname: 'private-gone-2.png' }],
+      }),
+    ).rejects.toThrow('a database names 1 of the planned files again')
+    expect(wrote()).toEqual([])
+    expect(objects.size).toBe(11)
+  })
+
+  it('records the plan it applies, whatever another plan writes to --out meanwhile', async () => {
+    const { planned, puts, run, state } = bucketOf(9, 2)
+    const id = await planned()
+    // A plan-only run with the same --out lands between the apply's own
+    // plan and its record.
+    let overwritten = false
+    const planFile = path.join(workDir, 'prune-plan.json')
+    const put = state.put
+    state.put = (key) => {
+      if (!overwritten) {
+        overwritten = true
+        writeFileSync(planFile, '{"candidates":[],"id":"0-000000000000"}\n')
+      }
+      return put(key)
+    }
+    expect(await run({ apply: true, expect: id })).toBe(0)
+    expect(puts.get(pruneRecordKey(T0))).toMatchObject({
+      candidates: [
+        { key: 'objects/private-gone-1.png' },
+        { key: 'objects/private-gone-2.png' },
+      ],
+      id,
+    })
   })
 
   it('reads nothing when the reading pair is in a profile, not in AWS_ACCESS_KEY_ID', async () => {

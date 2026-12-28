@@ -51,8 +51,10 @@
  * **`prune` is the only command that deletes**, and only by hand
  * (`node scripts/media-backup.ts prune --out DIR`). Without `--apply` it reads
  * the newest manifest and the bucket's listing, writes `prune-plan.json` to
- * `DIR` and prints counts and the plan's id. `--apply --expect ID` plans
- * again and deletes only if the id is unchanged, under its own key pair
+ * `DIR` and prints counts and the plan's id. With
+ * `--apply --expect ID --refs FILE ...` it plans again and deletes only if
+ * the id is unchanged and no database names a planned file, under its own
+ * key pair
  * (`MEDIA_PRUNE_R2_ACCESS_KEY_ID`, `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`). See
  * {@link planPrune} for what a plan may name and {@link prune} for the order
  * of its checks.
@@ -1359,9 +1361,9 @@ export function parseArgs(argv: string[]): {
     throw new PublicError('--apply, --expect and --max-share belong to prune')
   }
   if (command === 'prune') {
-    if (sources.length > 0 || dryRun) {
+    if (dryRun || (sources.length > 0 && apply !== true)) {
       throw new PublicError(
-        'prune takes no --refs and no --dry-run: without --apply it only plans',
+        'prune takes no --dry-run, and --refs only with --apply: without --apply it only plans',
       )
     }
     if ((apply === true) !== (expect !== undefined)) {
@@ -1750,11 +1752,9 @@ export function planPrune(options: {
   }
   const current = new Set(entries.map((entry) => entry.pathname))
   if (
+    // Whatever the status: an `error` entry can carry its last good copy.
     entries.some(
-      (entry) =>
-        isBackedUp(entry.status) &&
-        typeof entry.key === 'string' &&
-        !listed.has(entry.key),
+      (entry) => typeof entry.key === 'string' && !listed.has(entry.key),
     )
   ) {
     return refuse(
@@ -1997,15 +1997,17 @@ export type PruneDeps = Pick<Deps, 'r2Head' | 'r2PutCreateOnly'> & {
  * @remarks In order, and each step stops the run before the next:
  *
  * 1. with `--apply`, the prune's own key pair must be set
- *    ({@link pruneDeleteEnv}), before anything is read;
+ *    ({@link pruneDeleteEnv}) and the current references given, before
+ *    anything is read from the bucket;
  * 2. the newest manifest and the listing are read and planned from
  *    ({@link planPrune}), and the plan is written to `out/prune-plan.json`:
  *    pathnames and keys go to that local file, never to the log;
  * 3. without `--apply`, or for a refused plan, that is all;
  * 4. `--expect` must be this plan's id ({@link prunePlanId});
- * 5. the newest manifest must still be the one planned from, and the plan is
- *    written to the bucket under `prunes/`, create-only, so the bucket itself
- *    says what was about to go;
+ * 5. no planned file may be one the `references` name, the newest manifest
+ *    must still be the one planned from, and the plan is written to the
+ *    bucket under `prunes/` from this run's own file, create-only, so the
+ *    bucket itself says what was about to go;
  * 6. only then is the deleting call loaded and the plan applied
  *    ({@link applyPrune});
  * 7. each key's outcome is written to `out/` and to the bucket.
@@ -2023,10 +2025,20 @@ export async function prune(options: {
   maxShare?: number
   now: Date
   out?: string
+  /**
+   * `--apply` only: every pathname the databases name now, read just before
+   * the run. Required for an apply.
+   */
+  references?: Reference[]
 }): Promise<number> {
   const { deps, log, now } = options
   if (!options.out) throw new PublicError('prune needs --out <dir>')
   const deleteEnv = options.apply ? pruneDeleteEnv(options.env) : null
+  if (deleteEnv && !options.references?.length) {
+    throw new PublicError(
+      'prune --apply needs --refs for every database the backup reads, to refuse a file named again; nothing was deleted',
+    )
+  }
   const prior = await deps.latestManifest()
   if (!prior) {
     throw new PublicError('no manifest in the bucket: the backup has never run')
@@ -2065,6 +2077,16 @@ export async function prune(options: {
     for (const line of pruneReport(plan, prior.key, [])) log(line)
     return 0
   }
+  // A database may name a planned file again after the newest manifest was
+  // written, and a backup run that failed records nothing: the manifest
+  // alone cannot say. The references read for this run can.
+  const named = new Set(options.references?.map((ref) => ref.pathname))
+  const again = plan.candidates.filter((c) => named.has(c.pathname)).length
+  if (again > 0) {
+    throw new PublicError(
+      `a database names ${again} of the planned files again: run the backup, then plan again; nothing was deleted`,
+    )
+  }
   // A backup that finished since the plan above was read may name one of
   // these copies again. One still running cannot be seen from here: the
   // runbook says to apply only when none is.
@@ -2073,9 +2095,14 @@ export async function prune(options: {
       'a backup wrote a new manifest while this prune ran: plan again; nothing was deleted',
     )
   }
+  // The bucket's record comes from this run's own file: another plan with
+  // the same --out may rewrite prune-plan.json meanwhile.
+  const recordFile = path.join(options.out, path.basename(pruneRecordKey(now)))
+  await writeFile(recordFile, `${JSON.stringify(record, null, 2)}\n`)
   const json = { contentType: 'application/json', metadata: {} }
   if (
-    (await deps.r2PutCreateOnly(pruneRecordKey(now), file, json)) === 'exists'
+    (await deps.r2PutCreateOnly(pruneRecordKey(now), recordFile, json)) ===
+    'exists'
   ) {
     throw new PublicError(
       "a prune record with this run's timestamp already exists; nothing was deleted",
@@ -2151,6 +2178,18 @@ async function main(argv: string[]): Promise<number> {
   if (!bucket) throw new PublicError('R2_MEDIA_BACKUP_BUCKET must be set')
   if (command === 'prune') {
     const deps = realDeps(bucket)
+    // Only an apply reads references; `combineSources` refuses a source
+    // that names no media.
+    const references =
+      apply && sources.length > 0
+        ? combineSources(
+            await Promise.all(
+              sources.map(async (source) =>
+                parseReferences(await readFile(source.file, 'utf8')),
+              ),
+            ),
+          )
+        : undefined
     return prune({
       apply,
       deps: {
@@ -2166,6 +2205,7 @@ async function main(argv: string[]): Promise<number> {
       maxShare,
       now: new Date(),
       out,
+      references,
     })
   }
   const fallback = process.env.MEDIA_BLOB_ORIGIN
