@@ -246,10 +246,11 @@ describe('scripts/media-backup.ts writes (#328)', () => {
     expect(removal.match(/'delete-object'/g)).toHaveLength(1)
     expect(removal).not.toMatch(/put-object|copy-object|'rm'|s3 rm/)
 
-    // One place builds the module's URL and imports it: inside the
-    // `loadDelete` that `main` hands the prune command. Any other mention,
-    // static or dynamic, on one line or several, changes these counts. What
-    // the command does before it calls `loadDelete` is proven by running it
+    // One place builds the module's URL and imports it: `loadPruneDelete`,
+    // which `main` hands the prune command as its `loadDelete`. Any other
+    // mention, static or dynamic, on one line or several, changes these
+    // counts. What the command does before it calls `loadDelete`, and which
+    // environment the loader gives the delete, are proven by running them
     // (`media-backup-prune.test.ts`).
     const inCode = script
       .split('\n')
@@ -257,14 +258,18 @@ describe('scripts/media-backup.ts writes (#328)', () => {
       .join('\n')
     expect(inCode.split('media-backup-prune-delete')).toHaveLength(2)
     expect(script.split('media-backup-prune-delete')).toHaveLength(3)
-    const loader = inCode.slice(
-      inCode.indexOf('async loadDelete(env) {'),
-      inCode.indexOf('r2Head: deps.r2Head,'),
-    )
-    expect(loader).toContain("'./media-backup-prune-delete.ts',")
+    const start = inCode.indexOf('export function loadPruneDelete(')
+    expect(start).toBeGreaterThan(-1)
+    const loader = inCode.slice(start, inCode.indexOf('\n}\n', start))
+    expect(loader).toContain("'./media-backup-prune-delete.ts'")
     expect(loader).toContain('await import(removal.href)')
+    expect(loader).toContain('return r2Delete(bucket, env)')
+    expect(loader).not.toContain('process.env')
     expect(inCode.match(/\bimport\(/g)).toHaveLength(2)
     expect(inCode.match(/\.loadDelete\(/g)).toHaveLength(1)
+    // Its definition, and the one use in `main`.
+    expect(inCode.match(/\bloadPruneDelete\(/g)).toHaveLength(2)
+    expect(inCode).toContain('loadDelete: loadPruneDelete(bucket),')
   })
 
   it('never prints a bucket URI or a manifest key (re-review of 4a68be9, finding 5)', () => {

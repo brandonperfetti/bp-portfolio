@@ -15,6 +15,7 @@ import {
   backup,
   backupReport,
   CLOCK_MAX_GAP_HOURS,
+  loadPruneDelete,
   parseArgs,
   planPrune,
   PRUNE_MAX_SHARE,
@@ -438,6 +439,29 @@ describe('backup: an entry whose copy was pruned', () => {
     const left = await runAfter(deps, kept, 102)
     expect(left.unreferenced).toBeUndefined()
     expect(left.retired).toBe(1)
+  })
+
+  it('is kept when only the lookup of its first copy fails', async () => {
+    // The recorded copy answers 404; whether the first copy is there is
+    // not known, so the entry stays.
+    const { deps } = fakes(new Map([['b.png', png('B')]]))
+    const entry = entryOf('a.png', { key: 'versions/a.png/e2' })
+    const heads: string[] = []
+    const flaky: Deps = {
+      ...deps,
+      r2Head: (key) => {
+        heads.push(key)
+        return key === 'objects/a.png'
+          ? Promise.reject(new Error('no answer'))
+          : deps.r2Head(key)
+      },
+    }
+    const manifest = await runAfter(flaky, carrying(entry, 100), 101)
+    expect(heads).toEqual(
+      expect.arrayContaining(['versions/a.png/e2', 'objects/a.png']),
+    )
+    expect(manifest.unreferenced).toEqual([entry])
+    expect(manifest.retired).toBeUndefined()
   })
 
   it('is kept when it records a loss, and no copy is looked for', async () => {
@@ -1014,6 +1038,21 @@ describe('prune on the command line', () => {
     ).toThrow('it must be its own; nothing was deleted')
   })
 
+  it('refuses when the reading pair is not in AWS_ACCESS_KEY_ID: there is nothing to tell the prune’s pair from', () => {
+    const readings: Record<string, string>[] = [{}, { AWS_ACCESS_KEY_ID: '' }]
+    for (const reading of readings) {
+      expect(() =>
+        pruneDeleteEnv(
+          envOf({
+            ...reading,
+            MEDIA_PRUNE_R2_ACCESS_KEY_ID: 'backup-id',
+            MEDIA_PRUNE_R2_SECRET_ACCESS_KEY: 'backup-secret',
+          }),
+        ),
+      ).toThrow("needs the backup's key pair in AWS_ACCESS_KEY_ID")
+    }
+  })
+
   it('names the plan record and the result record by the run’s time', () => {
     const at = new Date('2026-12-28T17:05:09.123Z')
     expect(pruneRecordKey(at)).toBe(
@@ -1067,6 +1106,7 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
     const puts = new Map<string, Record<string, unknown>>()
     const deleteEnvs: NodeJS.ProcessEnv[] = []
     const state = {
+      afterManifestRead: null as (() => void) | null,
       failDelete: null as string | null,
       manifest: { key: MANIFEST_KEY, manifest } as {
         key: string
@@ -1077,7 +1117,9 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
     const deps: PruneDeps = {
       async latestManifest() {
         calls.push('manifest')
-        return state.manifest
+        const answer = state.manifest
+        state.afterManifestRead?.()
+        return answer
       },
       async listKeys(prefix) {
         calls.push(`list ${prefix}`)
@@ -1187,6 +1229,7 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
       'manifest',
       'list objects/',
       'list versions/',
+      'manifest',
       `put ${planKey}`,
       'load-delete',
       'delete objects/private-gone-1.png',
@@ -1240,6 +1283,41 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
       }),
     ).rejects.toThrow('it must be its own')
     expect(calls).toEqual([])
+  })
+
+  it('reads nothing when the reading pair is in a profile, not in AWS_ACCESS_KEY_ID', async () => {
+    const { calls, run } = bucketOf(9, 2)
+    await expect(
+      run({
+        apply: true,
+        env: envOf({
+          MEDIA_PRUNE_R2_ACCESS_KEY_ID: 'backup-id',
+          MEDIA_PRUNE_R2_SECRET_ACCESS_KEY: 'backup-secret',
+        }),
+        expect: '2-0123456789ab',
+      }),
+    ).rejects.toThrow("needs the backup's key pair in AWS_ACCESS_KEY_ID")
+    expect(calls).toEqual([])
+  })
+
+  it('deletes nothing when a backup writes a new manifest after the apply read its own', async () => {
+    const { calls, objects, planned, run, state, wrote } = bucketOf(9, 2)
+    const id = await planned()
+    // The apply reads the manifest it plans from; the backup's lands next.
+    const { manifest } = state.manifest as { manifest: Manifest }
+    state.afterManifestRead = () => {
+      state.manifest = {
+        key: 'manifests/2026-09-02/media-manifest-2026-09-02T102300Z.json',
+        manifest,
+      }
+    }
+    await expect(run({ apply: true, expect: id })).rejects.toThrow(
+      'a backup wrote a new manifest while this prune ran',
+    )
+    expect(calls.filter((c) => c === 'manifest')).toHaveLength(2)
+    expect(wrote()).toEqual([])
+    expect(calls).not.toContain('load-delete')
+    expect(objects.size).toBe(11)
   })
 
   it.each([
@@ -1343,6 +1421,20 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
     }
   })
 
+  it('exits 1 when the result cannot be written at all, and says the counts are the only record', async () => {
+    const { calls, lines, objects, planned, run } = bucketOf(9, 2)
+    const id = await planned()
+    const resultKey = pruneRecordKey(T0, 'result')
+    // A directory where the result file goes: the local write fails.
+    await mkdir(path.join(workDir, path.basename(resultKey)))
+    expect(await run({ apply: true, expect: id })).toBe(1)
+    expect(objects.size).toBe(9)
+    expect(calls).not.toContain(`put ${resultKey}`)
+    expect(lines.join('\n')).toContain('Media prune applied: 2 deleted')
+    expect(lines.at(-1)).toContain('The result could not be written')
+    expect(lines.join('\n')).not.toContain('private-gone')
+  })
+
   it('applies an empty plan without touching the bucket', async () => {
     const { calls, lines, run } = bucketOf(9, 0)
     expect(await run()).toBe(0)
@@ -1394,6 +1486,29 @@ describe('media-backup-prune-delete: the one deleting call', () => {
       'the-bucket',
       '--key',
       'objects/a b.png',
+    ])
+  })
+
+  it('is loaded for the prune with the environment the prune gives, never this process’s', async () => {
+    const base = await standIn(
+      'printf \'%s\\n\' "$AWS_ACCESS_KEY_ID" "$2" > "$SEEN"',
+    )
+    // This process holds the backup's pair, as `main`'s does. Were the
+    // loader to pass it on, the same stand-in would record `backup-id`.
+    vi.stubEnv('PATH', base.PATH)
+    vi.stubEnv('SEEN', base.SEEN)
+    vi.stubEnv('AWS_ACCESS_KEY_ID', 'backup-id')
+    try {
+      const remove = await loadPruneDelete('the-bucket')(
+        envOf({ ...base, AWS_ACCESS_KEY_ID: 'prune-id' }),
+      )
+      await remove('objects/a.png')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect((await readFile(base.SEEN, 'utf8')).trimEnd().split('\n')).toEqual([
+      'prune-id',
+      'delete-object',
     ])
   })
 

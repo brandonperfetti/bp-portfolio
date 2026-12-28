@@ -187,9 +187,10 @@ export type Manifest = {
   unreferencedSince?: Record<string, string>
   /**
    * How many `unreferenced` entries this run left out because their retention
-   * had passed and R2 held no copy of the file at all, so there was nothing
-   * left to map (#642). After a prune that is the pruned files; the count
-   * does not say why a copy went. Absent when none.
+   * had passed and R2 held neither the recorded copy nor the file's first
+   * copy, so there was nothing a returning row could be handed (#642). After
+   * a prune that is the pruned files; the count does not say why a copy
+   * went. Absent when none.
    */
   retired?: number
   version: 1
@@ -1946,9 +1947,11 @@ export function pruneRecordKey(
  * @remarks Deleting takes `MEDIA_PRUNE_R2_ACCESS_KEY_ID` and
  * `MEDIA_PRUNE_R2_SECRET_ACCESS_KEY`, set by hand for the run, and refuses a
  * pair whose id is the one already in `AWS_ACCESS_KEY_ID`: the backup's pair
- * is not passed through. This guards against a slip, and is not a permission:
- * R2 decides what a token may do, and a token that can write objects can
- * delete them. Throws when either variable is unset.
+ * is not passed through. The reading pair must therefore be in that variable
+ * and not in a profile, where there is nothing to compare with. This guards
+ * against a slip, and is not a permission: R2 decides what a token may do,
+ * and a token that can write objects can delete them. Throws when either
+ * prune variable or `AWS_ACCESS_KEY_ID` is unset.
  */
 export function pruneDeleteEnv(
   env: NodeJS.ProcessEnv = process.env,
@@ -1958,6 +1961,11 @@ export function pruneDeleteEnv(
   if (!id || !secret) {
     throw new PublicError(
       'prune --apply needs MEDIA_PRUNE_R2_ACCESS_KEY_ID and MEDIA_PRUNE_R2_SECRET_ACCESS_KEY; nothing was deleted',
+    )
+  }
+  if (!env.AWS_ACCESS_KEY_ID) {
+    throw new PublicError(
+      "prune --apply needs the backup's key pair in AWS_ACCESS_KEY_ID, to tell the prune's pair from it; nothing was deleted",
     )
   }
   if (id === env.AWS_ACCESS_KEY_ID) {
@@ -1995,8 +2003,9 @@ export type PruneDeps = Pick<Deps, 'r2Head' | 'r2PutCreateOnly'> & {
  *    pathnames and keys go to that local file, never to the log;
  * 3. without `--apply`, or for a refused plan, that is all;
  * 4. `--expect` must be this plan's id ({@link prunePlanId});
- * 5. the plan is written to the bucket under `prunes/`, create-only, so the
- *    bucket itself says what was about to go;
+ * 5. the newest manifest must still be the one planned from, and the plan is
+ *    written to the bucket under `prunes/`, create-only, so the bucket itself
+ *    says what was about to go;
  * 6. only then is the deleting call loaded and the plan applied
  *    ({@link applyPrune});
  * 7. each key's outcome is written to `out/` and to the bucket.
@@ -2056,6 +2065,14 @@ export async function prune(options: {
     for (const line of pruneReport(plan, prior.key, [])) log(line)
     return 0
   }
+  // A backup that finished since the plan above was read may name one of
+  // these copies again. One still running cannot be seen from here: the
+  // runbook says to apply only when none is.
+  if ((await deps.latestManifest())?.key !== prior.key) {
+    throw new PublicError(
+      'a backup wrote a new manifest while this prune ran: plan again; nothing was deleted',
+    )
+  }
   const json = { contentType: 'application/json', metadata: {} }
   if (
     (await deps.r2PutCreateOnly(pruneRecordKey(now), file, json)) === 'exists'
@@ -2075,12 +2092,14 @@ export async function prune(options: {
     options.out,
     path.basename(pruneRecordKey(now, 'result')),
   )
-  await writeFile(
-    resultFile,
-    `${JSON.stringify({ ...record, results }, null, 2)}\n`,
-  )
+  let written = false
   let recorded = false
   try {
+    await writeFile(
+      resultFile,
+      `${JSON.stringify({ ...record, results }, null, 2)}\n`,
+    )
+    written = true
     recorded =
       (await deps.r2PutCreateOnly(
         pruneRecordKey(now, 'result'),
@@ -2090,7 +2109,11 @@ export async function prune(options: {
   } catch {
     // Reported below in fixed text: the CLI's own error can carry a key.
   }
-  if (!recorded) {
+  if (!written) {
+    log(
+      '  The result could not be written, to the --out directory or to the bucket: the counts above are its only record.',
+    )
+  } else if (!recorded) {
     log(
       '  The result was not written to the bucket; it is in the --out directory.',
     )
@@ -2098,6 +2121,27 @@ export async function prune(options: {
   return recorded && results.every((result) => result.outcome === 'deleted')
     ? 0
     : 1
+}
+
+/**
+ * The real {@link PruneDeps.loadDelete}: loads the one call that removes an
+ * object and binds it to `bucket` and to the environment the prune hands it.
+ *
+ * @remarks That call lives in its own file, loaded here and nowhere else:
+ * this file, which the scheduled job runs, holds none. The environment is the
+ * argument's, never this process's, which carries the backup's pair.
+ */
+export function loadPruneDelete(bucket: string): PruneDeps['loadDelete'] {
+  return async (env) => {
+    const removal = new URL('./media-backup-prune-delete.ts', import.meta.url)
+    const { r2Delete } = (await import(removal.href)) as {
+      r2Delete: (
+        bucket: string,
+        env: NodeJS.ProcessEnv,
+      ) => (key: string) => Promise<void>
+    }
+    return r2Delete(bucket, env)
+  }
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -2112,22 +2156,7 @@ async function main(argv: string[]): Promise<number> {
       deps: {
         latestManifest: () => latestManifest(deps),
         listKeys: deps.listKeys,
-        // The one call that removes an object lives in its own file, loaded
-        // here and nowhere else: this file, which the scheduled job runs,
-        // holds none.
-        async loadDelete(env) {
-          const removal = new URL(
-            './media-backup-prune-delete.ts',
-            import.meta.url,
-          )
-          const { r2Delete } = (await import(removal.href)) as {
-            r2Delete: (
-              bucket: string,
-              env: NodeJS.ProcessEnv,
-            ) => (key: string) => Promise<void>
-          }
-          return r2Delete(bucket, env)
-        },
+        loadDelete: loadPruneDelete(bucket),
         r2Head: deps.r2Head,
         r2PutCreateOnly: deps.r2PutCreateOnly,
       },
