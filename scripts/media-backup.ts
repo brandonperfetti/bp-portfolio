@@ -1932,8 +1932,10 @@ export async function applyPrune(options: {
       continue
     }
     let asRecorded = true
+    let looking = 0
     try {
-      for (const copy of copies) {
+      for (const [index, copy] of copies.entries()) {
+        looking = index
         const stored = await options.deps.r2Head(copy.key)
         if (!stored || stored.size !== copy.size) {
           asRecorded = false
@@ -1941,9 +1943,12 @@ export async function applyPrune(options: {
         }
       }
     } catch {
+      // The copy whose lookup failed is the error; none of them was deleted.
       stopped = true
-      results.push({ key: copies[0].key, outcome: 'error' })
-      settle(1, 'skipped')
+      for (const [index, copy] of copies.entries()) {
+        const outcome = index === looking ? 'error' : 'skipped'
+        results.push({ key: copy.key, outcome })
+      }
       continue
     }
     if (!asRecorded) {

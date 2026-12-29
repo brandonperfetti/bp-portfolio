@@ -1054,10 +1054,10 @@ describe('applyPrune: what an applied plan deletes', () => {
         throw new Error('R2 refused')
       })
       const results = await applyPrune({ deps, plan: changedPlan() })
-      expect(results.map((r) => r.outcome)).toEqual([
-        'error',
-        'skipped',
-        'skipped',
+      expect(results).toEqual([
+        { key: 'objects/a.png', outcome: 'error' },
+        { key: 'versions/a.png/e2', outcome: 'skipped' },
+        { key: 'objects/b.png', outcome: 'skipped' },
       ])
       expect(bucket.has('versions/a.png/e2')).toBe(true)
       expect(bucket.has('objects/b.png')).toBe(true)
@@ -1073,10 +1073,10 @@ describe('applyPrune: what an applied plan deletes', () => {
         throw new Error('R2 did not answer')
       })
       const results = await applyPrune({ deps, plan: changedPlan() })
-      expect(results.map((r) => r.outcome)).toEqual([
-        'error',
-        'skipped',
-        'skipped',
+      expect(results).toEqual([
+        { key: 'objects/a.png', outcome: 'skipped' },
+        { key: 'versions/a.png/e2', outcome: 'error' },
+        { key: 'objects/b.png', outcome: 'skipped' },
       ])
       expect(deps.r2Delete).not.toHaveBeenCalled()
       expect(bucket.size).toBe(4)
