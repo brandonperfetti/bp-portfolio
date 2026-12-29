@@ -4,8 +4,8 @@
 packages:
   - '.'
 overrides:
-  '@types/react': 19.2.14
-  '@types/react-dom': 19.2.3
+  '@types/react': 19.3.4
+  '@types/react-dom': 19.3.0
   # Security advisories (wave-1 post-launch prod-health, #4) — patch/minor
   # bumps only, no major jumps, with one exception: @hono/node-server moved
   # 1.x -> 2.x on 2026-11-15, inside every requester's declared range (its
