@@ -398,6 +398,380 @@ describe.skipIf(!connectionString)(
       expect(await jobs()).toHaveLength(1)
     })
 
+    /**
+     * The collections bpOS reads that have no drafts: every save and delete
+     * is served at once, so each one queues.
+     */
+    /**
+     * Each row creates with its collection written out: the fixture hygiene
+     * guard (`scripts/eval-harness.test.ts`) reads every `payload.create` for
+     * a literal slug, and refuses one it cannot classify.
+     */
+    const DRAFTLESS = [
+      [
+        'work-history',
+        async () =>
+          (
+            await payload.create({
+              collection: 'work-history',
+              data: {
+                company: 'bpOS deploy',
+                title: 'Engineer',
+                startDate: '2024-01-10T00:00:00.000Z',
+                slug: `zz-bpos-${randomUUID()}`,
+              },
+              overrideAccess: true,
+            })
+          ).id,
+        { title: 'Senior Engineer' },
+      ],
+      [
+        'tech-stack',
+        async () =>
+          (
+            await payload.create({
+              collection: 'tech-stack',
+              data: { name: `zz-bpos-${randomUUID()}`, category: 'tooling' },
+              overrideAccess: true,
+            })
+          ).id,
+        { notes: 'Edited' },
+      ],
+      [
+        'uses',
+        async () =>
+          (
+            await payload.create({
+              collection: 'uses',
+              data: {
+                title: `zz-bpos-${randomUUID()}`,
+                category: 'development',
+              },
+              overrideAccess: true,
+            })
+          ).id,
+        { description: 'Edited' },
+      ],
+      [
+        'tags',
+        async () =>
+          (
+            await payload.create({
+              collection: 'tags',
+              data: {
+                title: `zz-bpos-${randomUUID()}`,
+                slug: `zz-bpos-${randomUUID()}`,
+              },
+              overrideAccess: true,
+            })
+          ).id,
+        // A rename: the title is what bpOS shows on a post.
+        { title: `zz-bpos-renamed-${randomUUID()}` },
+      ],
+    ] as const
+
+    describe.each(DRAFTLESS)('%s, which has no drafts', (slug, make, edit) => {
+      const collection = slug as 'tags'
+      const create = async () => (await make()) as number
+
+      /** A stored row, made while the hook is unset so it queues nothing. */
+      const stored = async () => {
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+        const id = await create()
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+        expect(await jobs()).toEqual([])
+        return id
+      }
+
+      it('queues a job for a create alone', async () => {
+        await create()
+        expect(await jobs()).toHaveLength(1)
+      })
+
+      it('queues a job for an edit alone', async () => {
+        const id = await stored()
+        await payload.update({
+          collection,
+          id,
+          data: edit as never,
+          overrideAccess: true,
+        })
+        expect(await jobs()).toHaveLength(1)
+      })
+
+      it('queues a job for a delete alone, whatever the caller selects', async () => {
+        const id = await stored()
+        await payload.delete({
+          collection,
+          id,
+          overrideAccess: true,
+          select: { createdAt: true },
+        })
+        expect(await jobs()).toHaveLength(1)
+      })
+
+      it('queues nothing and sends nothing while the hook is unset', async () => {
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+        const id = await create()
+        await payload.update({
+          collection,
+          id,
+          data: edit as never,
+          overrideAccess: true,
+        })
+        await payload.delete({ collection, id, overrideAccess: true })
+
+        expect(await jobs()).toEqual([])
+        expect(await runDue()).toEqual({ failed: 0, succeeded: 0 })
+        expect(fetchMock).not.toHaveBeenCalled()
+      })
+    })
+
+    it.each(['update', 'delete'] as const)(
+      'queues one job for a bulk %s, whose rows are saved at once on one transaction',
+      async (operation) => {
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+        const ids: number[] = []
+        for (let n = 0; n < 5; n += 1) {
+          const { id } = await payload.create({
+            collection: 'tags',
+            data: {
+              title: `zz-bpos-${randomUUID()}`,
+              slug: `zz-bpos-${randomUUID()}`,
+            },
+            overrideAccess: true,
+          })
+          ids.push(id as number)
+        }
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+        const where = { id: { in: ids } }
+
+        const { docs, errors } =
+          operation === 'delete'
+            ? await payload.delete({
+                collection: 'tags',
+                overrideAccess: true,
+                where,
+              })
+            : await payload.update({
+                collection: 'tags',
+                data: { slugLock: false },
+                overrideAccess: true,
+                where,
+              })
+
+        expect(errors).toEqual([])
+        expect(docs).toHaveLength(5)
+        expect(await jobs()).toHaveLength(1)
+      },
+    )
+
+    it.each([
+      ['update', 'first', 1],
+      ['update', 'every', 0],
+      ['delete', 'first', 1],
+      ['delete', 'every', 0],
+    ] as const)(
+      'saves every row of a bulk %s when the %s queue statement fails, and queues what it can (#650)',
+      async (operation, failing, queuedJobs) => {
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+        const ids: number[] = []
+        for (let n = 0; n < 5; n += 1) {
+          const { id } = await payload.create({
+            collection: 'tags',
+            data: {
+              title: `zz-bpos-${randomUUID()}`,
+              slug: `zz-bpos-${randomUUID()}`,
+              slugLock: true,
+            },
+            overrideAccess: true,
+          })
+          ids.push(id as number)
+        }
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+        const where = { id: { in: ids } }
+        // A trigger fails the queue's own statement and nothing else. A
+        // sequence counts the attempts: a rollback does not turn it back.
+        await client.query('CREATE SEQUENCE zz_bpos_queue_attempts')
+        await client.query(
+          `CREATE FUNCTION zz_bpos_fail_queue() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               IF nextval('zz_bpos_queue_attempts') <= ${failing === 'first' ? 1 : 1000} THEN
+                 RAISE EXCEPTION 'injected queue failure';
+               END IF;
+               RETURN NEW;
+             END $$`,
+        )
+        await client.query(
+          `CREATE TRIGGER zz_bpos_fail_queue BEFORE INSERT OR UPDATE ON payload_jobs
+             FOR EACH ROW EXECUTE FUNCTION zz_bpos_fail_queue()`,
+        )
+        let attempts = 0
+        try {
+          const { docs, errors } =
+            operation === 'delete'
+              ? await payload.delete({
+                  collection: 'tags',
+                  overrideAccess: true,
+                  where,
+                })
+              : await payload.update({
+                  collection: 'tags',
+                  data: { slugLock: false },
+                  overrideAccess: true,
+                  where,
+                })
+          // Queueing never fails a save, in a bulk operation either.
+          expect(errors).toEqual([])
+          expect(docs).toHaveLength(5)
+        } finally {
+          await client.query('DROP TRIGGER zz_bpos_fail_queue ON payload_jobs')
+          await client.query('DROP FUNCTION zz_bpos_fail_queue')
+          attempts = Number(
+            (
+              await client.query(
+                'SELECT last_value FROM zz_bpos_queue_attempts',
+              )
+            ).rows[0].last_value,
+          )
+          await client.query('DROP SEQUENCE zz_bpos_queue_attempts')
+        }
+
+        const { rows } = await client.query(
+          'SELECT slug_lock FROM tags WHERE id = ANY($1)',
+          [ids],
+        )
+        expect(rows.filter((row) => row.slug_lock !== false)).toEqual([])
+        expect(rows).toHaveLength(operation === 'delete' ? 0 : 5)
+        // Each row's call had its own turn and reached the table. Opened
+        // together, the first failure stopped the other four short of it.
+        expect(attempts).toBe(5)
+        expect(await jobs()).toHaveLength(queuedJobs)
+      },
+    )
+
+    // `OTHERS` in PL/pgSQL does not match `query_canceled`, which a statement
+    // timeout or a cancel request raises, so that case is named.
+    it.each([
+      ['an error', `RAISE EXCEPTION 'injected queue failure'`],
+      [
+        'a cancel',
+        `RAISE EXCEPTION 'injected cancel' USING ERRCODE = 'query_canceled'`,
+      ],
+    ] as const)(
+      "never undoes a sibling's write when its queue statement fails with %s (#654)",
+      async (_, raise) => {
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', undefined)
+        const { id } = await payload.create({
+          collection: 'tags',
+          data: {
+            title: `zz-bpos-${randomUUID()}`,
+            slug: `zz-bpos-${randomUUID()}`,
+            slugLock: true,
+          },
+          overrideAccess: true,
+        })
+        vi.stubEnv('BPOS_DEPLOY_HOOK_URL', HOOK)
+        await client.query(
+          `CREATE FUNCTION zz_bpos_fail_queue() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN ${raise}; END $$`,
+        )
+        await client.query(
+          `CREATE TRIGGER zz_bpos_fail_queue BEFORE INSERT OR UPDATE ON payload_jobs
+           FOR EACH ROW EXECUTE FUNCTION zz_bpos_fail_queue()`,
+        )
+        // Another session holds the queue's lock, so this queue write waits on
+        // it while a sibling's write is sent behind it on the same connection,
+        // as a bulk operation's rows are.
+        const holder = new PgClient({ connectionString: url.href })
+        await holder.connect()
+        const db = payload.db as unknown as PostgresAdapter
+        const key = (await db.beginTransaction())!
+        let queued: Promise<string> = Promise.resolve('unsent')
+        let sibling: Promise<string> = Promise.resolve('unsent')
+        let committed = false
+        try {
+          await holder.query('BEGIN')
+          await holder.query('SELECT pg_advisory_xact_lock(569, 0)')
+          queued = queueBposDeploy(payload, {
+            transactionID: key,
+          }).then(
+            () => 'queued',
+            () => 'failed',
+          )
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          // Drizzle sends a query only once it is awaited or `then`-ed.
+          sibling = db.sessions[key].db
+            .execute(
+              `UPDATE tags SET slug_lock = false WHERE id = ${Number(id)}`,
+            )
+            .then(() => 'saved')
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          await holder.query('COMMIT')
+          expect(await queued).toBe('failed')
+          expect(await sibling).toBe('saved')
+          await db.commitTransaction(key)
+          committed = true
+        } finally {
+          // Ending the holder frees the lock, so a waiting write can finish
+          // and a failed run does not leave the save's transaction open.
+          await holder.end()
+          if (!committed) {
+            await Promise.allSettled([queued, sibling])
+            await db.rollbackTransaction(key)
+          }
+          await client.query('DROP TRIGGER zz_bpos_fail_queue ON payload_jobs')
+          await client.query('DROP FUNCTION zz_bpos_fail_queue')
+        }
+
+        const { rows } = await client.query(
+          'SELECT slug_lock FROM tags WHERE id = $1',
+          [id],
+        )
+        expect(rows).toEqual([{ slug_lock: false }])
+        expect(await jobs()).toEqual([])
+      },
+    )
+
+    it('queues one job for a bulk publish of drafted documents', async () => {
+      const ids = [
+        await project('draft'),
+        await project('draft'),
+        await project('draft'),
+      ]
+      expect(await jobs()).toEqual([])
+
+      const { docs, errors } = await payload.update({
+        collection: 'projects',
+        data: { _status: 'published' },
+        overrideAccess: true,
+        where: { id: { in: ids } },
+      })
+
+      expect(errors).toEqual([])
+      expect(docs).toHaveLength(3)
+      expect(await jobs()).toHaveLength(1)
+    })
+
+    it('queues one job for a batch across the draftless collections, and sends one POST', async () => {
+      for (const [slug, make, edit] of DRAFTLESS) {
+        const collection = slug as 'tags'
+        const id = await make()
+        await payload.update({
+          collection,
+          id,
+          data: edit as never,
+          overrideAccess: true,
+        })
+        await payload.delete({ collection, id, overrideAccess: true })
+      }
+
+      expect(await jobs()).toHaveLength(1)
+      expect(await runDue()).toEqual({ failed: 0, succeeded: 1 })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(fetchMock.mock.calls[0][0]).toBe(HOOK)
+    })
+
     it('queues one job for a Site Settings save, which feeds the bpOS summary', async () => {
       await payload.updateGlobal({
         slug: 'site-settings',

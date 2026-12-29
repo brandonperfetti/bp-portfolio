@@ -3,6 +3,10 @@ import type { CollectionConfig } from 'payload'
 import { anyone } from '@/access/anyone'
 import { authenticated } from '@/access/authenticated'
 import {
+  queueBposDeployOnDraftlessChange,
+  queueBposDeployOnDraftlessDelete,
+} from '@/hooks/queueBposDeployHook'
+import {
   revalidateCollectionTag,
   revalidateCollectionTagDelete,
 } from '@/hooks/revalidateCollection'
@@ -72,10 +76,12 @@ export const Uses: CollectionConfig = {
     afterChange: [
       revalidateCollectionTag('uses', ['/uses']),
       refreshCorvusEmbeddings('uses'),
+      queueBposDeployOnDraftlessChange,
     ],
     afterDelete: [
       revalidateCollectionTagDelete('uses', ['/uses']),
       deleteCorvusEmbeddings('uses'),
+      queueBposDeployOnDraftlessDelete,
     ],
   },
   defaultSort: 'sortOrder',

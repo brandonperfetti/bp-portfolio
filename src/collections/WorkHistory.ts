@@ -8,6 +8,10 @@ import { anyone } from '@/access/anyone'
 import { authenticated } from '@/access/authenticated'
 import { slugField } from '@/fields/slug'
 import {
+  queueBposDeployOnDraftlessChange,
+  queueBposDeployOnDraftlessDelete,
+} from '@/hooks/queueBposDeployHook'
+import {
   revalidateCollectionTag,
   revalidateCollectionTagDelete,
 } from '@/hooks/revalidateCollection'
@@ -221,6 +225,7 @@ export const WorkHistory: CollectionConfig = {
       // second surface is added and says nothing when it does.
       revalidateCollectionTag('work-history', ['/'], workHistoryCardPaths),
       refreshCorvusEmbeddings('work-history'),
+      queueBposDeployOnDraftlessChange,
     ],
     afterDelete: [
       revalidateCollectionTagDelete(
@@ -229,6 +234,7 @@ export const WorkHistory: CollectionConfig = {
         readCapturedWorkHistorySurfaces,
       ),
       deleteCorvusEmbeddings('work-history'),
+      queueBposDeployOnDraftlessDelete,
     ],
   },
   defaultSort: 'sortOrder',

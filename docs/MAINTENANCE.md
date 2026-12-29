@@ -615,7 +615,8 @@ run is red with a 404.
 ## bpOS deploy (#569)
 
 A published change to a project, post, certification, the Identity global or
-Site Settings queues one `deployBpos` job, unless one is already waiting. A job
+Site Settings, or any save or delete of a work-history, tech-stack, uses or
+tags entry, queues one `deployBpos` job, unless one is already waiting. A job
 is written in the save's own transaction, so no run sees it before that save
 commits and a rolled-back save leaves none. Each save extends the job's
 deadline to at least one minute after its transaction starts. A slow save can
@@ -623,6 +624,15 @@ use up that minute before commit. Nearby edits can share a build. The
 scheduled-publishes run calls bpOS's Vercel deploy hook with it
 once no schedule is due, and reports the call under `deploys` in its answer.
 What counts as a change is in `docs/FEATURES.md` § bpOS snapshot.
+
+A failure to queue never fails the save; it is logged as `[bpos] could not
+queue the deploy after …`. Inside a save's transaction the write is one
+statement whose failure, a statement timeout or cancel included, undoes its
+own work only, never a sibling row's write. In a bulk edit or delete, each row's queue write takes its turn on
+the shared transaction, so one failure costs only that row's write and the
+next row queues the job. If every row's write fails,
+the rows are still saved and no job is queued: the next change that queues
+one deploys them too (#650, measured on scratch Postgres).
 
 **Turning it on**, the owner's, once bpOS has a production project and the
 scheduled publishes run:
@@ -643,8 +653,8 @@ select id, created_at, total_tried, has_error, processing, error->>'message' as 
 A finished call deletes its job. A failed one gets up to three retry attempts.
 If they all fail, the job is kept with `has_error` true and the reason in
 `error`. The reason is the HTTP status or that the hook did not answer. Sentry
-redacts the hook's path from spans and breadcrumbs. The next published change
-queues a new job. The runner also recovers claims older than thirty minutes.
+redacts the hook's path from spans and breadcrumbs. The next change that queues
+one queues a new job. The runner also recovers claims older than thirty minutes.
 Retries and claim recovery run once no schedule remains due. The workflow
 reports schedule results independently of deploy failures.
 
