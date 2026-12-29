@@ -43,8 +43,10 @@
 #
 # Retention: the bucket's lifecycle rule `expire-manifests-30d` (prefix
 # `manifests/`) deletes manifests after 30 days, matching the database dumps.
-# Media objects have NO expiry until a pruning rule is decided. This workflow
-# never deletes, so do not add one here.
+# Media objects have no lifecycle expiry. A copy whose file no database has
+# named for 90 days may be pruned, by hand only (#642; docs/MAINTENANCE.md,
+# Media backups, "Pruning"). This workflow never deletes and never runs
+# `prune`, so do not add a deleting step or a prune credential here.
 #
 # The check: after the copy, every media file must be in the newest manifest
 # with its object in R2 at the recorded size, and the manifest must be under
