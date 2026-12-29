@@ -504,8 +504,18 @@ describe('planPrune: which copies a plan may name', () => {
     ),
     ...extra,
   ]
-  const plan = (manifest: Manifest, listing = listingOf(manifest)) =>
-    planPrune({ listing, manifest, maxShare: 1, now: T0 })
+  const plan = (
+    manifest: Manifest,
+    listing = listingOf(manifest),
+    sizes?: Record<string, number>,
+  ) =>
+    planPrune({
+      listing,
+      manifest,
+      maxShare: 1,
+      now: T0,
+      ...(sizes ? { sizes: new Map(Object.entries(sizes)) } : {}),
+    })
 
   it('names a copy unnamed for the full retention', () => {
     const manifest = withUnnamed([entryOf('gone.png')], { 'gone.png': old })
@@ -514,6 +524,7 @@ describe('planPrune: which copies a plan may name', () => {
         {
           key: 'objects/gone.png',
           pathname: 'gone.png',
+          recorded: true,
           sha256: 'a'.repeat(64),
           since: old,
           size: 4,
@@ -679,16 +690,114 @@ describe('planPrune: which copies a plan may name', () => {
       'versions/gone.png/e2',
     ],
     ['one of two later copies', 'versions/gone.png/e2', 'versions/gone.png/e1'],
-  ])('keeps %s', (_, key, other) => {
-    // Removing the recorded copy alone would leave the other as the file's
-    // only backup, and a returning row would be handed it.
+  ])('prunes %s together with it, the other copy first', (_, key, other) => {
+    // The recorded copy goes last: an apply stopped part way leaves the copy
+    // the manifest names, never the other bytes as the file's only backup.
     const manifest = withUnnamed([entryOf('gone.png', { key })], {
       'gone.png': old,
     })
-    const result = plan(manifest, listingOf(manifest, [other]))
+    const result = plan(manifest, listingOf(manifest, [other]), { [other]: 7 })
+    expect(result.candidates).toEqual([
+      {
+        key: other,
+        pathname: 'gone.png',
+        recorded: false,
+        sha256: null,
+        since: old,
+        size: 7,
+      },
+      {
+        key,
+        pathname: 'gone.png',
+        recorded: true,
+        sha256: 'a'.repeat(64),
+        since: old,
+        size: 4,
+      },
+    ])
+    expect(result.kept['other-copies']).toBe(0)
+    expect(result.unnamed).toBe(1)
+  })
+
+  it('names every other copy of a changed file, in key order', () => {
+    const manifest = withUnnamed(
+      [entryOf('gone.png', { key: 'versions/gone.png/e3' })],
+      { 'gone.png': old },
+    )
+    const others = ['versions/gone.png/e2', 'objects/gone.png']
+    const result = plan(
+      manifest,
+      listingOf(manifest, others),
+      Object.fromEntries(others.map((key) => [key, 4])),
+    )
+    expect(result.candidates.map((c) => [c.key, c.recorded])).toEqual([
+      ['objects/gone.png', false],
+      ['versions/gone.png/e2', false],
+      ['versions/gone.png/e3', true],
+    ])
+  })
+
+  it.each([
+    ['the listing gives no size for another copy', {}],
+    ['the listing gives a size that is no byte count', { other: -1 }],
+    ['the listing gives a fractional size', { other: 1.5 }],
+  ])('keeps a changed file whole when %s', (_, given) => {
+    const other = 'objects/gone.png'
+    const manifest = withUnnamed(
+      [entryOf('gone.png', { key: 'versions/gone.png/e2' })],
+      { 'gone.png': old },
+    )
+    const sizes: Record<string, number> =
+      'other' in given ? { [other]: given.other as number } : {}
+    const result = plan(manifest, listingOf(manifest, [other]), sizes)
     expect(result.candidates).toEqual([])
     expect(result.kept['other-copies']).toBe(1)
-    expect(result.unnamed).toBe(1)
+  })
+
+  it('keeps a changed file whole when an entry names its other copy', () => {
+    // `ghost.png` claims a key of `gone.png`'s: neither may be planned.
+    const manifest = withUnnamed(
+      [
+        entryOf('gone.png', { key: 'versions/gone.png/e2' }),
+        entryOf('ghost.png', { key: 'objects/gone.png' }),
+      ],
+      { 'ghost.png': old, 'gone.png': old },
+    )
+    const result = plan(manifest, listingOf(manifest), {
+      'objects/gone.png': 4,
+    })
+    expect(result.candidates).toEqual([])
+    expect(result.kept['other-copies']).toBe(1)
+    expect(result.kept['foreign-key']).toBe(1)
+  })
+
+  it('keeps every copy of a changed file still inside its retention', () => {
+    const almost = new Date(Date.parse(old) + 1).toISOString()
+    const manifest = withUnnamed(
+      [entryOf('gone.png', { key: 'versions/gone.png/e2' })],
+      { 'gone.png': almost },
+    )
+    const result = plan(manifest, listingOf(manifest, ['objects/gone.png']), {
+      'objects/gone.png': 4,
+    })
+    expect(result.candidates).toEqual([])
+    expect(result.kept.young).toBe(1)
+  })
+
+  it('keeps every copy of a changed file a current entry names again', () => {
+    const manifest = manifestOf({
+      entries: [
+        entryOf('live.png'),
+        entryOf('gone.png', { key: 'versions/gone.png/e3' }),
+      ],
+      unreferenced: [entryOf('gone.png', { key: 'versions/gone.png/e2' })],
+      unreferencedSince: { 'gone.png': old },
+    })
+    const result = plan(manifest, listingOf(manifest, ['objects/gone.png']), {
+      'objects/gone.png': 4,
+    })
+    expect(result.candidates).toEqual([])
+    expect(result.kept['named-again']).toBe(1)
   })
 
   it('does not take another pathname’s copies for this file’s', () => {
@@ -803,9 +912,15 @@ describe('planPrune: which copies a plan may name', () => {
 })
 
 describe('applyPrune: what an applied plan deletes', () => {
-  const candidate = (key: string, size = 4) => ({
+  const candidate = (
+    key: string,
+    size = 4,
+    pathname = key.replace(/^objects\//, ''),
+    recorded = true,
+  ) => ({
     key,
-    pathname: key.replace(/^objects\//, ''),
+    pathname,
+    recorded,
     sha256: null,
     since: T0.toISOString(),
     size,
@@ -874,6 +989,98 @@ describe('applyPrune: what an applied plan deletes', () => {
     ])
     expect(bucket.size).toBe(3)
     expect(deps.r2Delete).toHaveBeenCalledTimes(1)
+  })
+
+  describe('a changed file’s copies', () => {
+    /** `a.png` with its earlier bytes and its recorded copy, then `b.png`. */
+    const changedPlan = () => ({
+      ...planOf([]),
+      candidates: [
+        candidate('objects/a.png', 3, 'a.png', false),
+        candidate('versions/a.png/e2', 4, 'a.png'),
+        candidate('objects/b.png'),
+      ],
+    })
+    const stored = () =>
+      bucketOf({
+        'objects/a.png': 3,
+        'objects/b.png': 4,
+        'objects/live.png': 4,
+        'versions/a.png/e2': 4,
+      })
+
+    it('go together, the recorded copy last', async () => {
+      const { bucket, deps } = stored()
+      const results = await applyPrune({ deps, plan: changedPlan() })
+      expect(results).toEqual([
+        { key: 'objects/a.png', outcome: 'deleted' },
+        { key: 'versions/a.png/e2', outcome: 'deleted' },
+        { key: 'objects/b.png', outcome: 'deleted' },
+      ])
+      expect(deps.r2Delete.mock.calls.map(([key]) => key)).toEqual([
+        'objects/a.png',
+        'versions/a.png/e2',
+        'objects/b.png',
+      ])
+      expect([...bucket.keys()]).toEqual(['objects/live.png'])
+    })
+
+    it.each([
+      ['an earlier copy differs', 'objects/a.png', 9],
+      ['an earlier copy is already gone', 'objects/a.png', null],
+      ['the recorded copy differs', 'versions/a.png/e2', 9],
+    ])(
+      'are all left alone when %s, and the next file still goes',
+      async (_, key, size) => {
+        const { bucket, deps } = stored()
+        if (size === null) bucket.delete(key)
+        else bucket.set(key, size)
+        const results = await applyPrune({ deps, plan: changedPlan() })
+        expect(results.map((r) => r.outcome)).toEqual([
+          'changed',
+          'changed',
+          'deleted',
+        ])
+        expect(deps.r2Delete.mock.calls.map(([k]) => k)).toEqual([
+          'objects/b.png',
+        ])
+        expect(bucket.has('versions/a.png/e2')).toBe(true)
+      },
+    )
+
+    it('keep the recorded copy when deleting an earlier one fails', async () => {
+      const { bucket, deps } = stored()
+      deps.r2Delete.mockImplementationOnce(async () => {
+        throw new Error('R2 refused')
+      })
+      const results = await applyPrune({ deps, plan: changedPlan() })
+      expect(results.map((r) => r.outcome)).toEqual([
+        'error',
+        'skipped',
+        'skipped',
+      ])
+      expect(bucket.has('versions/a.png/e2')).toBe(true)
+      expect(bucket.has('objects/b.png')).toBe(true)
+    })
+
+    it('are none of them deleted when a lookup fails', async () => {
+      const { bucket, deps } = stored()
+      deps.r2Head.mockImplementationOnce(async () => ({
+        metadata: {},
+        size: 3,
+      }))
+      deps.r2Head.mockImplementationOnce(async () => {
+        throw new Error('R2 did not answer')
+      })
+      const results = await applyPrune({ deps, plan: changedPlan() })
+      expect(results.map((r) => r.outcome)).toEqual([
+        'error',
+        'skipped',
+        'skipped',
+      ])
+      expect(deps.r2Delete).not.toHaveBeenCalled()
+      expect(bucket.size).toBe(4)
+    })
   })
 
   it('deletes nothing for a refused plan, whatever it lists', async () => {
@@ -947,6 +1154,7 @@ describe('prunePlanId: what an apply is bound to', () => {
   const candidate = (key: string) => ({
     key,
     pathname: key,
+    recorded: true,
     sha256: null,
     since: T0.toISOString(),
     size: 1,
@@ -956,6 +1164,17 @@ describe('prunePlanId: what an apply is bound to', () => {
 
   it('is the same for the same set, whatever its order', () => {
     expect(of(['objects/a', 'objects/b'])).toBe(of(['objects/b', 'objects/a']))
+  })
+
+  it('changes with a planned copy’s size', () => {
+    const plan = { ...base, candidates: [candidate('objects/a')] }
+    const resized = {
+      ...base,
+      candidates: [{ ...candidate('objects/a'), size: 2 }],
+    }
+    expect(prunePlanId(plan, 'manifests/a')).not.toBe(
+      prunePlanId(resized, 'manifests/a'),
+    )
   })
 
   it('changes with the set, its size or the manifest it was read from', () => {
@@ -1157,9 +1376,11 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
         state.afterManifestRead?.()
         return answer
       },
-      async listKeys(prefix) {
+      async listObjects(prefix) {
         calls.push(`list ${prefix}`)
-        return [...objects.keys()].filter((key) => key.startsWith(prefix))
+        return [...objects]
+          .filter(([key]) => key.startsWith(prefix))
+          .map(([key, size]) => ({ key, size }))
       },
       async loadDelete(deleteEnv) {
         calls.push('load-delete')
@@ -1353,6 +1574,69 @@ describe('prune: the command, end to end against an in-memory bucket', () => {
     ).rejects.toThrow('a database names 1 of the planned files again')
     expect(wrote()).toEqual([])
     expect(objects.size).toBe(11)
+  })
+
+  describe('a changed file (#657)', () => {
+    /** `private-gone-1.png` also has a later copy, at its listed size. */
+    const changed = () => {
+      const bucket = bucketOf(20, 2)
+      bucket.objects.set('versions/private-gone-1.png/e2', 6)
+      return bucket
+    }
+
+    it('plans and deletes every copy, recording each key', async () => {
+      const { calls, objects, planned, puts, run } = changed()
+      const id = await planned()
+      const plan = (await localJson('prune-plan.json')) as unknown as {
+        candidates: { key: string; recorded: boolean; size: number }[]
+      }
+      expect(
+        plan.candidates.map(({ key, recorded, size }) => [key, recorded, size]),
+      ).toEqual([
+        ['versions/private-gone-1.png/e2', false, 6],
+        ['objects/private-gone-1.png', true, 4],
+        ['objects/private-gone-2.png', true, 4],
+      ])
+      expect(await run({ apply: true, expect: id })).toBe(0)
+      expect(calls.filter((c) => c.startsWith('delete'))).toEqual([
+        'delete versions/private-gone-1.png/e2',
+        'delete objects/private-gone-1.png',
+        'delete objects/private-gone-2.png',
+      ])
+      expect([...objects.keys()].some((k) => k.includes('private-gone'))).toBe(
+        false,
+      )
+      expect(puts.get(pruneRecordKey(T0))).toMatchObject({
+        candidates: plan.candidates,
+        id,
+      })
+    })
+
+    it('deletes no copy when a database names the file again', async () => {
+      const { objects, planned, refs, run, wrote } = changed()
+      const id = await planned()
+      await expect(
+        run({
+          apply: true,
+          expect: id,
+          references: [...refs, { pathname: 'private-gone-1.png' }],
+        }),
+      ).rejects.toThrow('a database names 1 of the planned files again')
+      expect(wrote()).toEqual([])
+      expect(objects.has('versions/private-gone-1.png/e2')).toBe(true)
+    })
+
+    it('deletes nothing when another copy’s size changed after the plan', async () => {
+      // The manifest records no size for it: the id carries the listed one.
+      const { objects, planned, run, wrote } = changed()
+      const id = await planned()
+      objects.set('versions/private-gone-1.png/e2', 7)
+      await expect(run({ apply: true, expect: id })).rejects.toThrow(
+        '--expect is not the id of this plan',
+      )
+      expect(wrote()).toEqual([])
+      expect(objects.has('versions/private-gone-1.png/e2')).toBe(true)
+    })
   })
 
   it('records the plan it applies, whatever another plan writes to --out meanwhile', async () => {

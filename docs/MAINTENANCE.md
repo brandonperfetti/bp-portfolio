@@ -217,10 +217,11 @@
   and the bucket's listing, writes `<dir>/prune-plan.json` (pathnames and
   keys, so keep it off any public log) and prints counts and the plan's id.
   It deletes nothing and writes nothing to the bucket. A plan names only the
-  recorded copy of an `unreferenced` entry whose 90 days have run. It never
-  names a copy a current entry points at, a manifest, a prune record, a
-  stored object no entry names, or the copy of a file that has another copy
-  stored (below). It refuses to plan at all when the newest manifest is not
+  copies of an `unreferenced` entry whose 90 days have run: its recorded
+  copy and, for a file that changed while backed up, every other stored copy
+  of it (below). It never names a copy a current entry points at, a
+  manifest, a prune record, or a stored object no entry names that is no
+  such file's other copy. It refuses to plan at all when the newest manifest is not
   one this version reads, when it is older than 36 hours (run the backup
   first), when the listing lacks a copy a current entry names, or when it
   would remove more than 20% of the stored objects. For the last, plan again
@@ -249,8 +250,9 @@
   backup has written one in the meantime. It writes the plan, from a file
   of its own in `<dir>`, to
   `prunes/YYYY-MM-DD/media-prune-<time>.json` in the bucket (create-only;
-  the one lifecycle rule names `manifests/`), deletes each copy only if R2
-  still holds it at the recorded size, stops at the first failure, and
+  the one lifecycle rule names `manifests/`), deletes a file's copies only
+  if R2 still holds each at the size the plan recorded (all of them are left
+  when one differs), stops at the first failure, and
   writes each key's outcome to `<dir>/media-prune-<time>-result.json` and
   beside the plan in the bucket. Exit 0 means every planned copy went and the
   result is recorded; 1 means some copy was left or the result was not
@@ -269,16 +271,20 @@
   it delete has not been measured (Cloudflare's token page names read, write
   and list for it, and does not say). Treat it as able to. When a pair is
   issued, scope its token to this one bucket and revoke it after the run.
-  **Not pruned at all:** any copy of a file that changed while backed up. A
-  changed file's new bytes go to `versions/…` and the manifest then names
-  only those; the earlier bytes stay at `objects/…`, named by no entry and
-  with no recorded time. Pruning the recorded copy alone would leave the
-  older bytes as the file's only backup, and a media row naming the file
-  again would be handed them. So a file with more than one stored copy is
-  kept whole (the plan counts it under `other-copies`), and stored objects no
-  entry names are counted and left. Whether such copies are pruned together
-  once the file has been unnamed for 90 days is open [#642, the owner's
-  call].
+  **A changed file's copies go together, or not at all [#657].** A changed
+  file's new bytes go to `versions/…` and the manifest then names only
+  those; the earlier bytes stay at `objects/…`, named by no entry and with no
+  recorded time. Pruning the recorded copy alone would leave the older bytes
+  as the file's only backup, and a media row naming the file again would be
+  handed them. So once the file has been unnamed for 90 days the plan names
+  every stored copy of it, each with its key and its size: the recorded
+  copy's from the manifest, the others' from the listing, so a copy
+  rewritten since the plan changes its id. The other copies are deleted
+  first and the recorded one last, and an apply that stops part way leaves
+  the copy the manifest still names. A copy that another entry names, or
+  that the listing gives no size for, keeps the whole file (the plan counts
+  it under `other-copies`). Any other stored object no entry names is
+  counted and left.
   **Seeding the staging store (#548).** After a production dump is restored
   into staging, or whenever the backup reports a staging file its store does
   not serve, copy staging's files into `bp-portfolio-media-staging` from the

@@ -1109,6 +1109,7 @@ function aws(args: string[]): Promise<{ stdout: string }> {
 export function realDeps(bucket: string): Deps & {
   getObject: (key: string) => Promise<string>
   listKeys: (prefix: string) => Promise<string[]>
+  listObjects: PruneDeps['listObjects']
   r2Download: SeedDeps['r2Download']
 } {
   return {
@@ -1167,6 +1168,26 @@ export function realDeps(bucket: string): Deps & {
         'json',
       ])
       return (JSON.parse(stdout || 'null') as string[] | null) ?? []
+    },
+    async listObjects(prefix) {
+      const { stdout } = await aws([
+        's3api',
+        'list-objects-v2',
+        '--bucket',
+        bucket,
+        '--prefix',
+        prefix,
+        '--query',
+        'Contents[].[Key, Size]',
+        '--output',
+        'json',
+      ])
+      const rows = (JSON.parse(stdout || 'null') ?? []) as [unknown, unknown][]
+      return rows.map(([key, size]) => ({
+        key: String(key),
+        // A size the listing did not give keeps the file whole (#657).
+        size: typeof size === 'number' ? size : null,
+      }))
     },
     async r2Download(key, dest) {
       await aws(['s3api', 'get-object', '--bucket', bucket, '--key', key, dest])
@@ -1612,11 +1633,13 @@ async function blobDeps(
  *   pathname, or the pathname is not one this job would have copied.
  * - `shared-key`: another manifest entry names the same key.
  * - `not-listed`: the bucket listing does not hold the key (already gone).
- * - `other-copies`: the bucket holds another copy of the same pathname, the
- *   earlier or later bytes of a file that changed. Removing the recorded copy
- *   alone would leave the others as the file's only backup, and a row naming
- *   the file again would be handed them ({@link goneFromStore}). Whether such
- *   copies are ever pruned is the owner's open question on #642.
+ * - `other-copies`: the bucket holds another copy of the same pathname (the
+ *   earlier or later bytes of a file that changed) that cannot go with it: a
+ *   manifest entry names that copy, or the listing gave no size to check it
+ *   against before deleting. A changed file's copies are pruned together or
+ *   not at all (#657): removing some would leave the rest as the file's only
+ *   backup, and a row naming the file again would be handed them
+ *   ({@link goneFromStore}).
  */
 export type PruneKeep =
   | 'young'
@@ -1628,10 +1651,18 @@ export type PruneKeep =
   | 'not-listed'
   | 'other-copies'
 
-/** One copy a plan would delete. */
+/**
+ * One copy a plan would delete. A changed file has one per stored copy, the
+ * others before the recorded one (#657).
+ */
 export type PruneCandidate = {
   key: string
   pathname: string
+  /**
+   * Whether the manifest entry names this copy. `false` for the file's other
+   * copies, whose size is the listing's and whose `sha256` is `null`.
+   */
+  recorded: boolean
   sha256: string | null
   /** When the file's retention began. */
   since: string
@@ -1650,9 +1681,9 @@ export type PrunePlan = {
   /** The objects listed under `objects/` and `versions/`. */
   stored: number
   /**
-   * Stored objects no manifest entry names: a file's earlier bytes, left
-   * behind when it changed. Never planned: the manifest records no time for
-   * them (the owner's open question on #642).
+   * Stored objects no manifest entry names: mostly a file's earlier bytes,
+   * left behind when it changed. Planned only with their file, as its other
+   * copies (#657); the manifest records no time for any other.
    */
   unnamed: number
 }
@@ -1673,13 +1704,16 @@ function ownsKey(pathname: string, key: string): boolean {
 /**
  * Decide which copies a prune may delete (#642). Pure: it reads nothing.
  *
- * @param options - `listing` is every key under `objects/` and `versions/`.
+ * @param options - `listing` is every key under `objects/` and `versions/`;
+ * `sizes` is each listed key's stored size, from the same listing.
  *
  * @remarks The only copies ever planned are those of `unreferenced` entries
  * whose clock (`unreferencedSince`, kept by the backup) has run
- * {@link PRUNE_RETENTION_DAYS}. Nothing else in the bucket is touched: a
- * current entry's copy, a manifest, a prune record, or an object no entry
- * names. Every doubt keeps the copy ({@link PruneKeep}), and four findings
+ * {@link PRUNE_RETENTION_DAYS}: the recorded copy, and with it every other
+ * stored copy of the same pathname, at its listed size (#657). Nothing else
+ * in the bucket is touched: a current entry's copy, a manifest, a prune
+ * record, or an object no entry names that is no such file's other copy.
+ * Every doubt keeps the file whole ({@link PruneKeep}), and four findings
  * refuse the whole plan, since each means the picture itself is unreliable:
  *
  * - the newest manifest is not version 1, or its lists are not lists;
@@ -1695,6 +1729,7 @@ export function planPrune(options: {
   maxAgeHours?: number
   maxShare?: number
   now: Date
+  sizes?: ReadonlyMap<string, number>
 }): PrunePlan {
   const { manifest, now } = options
   const listed = new Set(
@@ -1807,15 +1842,43 @@ export function planPrune(options: {
       continue
     }
     const { key, pathname } = entry
+    const others = [...listed]
+      .filter((other) => other !== key && ownsKey(pathname, other))
+      .sort()
+      .map((other) => ({
+        key: other,
+        // A copy an entry names is that entry's to keep or plan.
+        size: namedBy.has(other) ? undefined : options.sizes?.get(other),
+      }))
     if (
-      [...listed].some((other) => other !== key && ownsKey(pathname, other))
+      others.some(
+        ({ size }) =>
+          !(
+            typeof size === 'number' &&
+            Number.isSafeInteger(size) &&
+            size >= 0
+          ),
+      )
     ) {
       keep('other-copies')
       continue
     }
+    // The other copies first: an apply stopped part way then leaves the
+    // recorded copy, which the manifest still names, never stale bytes alone.
+    for (const other of others) {
+      candidates.push({
+        key: other.key,
+        pathname,
+        recorded: false,
+        sha256: null,
+        since: started as string,
+        size: other.size as number,
+      })
+    }
     candidates.push({
-      key: entry.key,
-      pathname: entry.pathname,
+      key,
+      pathname,
+      recorded: true,
       sha256: entry.sha256,
       since: started as string,
       size: entry.size,
@@ -1835,36 +1898,68 @@ export function planPrune(options: {
 export type PruneOutcome = 'deleted' | 'changed' | 'error' | 'skipped'
 
 /**
- * Delete a plan's candidates, one at a time (#642).
+ * Delete a plan's candidates, a file at a time (#642, #657).
  *
- * @remarks Each copy is looked up first and deleted only when R2 holds it at
- * the size the manifest recorded: one that differs or is already gone is
- * `changed` and left alone. The first lookup or delete that fails stops the
- * run, and the rest are `skipped`: a failing bucket is no place to keep
- * deleting. A refused plan has no candidates, so nothing is deleted for it.
+ * @remarks Every copy of a file is looked up before any is deleted, and the
+ * file goes only when R2 holds each copy at the size the plan recorded: if
+ * one differs or is already gone, all of that file's copies are `changed` and
+ * left alone, so a file never loses some copies and keeps others by choice.
+ * Its copies are then deleted in the plan's order, the recorded one last. The
+ * first lookup or delete that fails stops the run, and the rest are
+ * `skipped`: a failing bucket is no place to keep deleting. A refused plan
+ * has no candidates, so nothing is deleted for it.
  */
 export async function applyPrune(options: {
   deps: Pick<Deps, 'r2Head'> & { r2Delete: (key: string) => Promise<void> }
   plan: PrunePlan
 }): Promise<{ key: string; outcome: PruneOutcome }[]> {
+  const files = new Map<string, PruneCandidate[]>()
+  for (const candidate of options.plan.candidates) {
+    const copies = files.get(candidate.pathname)
+    if (copies) copies.push(candidate)
+    else files.set(candidate.pathname, [candidate])
+  }
   const results: { key: string; outcome: PruneOutcome }[] = []
   let stopped = options.plan.refusal !== null
-  for (const candidate of options.plan.candidates) {
+  for (const copies of files.values()) {
+    const settle = (from: number, outcome: PruneOutcome) => {
+      for (const copy of copies.slice(from)) {
+        results.push({ key: copy.key, outcome })
+      }
+    }
     if (stopped) {
-      results.push({ key: candidate.key, outcome: 'skipped' })
+      settle(0, 'skipped')
       continue
     }
+    let asRecorded = true
     try {
-      const stored = await options.deps.r2Head(candidate.key)
-      if (!stored || stored.size !== candidate.size) {
-        results.push({ key: candidate.key, outcome: 'changed' })
-        continue
+      for (const copy of copies) {
+        const stored = await options.deps.r2Head(copy.key)
+        if (!stored || stored.size !== copy.size) {
+          asRecorded = false
+          break
+        }
       }
-      await options.deps.r2Delete(candidate.key)
-      results.push({ key: candidate.key, outcome: 'deleted' })
     } catch {
       stopped = true
-      results.push({ key: candidate.key, outcome: 'error' })
+      results.push({ key: copies[0].key, outcome: 'error' })
+      settle(1, 'skipped')
+      continue
+    }
+    if (!asRecorded) {
+      settle(0, 'changed')
+      continue
+    }
+    for (const [index, copy] of copies.entries()) {
+      try {
+        await options.deps.r2Delete(copy.key)
+        results.push({ key: copy.key, outcome: 'deleted' })
+      } catch {
+        stopped = true
+        results.push({ key: copy.key, outcome: 'error' })
+        settle(index + 1, 'skipped')
+        break
+      }
     }
   }
   return results
@@ -1876,10 +1971,15 @@ export async function applyPrune(options: {
  *
  * @remarks `--apply --expect` takes this, so an apply deletes the set that
  * was looked at or nothing: a new backup run, a file named again or a copy
- * gone in between changes the id. Opaque, so it is safe in the public log.
+ * gone in between changes the id. Each key goes in with its planned size: a
+ * changed file's other copies take theirs from the listing, not the manifest,
+ * so a copy rewritten since the plan changes the id too (#657). Opaque, so it
+ * is safe in the public log.
  */
 export function prunePlanId(plan: PrunePlan, manifestKeyRead: string): string {
-  const keys = plan.candidates.map((candidate) => candidate.key).sort()
+  const keys = plan.candidates
+    .map((candidate) => `${candidate.size} ${candidate.key}`)
+    .sort()
   return `${keys.length}-${referenceId(JSON.stringify([manifestKeyRead, ...keys]))}`
 }
 
@@ -1905,7 +2005,7 @@ export function pruneReport(
   }
   const keptTotal = Object.values(plan.kept).reduce((sum, n) => sum + n, 0)
   const lines = [
-    `${from}: ${plan.candidates.length} of ${plan.stored} stored objects past ${PRUNE_RETENTION_DAYS} days unnamed, ${keptTotal} unnamed files kept, ${plan.unnamed} stored objects no entry names (never pruned).`,
+    `${from}: ${plan.candidates.length} of ${plan.stored} stored objects past ${PRUNE_RETENTION_DAYS} days unnamed, ${keptTotal} unnamed files kept, ${plan.unnamed} stored objects no entry names (pruned only with their file).`,
     ...keptLines,
   ]
   if (results) {
@@ -1976,11 +2076,15 @@ export function pruneDeleteEnv(
   return { ...env, AWS_ACCESS_KEY_ID: id, AWS_SECRET_ACCESS_KEY: secret }
 }
 
+/** One listed object: its key, and its size where the listing gave one. */
+export type ListedObject = { key: string; size: number | null }
+
 /** What the `prune` command touches outside its own memory, injectable for tests. */
 export type PruneDeps = Pick<Deps, 'r2Head' | 'r2PutCreateOnly'> & {
   /** The newest manifest and its key, or `null` when the bucket has none. */
   latestManifest: () => Promise<{ key: string; manifest: Manifest } | null>
-  listKeys: (prefix: string) => Promise<string[]>
+  /** Every object under `prefix`, with its size (#657). */
+  listObjects: (prefix: string) => Promise<ListedObject[]>
   /**
    * The deleting call, bound to the environment it must run under. Called
    * once, after every gate, and only by an apply.
@@ -2043,14 +2147,20 @@ export async function prune(options: {
   if (!prior) {
     throw new PublicError('no manifest in the bucket: the backup has never run')
   }
+  const listed = [
+    ...(await deps.listObjects(OBJECTS_PREFIX)),
+    ...(await deps.listObjects(VERSIONS_PREFIX)),
+  ]
   const plan = planPrune({
-    listing: [
-      ...(await deps.listKeys(OBJECTS_PREFIX)),
-      ...(await deps.listKeys(VERSIONS_PREFIX)),
-    ],
+    listing: listed.map((object) => object.key),
     manifest: prior.manifest,
     maxShare: options.maxShare,
     now,
+    sizes: new Map(
+      listed.flatMap((object) =>
+        object.size === null ? [] : [[object.key, object.size] as const],
+      ),
+    ),
   })
   await mkdir(options.out, { recursive: true })
   const file = path.join(options.out, 'prune-plan.json')
@@ -2081,7 +2191,9 @@ export async function prune(options: {
   // written, and a backup run that failed records nothing: the manifest
   // alone cannot say. The references read for this run can.
   const named = new Set(options.references?.map((ref) => ref.pathname))
-  const again = plan.candidates.filter((c) => named.has(c.pathname)).length
+  const again = new Set(
+    plan.candidates.map((c) => c.pathname).filter((p) => named.has(p)),
+  ).size
   if (again > 0) {
     throw new PublicError(
       `a database names ${again} of the planned files again: run the backup, then plan again; nothing was deleted`,
@@ -2194,7 +2306,7 @@ async function main(argv: string[]): Promise<number> {
       apply,
       deps: {
         latestManifest: () => latestManifest(deps),
-        listKeys: deps.listKeys,
+        listObjects: deps.listObjects,
         loadDelete: loadPruneDelete(bucket),
         r2Head: deps.r2Head,
         r2PutCreateOnly: deps.r2PutCreateOnly,
