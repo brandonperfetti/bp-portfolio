@@ -12,6 +12,37 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2027.01.01
+
+React moves to 19.3.1, and production dependency advisories drop from 18
+to 8. bpOS's deploy hook now covers every collection bpOS reads, and the
+media backup gains a 90-day prune that is run by hand.
+
+Release PR [#661](https://github.com/brandonperfetti/bp-portfolio/pull/661) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2027.01.01).
+
+**Developers**
+
+- **React 19.3.1.** `react`, `react-dom` and `react-is` move from 19.2.9,
+  with their types and `scheduler` 0.28.0. No source changed (#652, #534).
+- **Patched dependencies, the rest recorded.** Nine packages move to patched
+  releases, so `pnpm audit --prod` drops from 18 advisories to 8, and
+  high-severity ones from 6 to 3. `docs/SECURITY.md` lists each one left
+  with where it runs and what would clear it (#655, #649).
+- **The bpOS deploy follows every collection it reads.** Saves and deletes
+  on Work History, Tech Stack, Uses and Tags now queue the same debounced
+  bpOS rebuild that projects, posts and certifications do. A bulk operation
+  queues one job instead of one per row. A failed queue write undoes only its
+  own work. Nothing fires while `BPOS_DEPLOY_HOOK_URL` is unset, and it is
+  unset in every environment (#654, #569, #650).
+- **The media backup can be pruned, by hand.** Each manifest records when a
+  file stopped being named. `prune` writes a plan of copies unnamed for 90
+  days and deletes nothing. `prune --apply` deletes exactly that plan, under
+  its own key pair, which has not been issued. A file that changed while it
+  was backed up has all its copies pruned together, the recorded one last.
+  The runbook is `docs/MAINTENANCE.md` § Media backups (#656, #659, #642,
+  #657).
+
 ## v2026.12.25
 
 Cover ingest now accepts image URLs from the BP Portfolio Cloudinary account
