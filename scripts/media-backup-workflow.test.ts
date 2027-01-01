@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
@@ -197,11 +197,79 @@ describe('scripts/media-backup-references.sql storage coordinates (#339)', () =>
   })
 })
 
+describe('media-backup.yml never prunes (#642)', () => {
+  it('runs backup and check only, and holds no prune credential', () => {
+    const commands = code.match(/node scripts\/media-backup\.ts (\S+)/g) ?? []
+    expect(commands).toEqual([
+      'node scripts/media-backup.ts backup',
+      'node scripts/media-backup.ts check',
+    ])
+    expect(code).not.toMatch(/\bprune\b|--apply|MEDIA_PRUNE_/)
+  })
+
+  it('is the only workflow that runs the media backup script', () => {
+    const dir = path.join(repoRoot, '.github/workflows')
+    const others = readdirSync(dir).filter(
+      (name) => name !== 'media-backup.yml',
+    )
+    expect(others.length).toBeGreaterThan(0)
+    for (const name of others) {
+      const text = readFileSync(path.join(dir, name), 'utf8')
+      expect(text, name).not.toMatch(/media-backup[\w-]*\.ts|MEDIA_PRUNE_/)
+    }
+  })
+
+  it('has no package script that could run it for a workflow', () => {
+    const { scripts } = JSON.parse(
+      readFileSync(path.join(repoRoot, 'package.json'), 'utf8'),
+    ) as { scripts: Record<string, string> }
+    expect(
+      Object.entries(scripts).filter(([name, command]) =>
+        /media-backup|prune/.test(`${name} ${command}`),
+      ),
+    ).toEqual([])
+  })
+})
+
 describe('scripts/media-backup.ts writes (#328)', () => {
   it('makes every R2 write create-only and never deletes', () => {
     expect(script).toContain("'--if-none-match',\n        '*',")
     expect(script.match(/'put-object'/g)).toHaveLength(1)
     expect(script).not.toMatch(/delete-object|'rm'|s3 rm|copy-object/)
+  })
+
+  it("deletes only from the prune's own file, which only an applied prune loads (#642)", () => {
+    const removal = readFileSync(
+      path.join(repoRoot, 'scripts/media-backup-prune-delete.ts'),
+      'utf8',
+    )
+    expect(removal.match(/'delete-object'/g)).toHaveLength(1)
+    expect(removal).not.toMatch(/put-object|copy-object|'rm'|s3 rm/)
+
+    // One place builds the module's URL and imports it: `loadPruneDelete`,
+    // which `main` hands the prune command as its `loadDelete`. Any other
+    // mention, static or dynamic, on one line or several, changes these
+    // counts. What the command does before it calls `loadDelete`, and which
+    // environment the loader gives the delete, are proven by running them
+    // (`media-backup-prune.test.ts`).
+    const inCode = script
+      .split('\n')
+      .filter((line) => !/^\s*(\/\*\*|\*|\/\/)/.test(line))
+      .join('\n')
+    expect(inCode.split('media-backup-prune-delete')).toHaveLength(2)
+    expect(script.split('media-backup-prune-delete')).toHaveLength(3)
+    const start = inCode.indexOf('export function loadPruneDelete(')
+    expect(start).toBeGreaterThan(-1)
+    const loader = inCode.slice(start, inCode.indexOf('\n}\n', start))
+    expect(loader).toContain("'./media-backup-prune-delete.ts'")
+    expect(loader).toContain('await import(removal.href)')
+    expect(loader).toContain('return r2Delete(bucket, env)')
+    expect(loader).not.toContain('process.env')
+    expect(inCode.match(/\bimport\(/g)).toHaveLength(2)
+    expect(inCode.match(/\.loadDelete\(/g)).toHaveLength(1)
+    // Its definition, and the one use in `main`.
+    expect(inCode.match(/\bloadPruneDelete\(/g)).toHaveLength(2)
+    expect(inCode).toContain('loadDelete: loadPruneDelete(bucket),')
   })
 
   it('never prints a bucket URI or a manifest key (re-review of 4a68be9, finding 5)', () => {

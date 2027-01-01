@@ -189,9 +189,10 @@ describe('revalidation surfaces (#207)', () => {
     // The home Resume card reads the collection DIRECTLY rather than through a
     // `workHistoryCard` block, so no derivation can find it: `/` has to stay
     // hard-coded, and dropping it would trade one stale surface for another.
-    // The counts pin that neither array lost a hook while gaining an argument.
-    expect(WorkHistory.hooks?.afterChange).toHaveLength(2)
-    expect(WorkHistory.hooks?.afterDelete).toHaveLength(2)
+    // The counts pin that neither array lost a hook while gaining an argument:
+    // the purge, the Corvus embeddings, and the bpOS deploy (#569).
+    expect(WorkHistory.hooks?.afterChange).toHaveLength(3)
+    expect(WorkHistory.hooks?.afterDelete).toHaveLength(3)
 
     // And the arguments, which is where the regression would actually live.
     expect(revalidateCalls).toContainEqual([

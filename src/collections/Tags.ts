@@ -4,6 +4,10 @@ import { anyone } from '@/access/anyone'
 import { authenticated } from '@/access/authenticated'
 import { slugField } from '@/fields/slug'
 import {
+  queueBposDeployOnDraftlessChange,
+  queueBposDeployOnDraftlessDelete,
+} from '@/hooks/queueBposDeployHook'
+import {
   revalidateCollectionTag,
   revalidateCollectionTagDelete,
 } from '@/hooks/revalidateCollection'
@@ -32,7 +36,14 @@ export const Tags: CollectionConfig = {
   // without these, a rename stays stale until an unrelated post edit
   // (fresh-eyes review 2026-08, m1).
   hooks: {
-    afterChange: [revalidateCollectionTag('posts', ['/articles'])],
-    afterDelete: [revalidateCollectionTagDelete('posts', ['/articles'])],
+    afterChange: [
+      revalidateCollectionTag('posts', ['/articles']),
+      // A renamed tag changes the tag titles bpOS shows on a post (#569).
+      queueBposDeployOnDraftlessChange,
+    ],
+    afterDelete: [
+      revalidateCollectionTagDelete('posts', ['/articles']),
+      queueBposDeployOnDraftlessDelete,
+    ],
   },
 }

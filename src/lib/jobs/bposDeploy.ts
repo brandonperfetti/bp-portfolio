@@ -5,9 +5,12 @@ import type { Payload, PayloadRequest, TaskConfig } from 'payload'
  * The Payload task that asks bpOS to rebuild its static snapshot (#569).
  *
  * @remarks bpOS (the macOS-style portfolio) reads this site's published
- * Projects, Posts, Certifications and Identity at build time, so an edit
- * reaches it only on its next deploy. A publish queues this task; the
- * scheduled-publishes clock runs it (`/api/scheduled-publishes`).
+ * Projects, Posts (with their tag titles) and Certifications, its Work
+ * History, Tech Stack and Uses, and the Identity and Site Settings globals at
+ * build time, so an edit reaches it only on its next deploy. A change readers
+ * are served to any of those queues this task
+ * (`src/hooks/queueBposDeployHook.ts`); the scheduled-publishes clock runs it
+ * (`/api/scheduled-publishes`).
  */
 export const BPOS_DEPLOY_TASK = 'deployBpos'
 
@@ -137,12 +140,61 @@ export const bposDeployTask: TaskConfig<{
 }
 
 /**
+ * The last queue write asked for on each open save transaction, so the next
+ * one on it waits its turn. Keyed by the adapter's session object, which goes
+ * when the transaction ends.
+ */
+const queueTurns = new WeakMap<object, Promise<unknown>>()
+
+/** When a queued or joined job may run: the settle interval from now. */
+const SETTLED = `now() + make_interval(secs => ${BPOS_DEPLOY_SETTLE_MS / 1000})`
+
+/**
+ * Join a waiting job, or insert one: one statement, so no other call on the
+ * connection can run between the check and the insert. Its values are this
+ * module's constants, so it can sit in a `DO` block, which takes no
+ * parameters.
+ */
+const QUEUE_STATEMENT = `
+  WITH waiting AS (
+    UPDATE payload_jobs
+       SET wait_until = greatest(coalesce(wait_until, now()), ${SETTLED}),
+           updated_at = now()
+     WHERE task_slug = '${BPOS_DEPLOY_TASK}'
+       AND completed_at IS NULL
+       AND has_error IS NOT TRUE
+       AND processing IS NOT TRUE
+    RETURNING id
+  )
+  INSERT INTO payload_jobs (input, task_slug, queue, wait_until)
+  SELECT '{}'::jsonb, '${BPOS_DEPLOY_TASK}', 'default', ${SETTLED}
+   WHERE NOT EXISTS (SELECT 1 FROM waiting)`
+
+/**
+ * The queue write inside an open save transaction: the lock and the statement
+ * in one `DO` block, whose exception handler undoes its own work and nothing
+ * else, and records the outcome for the next read. `OTHERS` does not match
+ * `query_canceled` (a statement timeout or a cancel request), so the handler
+ * names it: uncaught, a cancel would end the whole save.
+ */
+const QUEUE_IN_SAVE = sql.raw(`DO $bpos$
+BEGIN
+  PERFORM pg_advisory_xact_lock(569, 0);
+  ${QUEUE_STATEMENT};
+  PERFORM set_config('bpos.queue_outcome',
+    CASE WHEN FOUND THEN 'queued' ELSE 'joined' END, true);
+EXCEPTION WHEN query_canceled OR OTHERS THEN
+  PERFORM set_config('bpos.queue_outcome', 'failed', true);
+END
+$bpos$`)
+
+/**
  * Queue one bpOS deploy, unless one is already waiting (#569).
  *
  * @param payload - The Payload instance.
  * @param req - The save's request, whose transaction the job joins.
  * @returns `true` when this call queued the job; `false` when the hook is
- *   unset or a job was already waiting.
+ *   unset or a job was already waiting. Throws when the write failed.
  *
  * @remarks **The debounce.** Waiting means not done, not failed for good and
  * not running. Every publish until the clock next runs finds the one job and
@@ -155,12 +207,22 @@ export const bposDeployTask: TaskConfig<{
  * one, is written in the transaction of the save that asked for it, so no run
  * can see it until that save commits, however long the save takes, and a save
  * that is rolled back takes it with it. A run that finds a waiting job held by
- * an open save waits for that save's row lock. The write sits in a savepoint,
- * so a failure here is caught by the hook and leaves the save's transaction
- * usable. The lock is the transaction's, so concurrent saves queue one after
- * another here until each commits: the owner's saves are few. A save with no
- * transaction has already committed by the time its hook runs, and the job
- * gets a transaction of its own.
+ * an open save waits for that save's row lock. The lock is the transaction's,
+ * so concurrent saves queue one after another here until each commits: the
+ * owner's saves are few. A save with no transaction has already committed by
+ * the time its hook runs, and the job gets a transaction of its own.
+ *
+ * **A failure undoes this write only.** Inside a save's transaction the
+ * write is one `DO` block with its own exception handler: Postgres rolls back
+ * the block's work alone, and leaves the transaction usable. A savepoint
+ * would not do: a bulk edit or delete runs every row's hooks and writes at
+ * once on one connection, so a sibling row's content write could be sent
+ * between the savepoint and the failure, and rolling back to the savepoint
+ * would undo it while the bulk call reported success. One statement leaves
+ * no such window. The calls also take turns ({@link queueTurns}), so the
+ * outcome each reads back is its own, and a failed call costs only its own
+ * row's write: the next row's call queues the job (#650, measured on
+ * Postgres).
  *
  * The row is written as the schedule runner writes its own
  * (`scheduledPublishes.ts`): Payload's `jobs.queue` cannot take part in this
@@ -173,33 +235,33 @@ export const queueBposDeploy = async (
   if (!bposDeployHookUrl()) return false
   const adapter = payload.db as unknown as PostgresAdapter
   const id = req?.transactionID ? await req.transactionID : undefined
-  // The save's open session, as `reportFailedCommits` reads it; nested, its
-  // `transaction` is a savepoint.
-  const session = id == null ? undefined : adapter.sessions[id]?.db
-  const db = (session ?? adapter.drizzle) as Pick<
-    PostgresAdapter['drizzle'],
-    'transaction'
-  >
-  const settled = sql`now() + make_interval(secs => ${BPOS_DEPLOY_SETTLE_MS / 1000})`
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT ${QUEUE_LOCK}`)
-    // A waiting job covers this change too: the later start, like a new job,
-    // is seen only once this save commits.
-    const { rows: waiting } = await tx.execute(sql`
-      UPDATE payload_jobs
-         SET wait_until = greatest(coalesce(wait_until, now()), ${settled}),
-             updated_at = now()
-       WHERE task_slug = ${BPOS_DEPLOY_TASK}
-         AND completed_at IS NULL
-         AND has_error IS NOT TRUE
-         AND processing IS NOT TRUE
-      RETURNING id`)
-    if (waiting.length > 0) return false
-    await tx.execute(sql`
-      INSERT INTO payload_jobs (input, task_slug, queue, wait_until)
-      VALUES ('{}'::jsonb, ${BPOS_DEPLOY_TASK}, 'default', ${settled})`)
-    return true
-  })
+  // The save's open session, as `reportFailedCommits` reads it.
+  const open = id == null ? undefined : adapter.sessions[id]
+  if (!open) {
+    return adapter.drizzle.transaction(async (tx) => {
+      await tx.execute(sql`SELECT ${QUEUE_LOCK}`)
+      const { rows } = await tx.execute(
+        sql.raw(`${QUEUE_STATEMENT} RETURNING id`),
+      )
+      return rows.length > 0
+    })
+  }
+  const db = open.db as Pick<PostgresAdapter['drizzle'], 'execute'>
+  const write = async () => {
+    await db.execute(QUEUE_IN_SAVE)
+    const { rows } = await db.execute(
+      sql`SELECT current_setting('bpos.queue_outcome', true) AS outcome`,
+    )
+    const outcome = (rows[0] as { outcome?: string } | undefined)?.outcome
+    if (outcome === 'failed') {
+      throw new Error('the bpOS queue statement failed')
+    }
+    return outcome === 'queued'
+  }
+  // After the write before it on this transaction, whether or not it failed.
+  const turn = (queueTurns.get(open) ?? Promise.resolve()).then(write, write)
+  queueTurns.set(open, turn)
+  return turn
 }
 
 /** What one run of the deploy did, in counts: the caller's log is public. */

@@ -296,7 +296,10 @@ that appears there and not here has not been assessed.
   (dropping the 1.26.0 pin for another affected version is not enough).
 
 Residual advisories that cannot be fixed today are tracked in #100, not here:
-each is dev-only, non-exploitable in this usage, or has no published fix; how
-they may be handled is `docs/SECURITY.md` § Dependency advisories. `pnpm audit` / `pnpm audit --prod` is the
+each is dev-only, non-exploitable in this usage, or has no fix inside its
+requester's declared range. The table of every one `pnpm audit` still
+reports, with where each runs and its exit, and the rules for handling one,
+are in `docs/SECURITY.md` § Dependency advisories (last pass: 2026-12-28,
+#649). `pnpm audit` / `pnpm audit --prod` is the
 check; the wave-1 remediation (36 of 44 advisories) lives in the scoped
 `pnpm-workspace.yaml` overrides.
