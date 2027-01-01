@@ -231,6 +231,12 @@
   around its 10:23 UTC schedule. A run in flight that names a file again
   records the very copy the plan is about to delete, and the apply cannot
   see a run that has not yet written its manifest.
+  **Restore no database and change no media reference between writing the
+  `--refs` files and the end of the apply.** The apply reads the references
+  once, before it plans. A production or staging restore started after that
+  read can name a planned file again, and the apply would still delete its
+  copies. The case above, a file named and dropped between two runs, is
+  the one a 30-day dump can name.
   To delete, write each database's references afresh, as the workflow
   does (production and staging, `scripts/media-backup-references.sql`), and
   run it again with `--apply --expect <the id the plan printed>`, a
