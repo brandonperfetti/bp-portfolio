@@ -147,8 +147,9 @@ one set, version-locked.
   Build chart rule with a real Mermaid parser (`docs/AI.md`). Until #651 the
   test reached the `mermaid` 11 that Streamdown 2.5.0 depended on;
   Streamdown 2.6.0 and later depend on none. 12, not 11: every `mermaid` 11
-  release declares `katex ^0.16.47`, affected by GHSA-238p-pmpm-9mq7 (#370),
-  while 12.4.1 declares `^0.18.0`, which resolves past the 0.18.2 fix.
+  release declares a `katex` `^0.16` range (11.17.x: `^0.16.47`), which
+  excludes the 0.18.2 fix for GHSA-238p-pmpm-9mq7 (#370), while 12.4.1
+  declares `^0.18.0`, which resolves past it.
   Every case in the suite holds on 12.4.1.
 
 ## Observability

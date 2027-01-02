@@ -173,6 +173,30 @@ afterEach(() => {
 
 const FOOTNOTE = '\n\nSee notes[^1].\n\n[^1]: From Build.'
 
+/**
+ * The footnote's reference and its back link each point at an element on the
+ * page (#651). Under Streamdown 2.5.0 sanitize doubled the `user-content-`
+ * prefix on the notes' ids while the links kept one, so neither link reached
+ * anything; 2.8.4's `undoubleClobberPrefix`, which `CORVUS_REHYPE_PLUGINS`
+ * keeps, repairs it.
+ */
+function expectFootnoteLinksReachTheirTargets() {
+  const links = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[data-footnote-ref], [data-footnote-backref]',
+    ),
+  )
+  expect(links.length).toBeGreaterThanOrEqual(2)
+  for (const link of links) {
+    const href =
+      link.getAttribute('href') ?? link.getAttribute('data-href') ?? ''
+    expect(href.startsWith('#')).toBe(true)
+    expect(
+      document.getElementById(decodeURIComponent(href.slice(1))),
+    ).not.toBeNull()
+  }
+}
+
 /** Renders the chat and sends one message, so the fixture response streams. */
 async function ask() {
   render(
@@ -355,6 +379,7 @@ describe('a code block that stays visible when a footnote ends the reply (#617)'
       expect(copyCode.isConnected).toBe(true)
       expect(blockCopyCode()).toBe(copyCode)
       expect(document.activeElement).toBe(copyCode)
+      expectFootnoteLinksReachTheirTargets()
     },
   )
 

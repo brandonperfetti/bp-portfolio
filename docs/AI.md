@@ -1649,7 +1649,9 @@ focused, for an `sh` block, an unrelated Mermaid flowchart, an `sh` block
 beside a copy hidden in the same commit, the second of two identical `sh`
 blocks, a Mermaid block from model HTML beside a copy that goes, and an `sh`
 block whose text grew from `pnpm` to `pnpm test` (in an ordinary reply and in
-a Build reply); when the first of two identical charts is hidden and the
+a Build reply), and that the footnote's reference and back link each reach
+an element on the page (they did not on 2.5.0, #651); when the first of two
+identical charts is hidden and the
 second, with fence metadata, stays, focus moves to the source link; and the
 chart that is a copy until its last line stays shown, with focus on its
 button. `useReplyFocusRescue.test.tsx` proves the equivalent-control branch
