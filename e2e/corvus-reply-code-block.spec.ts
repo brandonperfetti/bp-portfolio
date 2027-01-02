@@ -8,10 +8,13 @@ import { interactUntil } from './support/hydration'
  *
  * @remarks Tailwind builds only the classes it finds in this repository, and
  * it does not scan Streamdown's files, so a Streamdown class the app never
- * uses itself has no CSS. Streamdown 2.8.4 sets the code block's actions at
- * `absolute top-2 right-2`; with no `right-2` rule the actions sat at the
- * block's left edge, over the label, in both themes. `src/styles/tailwind.css`
- * generates `right-2` on purpose. jsdom lays nothing out, so only a real
+ * uses itself has no CSS. Streamdown 2.8.4 places the code block's actions
+ * `absolute`, with the right inset utility at step 2; with no rule for that
+ * utility the actions sat at the block's left edge, over the label, in both
+ * themes. `src/styles/tailwind.css` generates it with `@source inline(…)`.
+ * The class is not spelled out in this file on purpose: Tailwind reads this
+ * file for class names too, and a mention here would build the rule itself,
+ * so this check could never fail. jsdom lays nothing out, so only a real
  * browser can check the placement.
  *
  * `/api/ai/chat` is answered in the browser with one reply in the AI SDK's v1
@@ -62,6 +65,10 @@ for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme })
     await page.addInitScript((t) => localStorage.setItem('theme', t), theme)
     await openReply(page)
+    // The theme really landed: next-themes puts `dark` on <html> in dark only.
+    if (theme === 'dark')
+      await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+    else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
 
     const block = page.locator('[data-streamdown="code-block"]').last()
     const label = block.locator('[data-streamdown="code-block-header"] span')

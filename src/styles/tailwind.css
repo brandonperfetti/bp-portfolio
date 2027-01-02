@@ -11,9 +11,12 @@
 
 /* Streamdown (#651). Tailwind scans this repository, not node_modules, so a
  * class only Streamdown uses gets no CSS. Streamdown 2.8.4 places a code
- * block's Download and Copy buttons at `absolute top-2 right-2`; with no
- * `right-2` rule they sat at the block's left edge, over the language label.
- * `e2e/corvus-reply-code-block.spec.ts` checks the placement. Only this class
+ * block's Download and Copy buttons `absolute`, with the right inset utility
+ * below; with no rule for it they sat at the block's left edge, over the
+ * language label. `e2e/corvus-reply-code-block.spec.ts` checks the placement.
+ * Keep the class name out of every other file, comments and docs included:
+ * Tailwind reads them for class names, and a mention would build the rule
+ * without this line, so the check could not catch its loss. Only this class
  * is generated, not all of Streamdown's: the rest were never built, and
  * adding them would change how every reply looks. */
 @source inline('right-2');

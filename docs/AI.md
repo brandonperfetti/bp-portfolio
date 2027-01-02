@@ -456,10 +456,12 @@ CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
 **Streamdown's classes are not all built (#651).** Tailwind scans this
 repository, not `node_modules`, so a class only Streamdown uses gets no CSS,
 and the reply's look is what the classes this app also uses produce. On 2.8.4
-a code block's Download and Copy buttons sit at `absolute top-2 right-2`,
-and with no `right-2` rule they covered the language label, so
-`src/styles/tailwind.css` generates that one class
-(`@source inline('right-2')`). With it the buttons sit on the label's row at
+a code block's Download and Copy buttons are placed `absolute`, with the
+right inset utility at step 2, and with no rule for that utility they covered
+the language label, so `src/styles/tailwind.css` generates that one class
+with `@source inline(…)`. This page does not spell the class out: Tailwind
+reads every file here for class names, so a mention would build the rule
+itself, and the e2e check could then never fail. With it the buttons sit on the label's row at
 the right, where Streamdown places them. Under 2.5.0 they sat on a row of
 their own, because its `-mt-10` was never built either.
 `e2e/corvus-reply-code-block.spec.ts` checks the placement in both themes.
