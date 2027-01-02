@@ -12,6 +12,7 @@ import {
   describe,
   expect,
   it,
+  type MockInstance,
   vi,
 } from 'vitest'
 
@@ -699,13 +700,16 @@ describe.skipIf(!connectionString)(
           connection ??= acquired
         }
         db.pool.on('acquire', onAcquire)
-        const key = (await db.beginTransaction())!
-        db.pool.off('acquire', onAcquire)
-        const session = db.sessions[key].db
+        let key: number | string
+        try {
+          key = (await db.beginTransaction())!
+        } finally {
+          db.pool.off('acquire', onAcquire)
+        }
         const siblingWrite = `UPDATE tags SET slug_lock = false WHERE id = ${Number(id)}`
-        const handed = vi.spyOn(connection!, 'query')
+        let connectionQuery: MockInstance<PoolClient['query']> | undefined
         const handedToDriver = (text: string) =>
-          handed.mock.calls.some(
+          (connectionQuery?.mock.calls ?? []).some(
             ([query]) =>
               (typeof query === 'string'
                 ? query
@@ -715,6 +719,12 @@ describe.skipIf(!connectionString)(
         let sibling: Promise<string> = Promise.resolve('unsent')
         let committed = false
         try {
+          expect(
+            connection,
+            "the save's connection is checked out",
+          ).toBeDefined()
+          connectionQuery = vi.spyOn(connection!, 'query')
+          const session = db.sessions[key].db
           const { rows: backend } = await session.execute(
             'SELECT pg_backend_pid() AS pid',
           )
@@ -725,9 +735,10 @@ describe.skipIf(!connectionString)(
             "the save's connection",
           ).toBe(true)
           // The queue write is blocked on the holder's lock: the save's
-          // session waits, ungranted, on the queue's advisory key. Checked,
-          // not assumed, so a slow runner cannot release the lock before the
-          // write reaches it (#662).
+          // session waits, ungranted, on the queue's advisory key, (569, 0)
+          // as `QUEUE_LOCK` in bposDeploy.ts takes it. Checked, not assumed,
+          // so a slow runner cannot release the lock before the write reaches
+          // it (#662).
           const waitsOnQueueLock = () =>
             vi.waitFor(
               async () => {
@@ -779,7 +790,7 @@ describe.skipIf(!connectionString)(
           await db.commitTransaction(key)
           committed = true
         } finally {
-          handed.mockRestore()
+          connectionQuery?.mockRestore()
           // Ending the holder frees the lock, so a waiting write can finish
           // and a failed run does not leave the save's transaction open.
           await holder.end()
@@ -798,6 +809,7 @@ describe.skipIf(!connectionString)(
         expect(rows).toEqual([{ slug_lock: false }])
         expect(await jobs()).toEqual([])
       },
+      // Room for the three bounded waits above, 5 s each, on a slow runner.
       20_000,
     )
 

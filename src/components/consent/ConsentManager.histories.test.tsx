@@ -313,7 +313,7 @@ function holdDigests() {
     async releaseAll() {
       spy.mockRestore()
       await act(async () => {
-        // Releasing one twice is harmless: its promise has already settled.
+        // One released already only computes a digest again, unread.
         for (const resolve of held) resolve()
       })
       await settle()
@@ -399,12 +399,20 @@ afterEach(async () => {
   // Let every save this test's pages started finish, so none writes into the
   // next test's storage (#653). A digest still held would keep its save
   // waiting forever, so those are released first.
-  for (const hold of digestHolds.splice(0)) await hold.releaseAll()
-  while (pendingSaves.size > 0) {
-    await act(async () => {
-      await Promise.allSettled([...pendingSaves])
-    })
+  try {
+    for (const hold of digestHolds.splice(0)) await hold.releaseAll()
+    while (pendingSaves.size > 0) {
+      await act(async () => {
+        await Promise.allSettled([...pendingSaves])
+      })
+    }
+  } finally {
+    afterEachCleanup()
   }
+})
+
+/** The rest of `afterEach`, run even when a save's wait fails. */
+function afterEachCleanup(): void {
   impl = 'change'
   tagObserver.disconnect()
   cleanup()
@@ -422,7 +430,7 @@ afterEach(async () => {
   delete win[`ga-disable-${GA_ID}`]
   delete win.dataLayer
   delete win.gtag
-})
+}
 
 describe('#375 histories — fresh loads', () => {
   history(
@@ -1108,10 +1116,7 @@ describe('#375 histories — explicit choices after an automatic grant', () => {
         throw new Error('gtag is broken')
       }
       let rejection: unknown = null
-      const store = page.store as unknown as {
-        getState: () => StoreState
-        setState: (partial: Partial<StoreState>) => void
-      }
+      const store = page.store
       const save = store.getState().saveConsents
       act(() =>
         store.setState({
