@@ -61,6 +61,8 @@ Its route does not call Clerk or the provider.
   Build activity eval's bpOS case fails any heading, table, code block, raw
   HTML, image or nested list in the parsed reply. It is a prompt line, not a
   plain-text mode, so bpOS keeps its renderer for anything that slips through.
+- Chat Turnstile applies to a bpOS request exactly as to a main-site one.
+  Don't arm it until bpOS sends tokens (§ Guardrails, Turnstile, #658).
 
 ## The host page (#217 phase 2, 2026-11-25)
 
@@ -160,6 +162,20 @@ multi-turn check on a preview, not something the stub can show.
   abuse; soak-test armed on staging first. Client flow:
   `useTurnstileToken` (invisible, fresh single-use token per request,
   degrades to `null` when blocked so the server stays the decider).
+  **bpOS gets the same check, with no exemption (#658, Brandon
+  2026-12-29).** A bpOS-origin request reaches the same Turnstile block in
+  `route.ts`, and bpOS sends its own token from the same widget
+  (brandonperfetti/bp-os#2). So arming chat takes three things together:
+  both flags `'true'`, bp-os#2 live on bpOS, and the deployment's widget
+  allowing `bpos.brandonperfetti.com` and
+  `staging.bpos.brandonperfetti.com`. Without all three, every bpOS chat,
+  signed-in ones included, gets HTTP 403. A widget hostname also allows
+  its subdomains, so production's widget (`bp-portfolio-prod`, listing
+  `brandonperfetti.com`) covers both. The staging widget (`bp-portfolio`,
+  listing `staging.brandonperfetti.com`) covers neither: a bpOS host
+  chatting against a staging deployment with the check armed needs its
+  hostname added there. `route.test.ts` pins the shared check for both
+  origins.
 - Responses degrade with friendly copy when limited/disabled — keep that UX.
 
 ## Links in a reply (#144)

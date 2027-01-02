@@ -299,6 +299,13 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
   // visitors — so enforcement waits for observed abuse, one env flip away.
   // Keep TURNSTILE_PROTECT_CHAT and NEXT_PUBLIC_TURNSTILE_PROTECT_CHAT in
   // lockstep: server-on/client-off 403s every message.
+  //
+  // bpOS-origin requests (#573) run this same check, with no exemption
+  // (#658, Brandon 2026-12-29): bpOS renders the same widget and sends its
+  // own `turnstileToken`. So arming chat also needs bpOS's token support
+  // (brandonperfetti/bp-os#2) live on bpOS, and this deployment's widget
+  // allowing the bpOS hostnames (docs/AI.md § Guardrails). Arm it before
+  // that and every bpOS chat, signed-in ones included, gets this 403.
   if (process.env.TURNSTILE_PROTECT_CHAT === 'true') {
     const token = (raw as { turnstileToken?: unknown })?.turnstileToken
     const turnstile = await verifyRequestTurnstileToken({

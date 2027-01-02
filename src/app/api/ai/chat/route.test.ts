@@ -601,6 +601,127 @@ describe('bpOS chat (#573)', () => {
   })
 })
 
+describe('chat Turnstile checks a bpOS request like a main-site one (#658)', () => {
+  const bposOrigin = 'https://bpos.brandonperfetti.com'
+  const siteverify = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
+  const goodToken = 'fixture-verifying-token'
+  const fetchMock = vi.fn()
+
+  // The two ways a request reaches `runCorvusChat`: the main site's
+  // same-origin call, and an allowlisted bpOS origin (#573).
+  const callers = [
+    {
+      name: 'main site',
+      origin: 'https://brandonperfetti.com',
+      corsOrigin: null,
+    },
+    { name: 'bpOS', origin: bposOrigin, corsOrigin: bposOrigin },
+  ] as const
+
+  function request(origin: string, turnstileToken?: string) {
+    return new Request('https://brandonperfetti.com/api/ai/chat', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...validBody,
+        ...(turnstileToken !== undefined && { turnstileToken }),
+      }),
+    })
+  }
+
+  beforeEach(async () => {
+    vi.stubEnv('BPOS_CORVUS_ALLOWED_ORIGINS', bposOrigin)
+    vi.stubEnv('BPOS_CORVUS_OPENAI_API_KEY', 'fixture-bpos-key')
+    vi.stubEnv('BPOS_CORVUS_CLERK_ISSUER', 'https://clerk.brandonperfetti.com')
+    vi.stubEnv('TURNSTILE_SECRET_KEY', 'fixture-turnstile-secret')
+    getBposSessionMock.mockResolvedValue({ kind: 'anonymous' })
+    createBposOpenAIMock.mockReturnValue(
+      Object.assign(
+        vi.fn(() => ({ modelId: 'bpos-fixture-model' })),
+        {
+          embeddingModel: vi.fn(() => ({ modelId: 'bpos-fixture-embedding' })),
+        },
+      ),
+    )
+    embedQueryMock.mockResolvedValue([0.1])
+    // The real verifier, so the test covers what it sends to Cloudflare and
+    // how it reads the answer. Only `siteverify` itself is a fixture.
+    const actual = await vi.importActual<
+      typeof import('@/lib/security/guardrails')
+    >('@/lib/security/guardrails')
+    verifyRequestTurnstileTokenMock.mockImplementation(
+      actual.verifyRequestTurnstileToken,
+    )
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url !== siteverify) throw new Error(`unexpected fetch: ${url}`)
+      const form = new URLSearchParams(String(init.body))
+      return Response.json({ success: form.get('response') === goodToken })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  describe.each(callers)('$name', ({ origin, corsOrigin }) => {
+    it('refuses a request with no token once the check is on', async () => {
+      vi.stubEnv('TURNSTILE_PROTECT_CHAT', 'true')
+
+      const response = await POST(request(origin))
+
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({
+        error: 'Verification failed. Please refresh and try again.',
+      })
+      // bpOS can read the refusal: it keeps its CORS header.
+      expect(response.headers.get('Access-Control-Allow-Origin')).toBe(
+        corsOrigin,
+      )
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(streamTextMock).not.toHaveBeenCalled()
+      expect(incrementAnonFreeMessageCountMock).not.toHaveBeenCalled()
+    })
+
+    it('refuses a token that Cloudflare does not verify', async () => {
+      vi.stubEnv('TURNSTILE_PROTECT_CHAT', 'true')
+
+      const response = await POST(request(origin, 'fixture-rejected-token'))
+
+      expect(response.status).toBe(403)
+      expect(fetchMock).toHaveBeenCalledOnce()
+      expect(streamTextMock).not.toHaveBeenCalled()
+    })
+
+    it('lets a verifying token past the check', async () => {
+      vi.stubEnv('TURNSTILE_PROTECT_CHAT', 'true')
+
+      const response = await POST(request(origin, goodToken))
+
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Access-Control-Allow-Origin')).toBe(
+        corsOrigin,
+      )
+      expect(fetchMock).toHaveBeenCalledOnce()
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+      const form = new URLSearchParams(String(init.body))
+      expect(form.get('secret')).toBe('fixture-turnstile-secret')
+      expect(form.get('response')).toBe(goodToken)
+      expect(form.get('remoteip')).toBe(ANON_IP)
+      expect(streamTextMock).toHaveBeenCalledOnce()
+    })
+
+    it('asks for no token while the check is off', async () => {
+      const response = await POST(request(origin))
+
+      expect(response.status).toBe(200)
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(verifyRequestTurnstileTokenMock).not.toHaveBeenCalled()
+      expect(streamTextMock).toHaveBeenCalledOnce()
+    })
+  })
+})
+
 describe('POST /api/ai/chat — Build showcase tools', () => {
   it('keeps the retrieval-only route when the service credential is unset', async () => {
     expect((await POST(makeRequest(validBody))).status).toBe(200)
