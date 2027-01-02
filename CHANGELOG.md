@@ -12,6 +12,40 @@ Each version is an annotated tag on that release's merge commit.
 here; each one's release PR body is its record. How an entry is written and
 when the tag is made: [`docs/WORKFLOW.md` § Releases](docs/WORKFLOW.md#releases).
 
+## v2027.01.02
+
+Corvus replies now render with Streamdown 2.8.4. Footnote links reach their
+notes, and the `katex` advisory leaves the production tree. Three tests no
+longer depend on timing.
+
+Release PR [#666](https://github.com/brandonperfetti/bp-portfolio/pull/666) ·
+[tag](https://github.com/brandonperfetti/bp-portfolio/releases/tag/v2027.01.02).
+
+**Visitors**
+
+- **Footnote links in a Corvus reply reach their notes.** Before, each one
+  pointed at an id the page did not have (#665, #651).
+- **A code block's Copy and Download buttons sit beside its language
+  label.** Each code block in a reply is one row shorter (#665, #651).
+
+**Developers**
+
+- **Streamdown 2.8.4, inside the declared `^2.5.0`.** Streamdown no longer
+  depends on `mermaid`, so `mermaid` and `katex` leave the production tree
+  and Dependabot alert #370 clears. The duplicate Build chart rules are still
+  checked against a real Mermaid parser, a `mermaid` 12 devDependency
+  (#665, #651).
+- **bpOS chat gets the same Turnstile check as the main site.** The chat
+  route and `docs/AI.md` record that turning the check on needs both flags
+  together and brandonperfetti/bp-os#2 live on bpOS. Tests pin it for
+  bpOS-origin requests, signed in or not. Nothing changes while the check is
+  off, and it is off in production (#663, #658).
+- **Two tests wait on events instead of time.** The bpOS deploy overlap test
+  waits until `pg_locks` shows the queue session blocked on the lock. The
+  consent histories let each page's saves finish before the next case
+  starts. #653 stays open, because its failure was reproduced only with a
+  stretched timer (#664, #662, #653).
+
 ## v2027.01.01
 
 React moves to 19.3.1, and production dependency advisories drop from 18
