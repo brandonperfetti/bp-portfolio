@@ -1,8 +1,3 @@
-import { realpathSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
-
 import { render } from '@testing-library/react'
 import type { Code } from 'mdast'
 import {
@@ -30,8 +25,7 @@ import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
  * @remarks This suite checks Mermaid's reading of the chart, not the page:
  * `duplicateBuildChart.test.tsx` renders replies through Streamdown, where a
  * chart is a code block and Mermaid never runs. Here each case is read twice:
- * by the matcher, and by the Mermaid that Streamdown renders with (its own
- * dependency, 11.17.0 when written), through Mermaid's own detector,
+ * by the matcher, and by Mermaid, through its own detector,
  * preprocessing, parser and chart database. A case the matcher hides must
  * parse, in Mermaid, to no configuration, a vertical chart, the snapshot's
  * weeks as the x-axis, the y-axis range Mermaid takes from the data, and
@@ -85,12 +79,9 @@ type ChartDb = {
 let mermaid: Mermaid
 
 beforeAll(async () => {
-  // The Mermaid Streamdown itself resolves, not a second copy.
-  const streamdown = realpathSync(path.resolve('node_modules/streamdown'))
-  const entry = createRequire(path.join(streamdown, 'package.json')).resolve(
-    'mermaid',
-  )
-  mermaid = (await import(pathToFileURL(entry).href)).default
+  // This repository's own dev copy (#651): Streamdown 2.6.0 and later declare
+  // no `mermaid`, and nothing in the app draws a diagram.
+  mermaid = (await import('mermaid')).default as unknown as Mermaid
   mermaid.initialize({ startOnLoad: false })
 })
 
@@ -205,7 +196,9 @@ type Case = {
 
 // Every statement and ordering rule in Mermaid 11.17.0's xychart grammar
 // (`xychart.jison`) and chart database (`xychartDb.ts`) that changes what is
-// drawn, beside the forms that do not.
+// drawn, beside the forms that do not. Each case holds on 12.4.1 too (#651).
+// A statement only a later grammar adds is unknown to the matcher, which
+// keeps the chart.
 const CASES: Record<string, Case> = {
   'the canonical copy': { body: chart(), hidden: true, drawsTheFigure: true },
   '`xychart` with an explicit `vertical`': {

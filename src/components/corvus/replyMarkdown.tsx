@@ -5,8 +5,9 @@ import { defaultRehypePlugins, type StreamdownProps } from 'streamdown'
  * The rehype plugins for a Corvus reply: Streamdown's defaults without
  * `rehype-harden` (#626).
  *
- * @remarks Streamdown 2.5.0's defaults are `raw`, `sanitize` and `harden`, in
- * that order. Harden runs in rehype, before React components exist, so it
+ * @remarks Streamdown 2.8.4's defaults are `raw`, `sanitize`,
+ * `undoubleClobberPrefix` and `harden`, in that order (2.5.0 had no
+ * `undoubleClobberPrefix`). Harden runs in rehype, before React components exist, so it
  * decided some links before `CorvusReplyLink` (`components.a`) could:
  *
  * - an unfinished link, which remend closes as
@@ -25,6 +26,11 @@ import { defaultRehypePlugins, type StreamdownProps } from 'streamdown'
  * `raw` and `sanitize` stand, sanitize with Streamdown's own schema (GitHub's,
  * plus `tel:` links and code `metastring`): sanitize is what keeps
  * model-written HTML to safe elements, attributes and link protocols.
+ * `undoubleClobberPrefix` stands too (#651): sanitize prefixes every `id`
+ * with `user-content-`, doubling the prefix GFM already gives a footnote, so
+ * it collapses the double prefix and points a `#id` link at the prefixed
+ * `id` it names. It rewrites only fragments, so `resolveCorvusLink` still
+ * decides every link.
  *
  * Built from Streamdown's exported defaults rather than copied, so an upgrade
  * that changes `raw` or the sanitize schema carries through. Module scope,

@@ -13,14 +13,18 @@ describe('CORVUS_REHYPE_PLUGINS (#626)', () => {
     expect(Object.keys(defaultRehypePlugins)).toEqual([
       'raw',
       'sanitize',
+      'undoubleClobberPrefix',
       'harden',
     ])
   })
 
-  it('is raw then sanitize, the very entries Streamdown exports', () => {
-    expect(CORVUS_REHYPE_PLUGINS).toHaveLength(2)
+  it('is raw, sanitize and undoubleClobberPrefix, the very entries Streamdown exports', () => {
+    expect(CORVUS_REHYPE_PLUGINS).toHaveLength(3)
     expect(CORVUS_REHYPE_PLUGINS[0]).toBe(defaultRehypePlugins.raw)
     expect(CORVUS_REHYPE_PLUGINS[1]).toBe(defaultRehypePlugins.sanitize)
+    expect(CORVUS_REHYPE_PLUGINS[2]).toBe(
+      defaultRehypePlugins.undoubleClobberPrefix,
+    )
   })
 
   it('leaves harden out', () => {
