@@ -304,9 +304,9 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
   // (#658, Brandon 2026-12-29). bpOS sends no token until
   // brandonperfetti/bp-os#2 ships; then it renders the same widget and sends
   // its own `turnstileToken`. So arming chat also needs bp-os#2 live on
-  // bpOS, and this deployment's widget
-  // allowing the bpOS hostnames (docs/AI.md § Guardrails). Arm it before
-  // that and every bpOS chat, signed-in ones included, gets this 403.
+  // bpOS, and this deployment's widget allowing the bpOS hostnames
+  // (docs/AI.md § Guardrails). Arm it before that and every bpOS chat,
+  // signed-in ones included, gets this 403.
   if (process.env.TURNSTILE_PROTECT_CHAT === 'true') {
     const token = (raw as { turnstileToken?: unknown })?.turnstileToken
     const turnstile = await verifyRequestTurnstileToken({
