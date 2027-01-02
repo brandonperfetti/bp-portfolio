@@ -193,6 +193,13 @@ async function settle(ms = 30): Promise<void> {
 /** Every save a page started that has not settled yet (#653). */
 const pendingSaves = new Set<Promise<unknown>>()
 
+/**
+ * Why each save that failed did: tracking a save handles its rejection, so a
+ * failure would otherwise pass unseen. `afterEach` fails on any a test has
+ * not taken from here.
+ */
+const saveRejections: unknown[] = []
+
 /** Every digest hold a test made, so `afterEach` can let its saves finish. */
 const digestHolds: Array<{ releaseAll: () => Promise<void> }> = []
 
@@ -253,7 +260,10 @@ async function openPage(
         pendingSaves.add(saving)
         saving.then(
           () => pendingSaves.delete(saving),
-          () => pendingSaves.delete(saving),
+          (error: unknown) => {
+            pendingSaves.delete(saving)
+            saveRejections.push(error)
+          },
         )
         return saving
       },
@@ -405,6 +415,13 @@ afterEach(async () => {
       await act(async () => {
         await Promise.allSettled([...pendingSaves])
       })
+    }
+    const unexpected = saveRejections.splice(0)
+    if (unexpected.length > 0) {
+      throw new AggregateError(
+        unexpected,
+        'a save failed that no test expected',
+      )
     }
   } finally {
     afterEachCleanup()
@@ -1135,6 +1152,8 @@ describe('#375 histories — explicit choices after an automatic grant', () => {
       await settle(60)
 
       expect(rejection).toBeInstanceOf(Error)
+      // The one failed save this history expects: taken, so teardown passes.
+      expect(saveRejections.splice(0)).toEqual([rejection])
       expect((await storedRecord())?.consents?.measurement).toBe(false)
     },
   )
