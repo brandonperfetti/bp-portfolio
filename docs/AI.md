@@ -164,14 +164,15 @@ multi-turn check on a preview, not something the stub can show.
   degrades to `null` when blocked so the server stays the decider).
   **bpOS gets the same check, with no exemption (#658, Brandon
   2026-12-29).** A bpOS-origin request reaches the same Turnstile block in
-  `route.ts`, and bpOS sends its own token from the same widget
-  (brandonperfetti/bp-os#2). So arming chat takes three things together:
+  `route.ts`. bpOS sends no token today; brandonperfetti/bp-os#2 has it send
+  its own, from the same widget. So arming chat takes three things together:
   both flags `'true'`, bp-os#2 live on bpOS, and the deployment's widget
   allowing `bpos.brandonperfetti.com` and
   `staging.bpos.brandonperfetti.com`. Without all three, every bpOS chat,
   signed-in ones included, gets HTTP 403. A widget hostname also allows
-  its subdomains, so production's widget (`bp-portfolio-prod`, listing
-  `brandonperfetti.com`) covers both. The staging widget (`bp-portfolio`,
+  its subdomains (Cloudflare's hostname-management docs), so production's
+  widget (`bp-portfolio-prod`, listing `brandonperfetti.com`) covers both.
+  Both widgets' hostnames were read on 2027-01-02 (#658). The staging widget (`bp-portfolio`,
   listing `staging.brandonperfetti.com`) covers neither: a bpOS host
   chatting against a staging deployment with the check armed needs its
   hostname added there. `route.test.ts` pins the shared check for both

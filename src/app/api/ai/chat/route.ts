@@ -301,9 +301,10 @@ async function runCorvusChat(req: Request, bpos?: BposChat) {
   // lockstep: server-on/client-off 403s every message.
   //
   // bpOS-origin requests (#573) run this same check, with no exemption
-  // (#658, Brandon 2026-12-29): bpOS renders the same widget and sends its
-  // own `turnstileToken`. So arming chat also needs bpOS's token support
-  // (brandonperfetti/bp-os#2) live on bpOS, and this deployment's widget
+  // (#658, Brandon 2026-12-29). bpOS sends no token until
+  // brandonperfetti/bp-os#2 ships; then it renders the same widget and sends
+  // its own `turnstileToken`. So arming chat also needs bp-os#2 live on
+  // bpOS, and this deployment's widget
   // allowing the bpOS hostnames (docs/AI.md § Guardrails). Arm it before
   // that and every bpOS chat, signed-in ones included, gets this 403.
   if (process.env.TURNSTILE_PROTECT_CHAT === 'true') {

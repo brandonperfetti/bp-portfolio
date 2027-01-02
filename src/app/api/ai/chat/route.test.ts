@@ -720,6 +720,27 @@ describe('chat Turnstile checks a bpOS request like a main-site one (#658)', () 
       expect(streamTextMock).toHaveBeenCalledOnce()
     })
   })
+
+  it('checks a signed-in bpOS request too: a Clerk session is no exemption', async () => {
+    vi.stubEnv('TURNSTILE_PROTECT_CHAT', 'true')
+    getBposSessionMock.mockResolvedValue({
+      kind: 'authenticated',
+      userId: 'user_fixture',
+    })
+
+    const refused = await POST(request(bposOrigin))
+    expect(refused.status).toBe(403)
+    expect(streamTextMock).not.toHaveBeenCalled()
+
+    const passed = await POST(request(bposOrigin, goodToken))
+    expect(passed.status).toBe(200)
+    expect(checkChatLimitsMock).toHaveBeenLastCalledWith(
+      'user:user_fixture',
+      30,
+      1000,
+    )
+    expect(streamTextMock).toHaveBeenCalledOnce()
+  })
 })
 
 describe('POST /api/ai/chat — Build showcase tools', () => {
