@@ -1181,8 +1181,8 @@ describe('a reply empty before any removal (#614 review)', () => {
   })
 
   it('keeps the bubble for a paragraph that uses the definition', async () => {
-    // Streamdown parses each block on its own, so the reference shows as
-    // written; the paragraph is content either way.
+    // Streamdown 2.8.4 resolves a reference across blocks (2.5.0 showed it as
+    // written, #651); the paragraph is content either way.
     const raw = [
       ...fenced(),
       '',
@@ -1194,9 +1194,14 @@ describe('a reply empty before any removal (#614 review)', () => {
     render(<Reply raw={raw} />)
     await waitFor(() =>
       expect(screen.getByTestId('bubble').querySelector('p')).toHaveTextContent(
-        'See [source].',
+        'See source.',
       ),
     )
+    expect(
+      screen
+        .getByTestId('bubble')
+        .querySelector('[data-streamdown="link"][data-href="/articles"]'),
+    ).toHaveTextContent('source')
     expect(screen.getByTestId('bubble')).not.toHaveTextContent('xychart')
   })
 })

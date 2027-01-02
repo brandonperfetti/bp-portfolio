@@ -382,12 +382,15 @@ did exactly that, and the paragraphs above are the result.
 
 No streamdown upgrade was needed or taken: the seam that fixed this
 (`components.a` overriding the default map) is present in the installed
-`2.5.0`, so `package.json` is untouched.
+`2.5.0`, so `package.json` is untouched. It is still the seam on 2.8.4, the
+version the lockfile moved to inside `^2.5.0` (#651):
+`CorvusChat.linkSafety.test.tsx` and `e2e/corvus-reply-links.spec.ts` pin it.
 
 ### No `rehype-harden`, and images as alt text (#626)
 
-Streamdown 2.5.0's default rehype plugins are `raw`, `sanitize` and
-`harden`. Harden runs in rehype, before React components exist, so until #626
+Streamdown 2.5.0's default rehype plugins were `raw`, `sanitize` and
+`harden`; 2.8.4 adds `undoubleClobberPrefix` between the last two (below).
+Harden runs in rehype, before React components exist, so until #626
 it decided some links before `CorvusReplyLink` could
 `[measured, Chromium, 2026-12-17, #626]`:
 
@@ -411,7 +414,12 @@ CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
 
 - **Links.** `CORVUS_REHYPE_PLUGINS` is Streamdown's exported
   `defaultRehypePlugins` without the `harden` entry, filtered rather than
-  copied, so `raw` and the sanitize schema follow an upgrade.
+  copied, so `raw` and the sanitize schema follow an upgrade. The 2.8.4
+  upgrade (#651) brought `undoubleClobberPrefix`, which the filter keeps:
+  sanitize prefixes every `id` with `user-content-`, doubling the prefix GFM
+  already gives a footnote's note, so under 2.5.0 a footnote's link missed its
+  note. The plugin collapses the double prefix and points a `#id` link at the
+  prefixed `id` it names. It rewrites only fragment links and ids.
   `replyMarkdown.test.ts` pins the export's keys, so a rename fails there
   instead of letting harden back in. `resolveCorvusLink` now decides every link
   sanitize keeps, and it is the module's one classifier. A link sanitize
@@ -441,8 +449,24 @@ CorvusReplyImage`, both in `src/components/corvus/replyMarkdown.tsx`.
 - **Raw HTML** stays as sanitize handles it: Streamdown's schema (GitHub's,
   plus `tel:` links and code `metastring`) drops scripts, frames, `style`
   and every `on*` handler. With harden gone, sanitize is the one plugin
-  between model-written HTML and the DOM;
+  between model-written HTML and the DOM that removes anything
+  (`undoubleClobberPrefix` after it only renames ids and fragments);
   `CorvusChat.linkSafety.test.tsx` pins what it removes.
+
+**Streamdown's classes are not all built (#651).** Tailwind scans this
+repository, not `node_modules`, so a class only Streamdown uses gets no CSS,
+and the reply's look is what the classes this app also uses produce. On 2.8.4
+a code block's Download and Copy buttons are placed `absolute`, with the
+right inset utility at step 2, and with no rule for that utility they covered
+the language label, so `src/styles/tailwind.css` generates that one class
+with `@source inline(…)`. This page does not spell the class out: Tailwind
+reads every file here for class names, so a mention would build the rule
+itself, and the e2e check could then never fail. With it the buttons sit on the label's row at
+the right, where Streamdown places them. Under 2.5.0 they sat on a row of
+their own, because its `-mt-10` was never built either.
+`e2e/corvus-reply-code-block.spec.ts` checks the placement in both themes.
+Generating every Streamdown class instead would change how every reply
+looks: line numbers, block backgrounds and margins among them.
 
 A memo note: Streamdown memoizes its rehype pipeline, and each block, on the
 `rehypePlugins` list's identity, so the list is module scope, like the
@@ -1459,9 +1483,10 @@ mark. The rendered Markdown never says what was hidden, so model HTML cannot
 claim it, and a Build reply keeps Streamdown's default rehype plugins and
 sanitize schema. The plugin receives only `{ rows, presentation }`: the weekly
 rows of the reply's Build snapshot, and whether its figure is a `line` chart, a
-`bar` chart or a `table`. Streamdown 2.5.0 caches one processor per plugin list,
-keyed by each plugin's name and its option serialized as JSON, so replies whose
-serialized rows or presentation differ use different cache keys. A format
+`bar` chart or a `table`. Streamdown caches one processor per plugin list,
+keyed in 2.8.4 by each plugin function's identity and its option serialized as
+JSON (2.5.0 keyed by the plugin's name; `[source: dist, 2027-01-01, #651]`), so
+replies whose serialized rows or presentation differ use different cache keys. A format
 follow-up shows the original's rows in another presentation, so the plugin list
 and the finished-reply check are kept per rows and presentation. A refreshed snapshot with a new
 `asOf` but identical rows can share a processor safely: the plugin never reads
@@ -1518,14 +1543,14 @@ after folding case and each run of whitespace to one space.
   Every series has the same kind: the native figure draws every series as
   bars or every series as lines, never both, so a chart with a `bar` and a
   `line`, in either order, keeps the chart. At most one series is `bar`.
-  Mermaid 11.17.0 draws every bar series at the same place and width in each
+  Mermaid 11.17.0 and 12.4.1 draw every bar series at the same place and width in each
   week, one over the other, so a taller bar covers a shorter one; the native
   figure sets each metric's bar beside the other's. Two bar series keep the
   chart. So a hidden chart has one `bar` series or one or two `line` series.
 - **Y-axis.** The `y-axis`, if any, is a title alone. Any explicit range
   (`a --> b`) keeps the chart, wherever the statement sits, even one that
   holds every count: Mermaid draws with it in place of the data's range, and
-  ranges are not compared for an equivalent drawing. In Mermaid 11.17.0,
+  ranges are not compared for an equivalent drawing. In Mermaid 11.17.0 and 12.4.1,
   `y-axis 2 --> 5` over the counts 2 and 4 draws the 2 at zero height, a
   bound of 10^20 flattens every bar, and a 309-digit bound is Infinity. The
   title is `Count`, `Counts` or a Build or Shipping activity title, or names
@@ -1553,9 +1578,12 @@ across two fences. Two suites check this, separately.
 `duplicateBuildChart.test.tsx` renders each reply through the real Streamdown,
 where the chart is a code block, with and without the plugin: the copy's block
 is gone and the rest of the HTML is unchanged.
-`duplicateBuildChart.mermaid.test.ts` reads each drawing rule with the Mermaid
-that Streamdown depends on, through its detector, parser and chart database,
-and checks the chart data it parses: every hidden case plots the snapshot's
+`duplicateBuildChart.mermaid.test.ts` reads each drawing rule with Mermaid,
+through its detector, parser and chart database. Until #651 that was the
+Mermaid Streamdown depended on, 11.17.0; Streamdown 2.6.0 and later depend on
+none, so it is this repository's `mermaid` devDependency, 12.4.1, on which every
+case still holds. The suite
+checks the chart data it parses: every hidden case plots the snapshot's
 counts against its weeks on the range Mermaid takes from the data, from 0 to
 above it, over at least two weeks. Its SVG tests render the chart: every bar
 is at zero height or non-finite under the 10^20 and 309-digit ranges, a bar
@@ -1585,57 +1613,67 @@ definition counts as nothing. One that was empty before removal (`1.`, an
 empty list) keeps its bubble.
 
 Focus across a settling reply (#617). Corvus keeps Streamdown's default block
-splitter. It keys blocks by index and parses a reply with a footnote (`[^1]`)
-as one block, so a footnote in the last chunk unmounts every block after the
-first and renders its content again inside the first: a focused Copy Code
-button is replaced by an identical one. `useReplyFocusRescue`
-(`src/components/corvus/useReplyFocusRescue.ts`) remembers the focused
-element while it is inside a reply, with a description of it: its kind, its
-label, its code block's language and text, and its position among the
-controls in the reply that match it. When a DOM change removes it and focus
-is on nothing, the hook focuses the equivalent control in the reply, without
-scrolling. The equivalent is a new control of the same kind, label and
-language whose block's text starts with the remembered text, since a block
-still streaming may gain text in the chunk that remounts it (`pnpm` becomes
-`pnpm test`), at the same position among the controls that match. A control
-that was already on the page beside the focused one is never its equivalent:
-when the focused chart is hidden as a copy and an identical chart with fence
-metadata stays, the one that stays takes the hidden chart's position but is a
-different chart. A control with no equivalent, a hidden copy's Copy Code
-button or the Copy button of a bubble that goes, hands focus to the figure's
-**View source on Build** link (its **Weekly data** summary if there is no
-link). Focus that was outside the reply is never moved. Focus the reader moved
-to nothing by a click is never moved either, however soon the control is
-removed after: the click runs in its own task, while the control is still on
-the page. Known limit: a script's `blur()` is honoured only when its
-`focusout` microtask runs before the removal; one that runs in the same
-synchronous step as the removal, or is queued after a pending removal (later
-in the same task, or in a microtask after it), cannot be told apart from the
-removal and may be overridden. A real click or Tab does not reach this.
-Rendering a reply as one block from its first token
-would avoid the remount, but Streamdown memoises each element on its source
-position, so an earlier element would never re-render: a reference link
-whose definition arrives later stayed literal text, and each token re-parsed
-the whole reply. One known limit remains from #614's timing: when the last
-text and the end arrive together, Streamdown renders the previous text once
-with the settled plugins, so a chart that is an exact copy until its last line
-is hidden for one commit and comes back with different text; focus then lands
-on the figure rather than on its button.
+splitter. Streamdown 2.5.0 keyed blocks by index and parsed a reply with a
+footnote (`[^1]`) as one block, so a footnote in the last chunk unmounted every
+block after the first and rendered its content again inside the first: a
+focused Copy Code button was replaced by an identical one. Streamdown 2.8.4
+does not (#651): the block stays mounted, and focus with it, including a block
+whose text grows in the last chunk (`pnpm` becomes `pnpm test`). No other
+remount is known, but one would drop focus to `<body>`, so
+`useReplyFocusRescue` (`src/components/corvus/useReplyFocusRescue.ts`) keeps
+its equivalent-control branch. It remembers the focused element while it is
+inside a reply, with a description of it: its kind, its label, its code
+block's language and text, and its position among the controls in the reply
+that match it. When a DOM change removes it and focus is on nothing, the hook
+focuses the equivalent control in the reply, without scrolling. The
+equivalent is a new control of the same kind, label and language whose
+block's text starts with the remembered text, since a block still streaming
+may gain text in the chunk that remounts it, at the same position among the
+controls that match. A control that was already on the page beside the
+focused one is never its equivalent: when the focused chart is hidden as a
+copy and an identical chart with fence metadata stays, the one that stays
+takes the hidden chart's position but is a different chart. A control with no
+equivalent, a hidden copy's Copy Code button or the Copy button of a bubble
+that goes, hands focus to the figure's **View source on Build** link (its
+**Weekly data** summary if there is no link). Focus that was outside the
+reply is never moved. Focus the reader moved to nothing by a click is never
+moved either, however soon the control is removed after: the click runs in
+its own task, while the control is still on the page. Known limit: a script's
+`blur()` is honoured only when its `focusout` microtask runs before the
+removal; one that runs in the same synchronous step as the removal, or is
+queued after a pending removal (later in the same task, or in a microtask
+after it), cannot be told apart from the removal and may be overridden. A
+real click or Tab does not reach this. Rendering a reply as one block from
+its first token would avoid any regroup, but Streamdown memoises each element
+on its source position, so an earlier element would never re-render: a
+reference link whose definition arrives later stayed literal text, and each
+token re-parsed the whole reply. A limit from #614's timing is gone on 2.8.4
+(#651): under 2.5.0, when the last text and the end arrived together,
+Streamdown rendered the previous text once more with the settled plugins, so
+a chart that was an exact copy until its last line was hidden for one commit
+and came back with a new button, and focus landed on the figure. On 2.8.4
+the chart is never hidden and focus stays on its button.
 `CorvusChat.buildReplyStream.test.tsx` checks, through the real `useChat` and
 Streamdown, under StrictMode in jsdom: focus on a hidden copy's Copy Code
 button, on the Copy Code button of a copy that was the whole reply, and on the
 Copy button of a bubble that goes, each moves to the source link; focus in the
 message box stays; a `blur()` while the control is on the page, with the
-removal after a timer or in a later microtask, stays on `<body>`; after a
-footnote regroup, focus moves to the remounted Copy Code button of an `sh`
-block, of an unrelated Mermaid flowchart, of an `sh` block beside a copy hidden
-in the same commit, of the second of two identical `sh` blocks, of a Mermaid
-block from model HTML beside a copy that goes, and of an `sh` block whose text
-grew from `pnpm` to `pnpm test` (in an ordinary reply and in a Build reply);
-when the first of two identical charts is hidden and the second, with fence
-metadata, stays, focus moves to the source link; and the known limit above
-lands on the source link. The **Weekly data** fallback, `preventScroll` and a
-real click are not tested.
+removal after a timer or in a later microtask, stays on `<body>`; when a
+footnote ends the reply, the focused Copy Code button stays mounted and
+focused, for an `sh` block, an unrelated Mermaid flowchart, an `sh` block
+beside a copy hidden in the same commit, the second of two identical `sh`
+blocks, a Mermaid block from model HTML beside a copy that goes, and an `sh`
+block whose text grew from `pnpm` to `pnpm test` (in an ordinary reply and in
+a Build reply), and that the footnote's reference and back link each reach
+an element on the page (they did not on 2.5.0, #651); when the first of two
+identical charts is hidden and the
+second, with fence metadata, stays, focus moves to the source link; and the
+chart that is a copy until its last line stays shown, with focus on its
+button. `useReplyFocusRescue.test.tsx` proves the equivalent-control branch
+on a remount made by hand: focus moves to the remounted Copy Code button, to
+the same one of two identical blocks, and to a block whose text grew, and a
+block of another language is no equivalent. The **Weekly data** fallback,
+`preventScroll` and a real click are not tested.
 
 A finished reply is checked once per text, snapshot and presentation, not on
 every streamed token of a later reply. Build
