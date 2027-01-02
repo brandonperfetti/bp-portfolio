@@ -9,6 +9,15 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Streamdown (#651). Tailwind scans this repository, not node_modules, so a
+ * class only Streamdown uses gets no CSS. Streamdown 2.8.4 places a code
+ * block's Download and Copy buttons at `absolute top-2 right-2`; with no
+ * `right-2` rule they sat at the block's left edge, over the language label.
+ * `e2e/corvus-reply-code-block.spec.ts` checks the placement. Only this class
+ * is generated, not all of Streamdown's: the rest were never built, and
+ * adding them would change how every reply looks. */
+@source inline('right-2');
+
 /* shadcn/ui design tokens, themed to the SITE palette (#190). Light values on
  * :root, dark values on .dark — parity in both themes is an acceptance
  * criterion, and "parity" means both themes clear the floors, not that both
