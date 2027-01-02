@@ -141,6 +141,15 @@ one set, version-locked.
   locks, so the tree still carries three `@esbuild/*` families (`0.18.20`,
   `0.25.12`, `0.28.1`) — a caret range resolves `0.28.2` and would add a
   fourth [measured]. Move it together with `tsx`'s copy.
+- `mermaid` 12 (**devDependency**, added 2027-01-01 for #651) — no app code
+  imports it, and nothing in the app draws a diagram. Only
+  `duplicateBuildChart.mermaid.test.ts` loads it, to read each duplicate
+  Build chart rule with a real Mermaid parser (`docs/AI.md`). Until #651 the
+  test reached the `mermaid` 11 that Streamdown 2.5.0 depended on;
+  Streamdown 2.6.0 and later depend on none. 12, not 11: every `mermaid` 11
+  release declares `katex ^0.16.47`, affected by GHSA-238p-pmpm-9mq7 (#370),
+  while 12.4.1 declares `^0.18.0`, which resolves past the 0.18.2 fix.
+  Every case in the suite holds on 12.4.1.
 
 ## Observability
 
