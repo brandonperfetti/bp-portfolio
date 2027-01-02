@@ -42,6 +42,12 @@ import { CONSENT_REQUIRED_COOKIE } from '@/lib/consent/cookie'
  * - **A save in flight** is held at c15t's `crypto.subtle.digest`, the one
  *   await between a save's start and its first storage write. The runtime is
  *   initialised first, so a held digest belongs to a save, not to start-up.
+ * - **A page's saves end with its test.** c15t writes the record a second
+ *   time after a `setTimeout(0)`, through its offline `setConsent`, once the
+ *   save's own write is done. A test can end in between, and that write then
+ *   lands in the next test, whose storage was just cleared (#653). So every
+ *   save a page starts is tracked, and `afterEach` waits for each to settle,
+ *   releasing any digest still held, before it clears storage.
  *
  * ## The comparison with production is part of each test
  *
@@ -184,6 +190,12 @@ async function settle(ms = 30): Promise<void> {
   await act(() => new Promise((resolve) => setTimeout(resolve, ms)))
 }
 
+/** Every save a page started that has not settled yet (#653). */
+const pendingSaves = new Set<Promise<unknown>>()
+
+/** Every digest hold a test made, so `afterEach` can let its saves finish. */
+const digestHolds: Array<{ releaseAll: () => Promise<void> }> = []
+
 type StoreState = {
   consents: Record<string, boolean>
   selectedConsents?: Record<string, boolean>
@@ -222,9 +234,31 @@ async function openPage(
 
   // The store this page created: the last one c15t published on window,
   // read straight after mount, before any other page is opened.
-  const store = (win.c15tStore as { getState: () => StoreState }) ?? null
+  const store =
+    (win.c15tStore as {
+      getState: () => StoreState
+      setState: (partial: Partial<StoreState>) => void
+    }) ?? null
   await waitFor(() => expect(store.getState().hasFetchedBanner).toBe(true))
   await settle()
+  // Each save this page starts, tracked until it settles; the caller still
+  // gets c15t's own promise, rejection included.
+  const save = store.getState().saveConsents as (
+    ...args: unknown[]
+  ) => Promise<void>
+  act(() =>
+    store.setState({
+      saveConsents: (...args: unknown[]) => {
+        const saving = save(...args)
+        pendingSaves.add(saving)
+        saving.then(
+          () => pendingSaves.delete(saving),
+          () => pendingSaves.delete(saving),
+        )
+        return saving
+      },
+    }),
+  )
 
   return {
     store,
@@ -268,7 +302,7 @@ function holdDigests() {
         held.push(() => resolve(original(algorithm, data)))
       }),
   )
-  return {
+  const hold = {
     count: () => held.length,
     async release(index: number) {
       await act(async () => {
@@ -279,11 +313,14 @@ function holdDigests() {
     async releaseAll() {
       spy.mockRestore()
       await act(async () => {
+        // Releasing one twice is harmless: its promise has already settled.
         for (const resolve of held) resolve()
       })
       await settle()
     },
   }
+  digestHolds.push(hold)
+  return hold
 }
 
 beforeEach(() => {
@@ -358,7 +395,16 @@ function history(
   })
 }
 
-afterEach(() => {
+afterEach(async () => {
+  // Let every save this test's pages started finish, so none writes into the
+  // next test's storage (#653). A digest still held would keep its save
+  // waiting forever, so those are released first.
+  for (const hold of digestHolds.splice(0)) await hold.releaseAll()
+  while (pendingSaves.size > 0) {
+    await act(async () => {
+      await Promise.allSettled([...pendingSaves])
+    })
+  }
   impl = 'change'
   tagObserver.disconnect()
   cleanup()
