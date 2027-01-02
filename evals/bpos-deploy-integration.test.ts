@@ -43,9 +43,15 @@ type Client = {
     values?: unknown[],
   ): Promise<{ rows: Record<string, unknown>[] }>
 }
+/** A connection the adapter's pool hands out, as `pg` makes it. */
+type PoolClient = {
+  query: (query: unknown, ...rest: unknown[]) => unknown
+}
 const { Client: PgClient } = createRequire(
   createRequire(import.meta.url).resolve('@payloadcms/db-postgres'),
-)('pg') as { Client: new (options: { connectionString: string }) => Client }
+)('pg') as {
+  Client: new (options: { connectionString: string }) => Client
+}
 
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
@@ -686,11 +692,65 @@ describe.skipIf(!connectionString)(
         const holder = new PgClient({ connectionString: url.href })
         await holder.connect()
         const db = payload.db as unknown as PostgresAdapter
+        // The save's connection, as the pool checks it out for the
+        // transaction: every query it is handed is recorded.
+        let connection: PoolClient | undefined
+        const onAcquire = (acquired: PoolClient) => {
+          connection ??= acquired
+        }
+        db.pool.on('acquire', onAcquire)
         const key = (await db.beginTransaction())!
+        db.pool.off('acquire', onAcquire)
+        const session = db.sessions[key].db
+        const siblingWrite = `UPDATE tags SET slug_lock = false WHERE id = ${Number(id)}`
+        const handed = vi.spyOn(connection!, 'query')
+        const handedToDriver = (text: string) =>
+          handed.mock.calls.some(
+            ([query]) =>
+              (typeof query === 'string'
+                ? query
+                : (query as { text?: unknown } | null)?.text) === text,
+          )
         let queued: Promise<string> = Promise.resolve('unsent')
         let sibling: Promise<string> = Promise.resolve('unsent')
         let committed = false
         try {
+          const { rows: backend } = await session.execute(
+            'SELECT pg_backend_pid() AS pid',
+          )
+          const pid = backend[0]!.pid
+          // The spied connection is the save's: its own query went through it.
+          expect(
+            handedToDriver('SELECT pg_backend_pid() AS pid'),
+            "the save's connection",
+          ).toBe(true)
+          // The queue write is blocked on the holder's lock: the save's
+          // session waits, ungranted, on the queue's advisory key. Checked,
+          // not assumed, so a slow runner cannot release the lock before the
+          // write reaches it (#662).
+          const waitsOnQueueLock = () =>
+            vi.waitFor(
+              async () => {
+                const { rows } = await client.query(
+                  `SELECT 1
+                     FROM pg_locks AS lock
+                     JOIN pg_stat_activity AS activity USING (pid)
+                    WHERE lock.pid = $1
+                      AND lock.locktype = 'advisory'
+                      AND lock.classid = 569
+                      AND lock.objid = 0
+                      AND lock.objsubid = 2
+                      AND NOT lock.granted
+                      AND activity.wait_event_type = 'Lock'`,
+                  [pid],
+                )
+                expect(
+                  rows,
+                  'the queue write waits on the queue lock',
+                ).toHaveLength(1)
+              },
+              { interval: 10, timeout: 5_000 },
+            )
           await holder.query('BEGIN')
           await holder.query('SELECT pg_advisory_xact_lock(569, 0)')
           queued = queueBposDeploy(payload, {
@@ -699,20 +759,27 @@ describe.skipIf(!connectionString)(
             () => 'queued',
             () => 'failed',
           )
-          await new Promise((resolve) => setTimeout(resolve, 200))
+          await waitsOnQueueLock()
           // Drizzle sends a query only once it is awaited or `then`-ed.
-          sibling = db.sessions[key].db
-            .execute(
-              `UPDATE tags SET slug_lock = false WHERE id = ${Number(id)}`,
-            )
-            .then(() => 'saved')
-          await new Promise((resolve) => setTimeout(resolve, 200))
+          sibling = session.execute(siblingWrite).then(() => 'saved')
+          // The sibling's write is with the driver, queued behind the queue
+          // write on the save's connection, and the queue write still waits.
+          await vi.waitFor(
+            () =>
+              expect(
+                handedToDriver(siblingWrite),
+                "the sibling's write is sent",
+              ).toBe(true),
+            { interval: 10, timeout: 5_000 },
+          )
+          await waitsOnQueueLock()
           await holder.query('COMMIT')
           expect(await queued).toBe('failed')
           expect(await sibling).toBe('saved')
           await db.commitTransaction(key)
           committed = true
         } finally {
+          handed.mockRestore()
           // Ending the holder frees the lock, so a waiting write can finish
           // and a failed run does not leave the save's transaction open.
           await holder.end()
@@ -731,6 +798,7 @@ describe.skipIf(!connectionString)(
         expect(rows).toEqual([{ slug_lock: false }])
         expect(await jobs()).toEqual([])
       },
+      20_000,
     )
 
     it('queues one job for a bulk publish of drafted documents', async () => {
