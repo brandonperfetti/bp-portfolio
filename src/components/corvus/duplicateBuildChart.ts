@@ -80,7 +80,7 @@ const LABEL = String.raw`(?:"([^"]*)"|([^\s"\[\d-][^\s"\[]*))`
 // draws the same chart.
 //
 // The diagram keyword is compared case-sensitively. Mermaid's detector
-// (`/^\s*xychart(-beta)?/`, 11.17.0) is, so `XYCHART-BETA` is no chart at all:
+// (`/^\s*xychart(-beta)?/`, 11.17.0 and 12.4.1) is, so `XYCHART-BETA` is no chart at all:
 // Mermaid throws UnknownDiagramError and shows no figure (#614 re-review 3).
 const STATEMENTS: [RegExp, (match: RegExpExecArray) => Statement][] = [
   [/^xychart(?:-beta)?(?:\s+vertical)?$/, () => ({ kind: 'chart' })],
@@ -257,7 +257,7 @@ export function isDuplicateBuildChart(
     return false
   if (statements.indexOf(xAxes[0]) > statements.indexOf(series[0])) return false
   // Mermaid draws every bar series at the same place and width in each week,
-  // one over the other (11.17.0), so a taller bar covers a shorter one: bars
+  // one over the other (11.17.0 and 12.4.1), so a taller bar covers a shorter one: bars
   // of 2 under bars of 4 are not seen. The native figure sets each metric's
   // bar beside the other's (#614 re-review 7).
   if (series.filter((plot) => plot.plot === 'bar').length > 1) return false
@@ -272,7 +272,7 @@ export function isDuplicateBuildChart(
 
   // With no range set, Mermaid's y-axis runs from the least to the greatest
   // count across every series, lines and bars alike (`setYAxisRangeFromPlotData`,
-  // 11.17.0). The native figure's runs from 0 (Recharts' default domain,
+  // 11.17.0 and 12.4.1). The native figure's runs from 0 (Recharts' default domain,
   // `[0, 'auto']`), up to the greatest count rounded to a tick. The two draw
   // each count at the same share of the greatest only when Mermaid's range
   // also starts at 0 and ends above it. A least count above 0 sits on the

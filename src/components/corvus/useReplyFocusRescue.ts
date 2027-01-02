@@ -102,11 +102,13 @@ function describe(reply: HTMLElement, element: HTMLElement): Description {
  *
  * @remarks Two things remove a focused control from a reply:
  *
- * - Streamdown 2.5.0 splits a reply into blocks keyed by index, and a footnote
- *   (`[^1]`) makes it parse the reply as one block. When a footnote arrives,
- *   every block after the first unmounts and its content renders again inside
- *   the first: a focused Copy Code button is replaced by an identical one.
- *   Focus moves to that equivalent: a new control with the same kind, label
+ * - A remount. Streamdown 2.5.0 split a reply into blocks keyed by index, and
+ *   a footnote (`[^1]`) made it parse the reply as one block. When a footnote
+ *   arrived, every block after the first unmounted and its content rendered
+ *   again inside the first: a focused Copy Code button was replaced by an
+ *   identical one. Streamdown 2.8.4 no longer does this (#651), and no other
+ *   remount is known, but one would drop focus to `<body>`, so the branch
+ *   stays (`useReplyFocusRescue.test.tsx`). Focus moves to that equivalent: a new control with the same kind, label
  *   and code block language, whose block's text starts with the text the
  *   focused block had (a block still streaming may gain text in the same
  *   chunk), at the same position among the controls that match.

@@ -16,7 +16,6 @@ overrides:
   # range: a caret here would resolve past the pin on a fresh resolve (#342).
   'undici@7': '7.30.1' # payload path (prod)
   nanoid: '^3.3.18'
-  mermaid: '^11.16.1' # streamdown (prod)
   js-yaml: '^4.3.1'
   'fast-uri@3': '^3.1.9'
   'fast-uri@4': '^4.2.3'
@@ -30,8 +29,8 @@ overrides:
   # Exit: drop this entry once a monaco-editor release the tree resolves pins
   # dompurify >=3.5.0 (docs/SECURITY.md § Dependency advisories). The floor
   # moved 3.4.17 -> 3.5.0 on 2026-12-28 (#649, GHSA-hrxw-jjj6-2g2j), inside
-  # the same decision: mermaid declares ^3.3.3, and monaco-editor 0.58.0 still
-  # pins 3.4.17, below the fix.
+  # the same decision: monaco-editor 0.58.0 still pins 3.4.17, below the fix.
+  # (The mermaid 12 devDependency, #651, declares ^3.4.17.)
   dompurify: '^3.5.0'
   postcss: '^8.5.23'
   # lightningcss: pinned DOWN to the version @tailwindcss/node@4.3.3 hard-pins
@@ -94,7 +93,7 @@ overrides:
   # declared range (read from node_modules), and each is version-scoped where
   # more than one major is in the tree. What could not move without a major
   # or an exact-pin crossing is in docs/SECURITY.md § Dependency advisories.
-  'es-toolkit@1': '^1.53.1' # mermaid ^1.45.1, recharts ^1.39.3 (prod); GHSA-mc5p-3gj7-h877
+  'es-toolkit@1': '^1.53.1' # recharts ^1.39.3 (prod); GHSA-mc5p-3gj7-h877
   'glob@13': '^13.0.7' # Sentry bundler plugins, Storybook docgen (build); GHSA-3g3m-2fjr-6pw4
   'semver@6': '^6.3.2' # Babel, ESLint plugins (build); GHSA-rfgr-cjwv-66j6
   'semver@7': '^7.8.6' # sharp, fastify, storybook; GHSA-rfgr-cjwv-66j6

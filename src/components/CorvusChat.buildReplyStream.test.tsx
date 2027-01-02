@@ -15,16 +15,19 @@ import { projectWeeklyShipping } from '@/lib/ai/build/shippingChart'
  *
  * @remarks Two things used to drop focus to `<body>` when a reply ended:
  *
- * - a footnote in the last chunk makes Streamdown regroup the reply into one
- *   block and remount every code block after the first block. Focus now moves
- *   to the remounted block's equivalent button (`useReplyFocusRescue`);
+ * - under Streamdown 2.5.0, a footnote in the last chunk regrouped the reply
+ *   into one block and remounted every code block after the first block.
+ *   Streamdown 2.8.4 no longer does (#651): the footnote cases below check
+ *   that the focused block stays mounted and keeps focus. The remount branch
+ *   of `useReplyFocusRescue` is proven on its own in
+ *   `useReplyFocusRescue.test.tsx`;
  * - #610 hides a Mermaid copy of the native Build chart, or drops a bubble
  *   that held only the copy, and the focused control goes with it. With no
  *   equivalent, focus moves to the figure's "View source on Build" link.
  *
  * The reply keeps Streamdown's default block splitter: rendering it as one
- * block would avoid the remount but leaves earlier elements stale, which the
- * reference-link case at the end checks.
+ * block leaves earlier elements stale, which the reference-link case at the
+ * end checks.
  *
  * When the remaining counts, the closing fence and the end of the stream come
  * in one chunk, the reply settles in the same commit as its text changes, and
@@ -170,6 +173,30 @@ afterEach(() => {
 
 const FOOTNOTE = '\n\nSee notes[^1].\n\n[^1]: From Build.'
 
+/**
+ * The footnote's reference and its back link each point at an element on the
+ * page (#651). Under Streamdown 2.5.0 sanitize doubled the `user-content-`
+ * prefix on the notes' ids while the links kept one, so neither link reached
+ * anything; 2.8.4's `undoubleClobberPrefix`, which `CORVUS_REHYPE_PLUGINS`
+ * keeps, repairs it.
+ */
+function expectFootnoteLinksReachTheirTargets() {
+  const links = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[data-footnote-ref], [data-footnote-backref]',
+    ),
+  )
+  expect(links.length).toBeGreaterThanOrEqual(2)
+  for (const link of links) {
+    const href =
+      link.getAttribute('href') ?? link.getAttribute('data-href') ?? ''
+    expect(href.startsWith('#')).toBe(true)
+    expect(
+      document.getElementById(decodeURIComponent(href.slice(1))),
+    ).not.toBeNull()
+  }
+}
+
 /** Renders the chat and sends one message, so the fixture response streams. */
 async function ask() {
   render(
@@ -313,7 +340,7 @@ describe('a code block that stays visible when a footnote ends the reply (#617)'
       COPY,
     ],
   ])(
-    'moves focus to the remounted Copy Code button for %s',
+    'keeps focus on the Copy Code button for %s',
     async (_label, language, code, after) => {
       stream = controlledResponse(
         [
@@ -346,15 +373,17 @@ describe('a code block that stays visible when a footnote ends the reply (#617)'
           expect(document.body).not.toHaveTextContent('xychart-beta'),
         )
       await settle()
-      // The footnote regrouped the reply and remounted the block; focus is on
-      // the new block's Copy Code button, not on `<body>`.
-      expect(copyCode.isConnected).toBe(false)
-      expect(blockCopyCode()).not.toBeNull()
-      expect(document.activeElement).toBe(blockCopyCode())
+      // Streamdown 2.8.4 does not regroup the reply for a footnote (#651):
+      // the block is never remounted, and focus stays on its Copy Code
+      // button, not on `<body>`.
+      expect(copyCode.isConnected).toBe(true)
+      expect(blockCopyCode()).toBe(copyCode)
+      expect(document.activeElement).toBe(copyCode)
+      expectFootnoteLinksReachTheirTargets()
     },
   )
 
-  it('moves focus to the same one of two identical blocks', async () => {
+  it('keeps focus on the same one of two identical blocks', async () => {
     stream = controlledResponse(
       [
         'A summary.',
@@ -387,17 +416,18 @@ describe('a code block that stays visible when a footnote ends the reply (#617)'
       expect(screen.getByText('From Build.')).toBeInTheDocument(),
     )
     await settle()
-    expect(second.isConnected).toBe(false)
+    expect(second.isConnected).toBe(true)
     expect(shCopyCodes()).toHaveLength(2)
-    expect(document.activeElement).toBe(shCopyCodes()[1])
+    expect(shCopyCodes()[1]).toBe(second)
+    expect(document.activeElement).toBe(second)
   })
 
   it('keeps focus on a Mermaid block from model HTML, beside a real copy that goes', async () => {
     // Model HTML may carry an old hidden-copy mark and a code element with the
     // copy's exact text. Streamdown renders it as a Mermaid code block, which
     // the plugin never touches. The real copy beside it is hidden in the same
-    // commit; the block from model HTML stays (remounted by the footnote), and
-    // focus stays on its Copy Code button.
+    // commit; the block from model HTML stays, and focus stays on its Copy Code
+    // button.
     const body = COPY.split('\n').slice(1, -1).join('\n')
     stream = controlledResponse(
       [
@@ -437,11 +467,11 @@ describe('a code block that stays visible when a footnote ends the reply (#617)'
     ['an ordinary reply', false],
     ['a Build reply', true],
   ])(
-    'moves focus to the remounted block when its code gains text, in %s',
+    'keeps focus on the block when its code gains text, in %s',
     async (_label, figure) => {
       // Focus is on an open `sh` fence that holds `pnpm`; the last chunk adds
-      // ` test`, the closing fence and a footnote. The remounted block holds
-      // `pnpm test`, and is still the block the reader was on.
+      // ` test`, the closing fence and a footnote. Under Streamdown 2.8.4 the
+      // same block, not a remounted one, now holds `pnpm test` (#651).
       stream = controlledResponse(
         'A summary.\n\n```sh\npnpm',
         ' test\n```' + FOOTNOTE,
@@ -464,11 +494,12 @@ describe('a code block that stays visible when a footnote ends the reply (#617)'
         expect(screen.getByText('From Build.')).toBeInTheDocument(),
       )
       await settle()
-      expect(copyCode.isConnected).toBe(false)
+      expect(copyCode.isConnected).toBe(true)
       expect(
         document.querySelector('[data-streamdown="code-block-body"]'),
       ).toHaveTextContent('pnpm test')
-      expect(document.activeElement).toBe(shCopyCode())
+      expect(shCopyCode()).toBe(copyCode)
+      expect(document.activeElement).toBe(copyCode)
     },
   )
 })
@@ -505,14 +536,15 @@ describe('the first of two identical charts, hidden as a copy (#617)', () => {
 })
 
 describe('a chart that is a copy until its last line arrives with the end (#617 known limit)', () => {
-  it('lands focus on the figure, not on `<body>`, when the chart is briefly hidden', async () => {
-    // The reply's text and its end arrive together, and Streamdown renders
-    // the previous text once more with the settled plugins before the final
-    // text installs. Here the previous text, its fence closed by Streamdown,
-    // is an exact copy; the last line, a comment, makes the final chart not
-    // one. So the chart is hidden for one commit and comes back with a new
-    // Copy Code button: #614's timing, not a regroup. Focus moves to the
-    // figure's source link rather than dropping to `<body>`.
+  it('keeps the chart and focus on its Copy Code button', async () => {
+    // The reply's text and its end arrive together. Here the previous text,
+    // its fence closed by Streamdown, is an exact copy; the last line, a
+    // comment, makes the final chart not one. Under Streamdown 2.5.0 the
+    // previous text rendered once more with the settled plugins, so the chart
+    // was hidden for one commit and came back with a new Copy Code button,
+    // and focus landed on the figure's source link. Streamdown 2.8.4 never
+    // shows that commit (#651): the chart is never hidden, and focus stays on
+    // its button.
     stream = controlledResponse(
       'A summary.\n\n' + COPY.split('\n').slice(0, -1).join('\n') + '\n',
       '%% The last week is partial.\n```',
@@ -532,10 +564,10 @@ describe('a chart that is a copy until its last line arrives with the end (#617 
     )
     await settle()
     observer.disconnect()
-    expect(shown).toContain(false)
+    expect(shown).not.toContain(false)
     expect(chartCopy()).not.toBeNull()
-    expect(copyCode.isConnected).toBe(false)
-    expect(sourceLink()).toHaveFocus()
+    expect(copyCode.isConnected).toBe(true)
+    expect(copyCode).toHaveFocus()
   })
 })
 
